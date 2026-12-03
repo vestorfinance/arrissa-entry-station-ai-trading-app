@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import { ApiEndpoint, buildUrl } from '../components/ApiEndpoint.jsx'
 import * as api from '../services/api.js'
+import InstrumentFlag from '../components/InstrumentFlag.jsx'
 
 const R = 'required'
 const O = 'optional'
@@ -73,7 +74,7 @@ export default function ScheduledGuide() {
           <div className="card-body">
             <h2 className="card-title">Scheduled (time-based) orders</h2>
             <p className="card-sub">
-              A scheduled order is a <strong>promise</strong> — the server opens it as a market order at
+              A scheduled order is a <strong>promise</strong>, the server opens it as a market order at
               the target time. Not a broker pending order. Time can be relative (hours/minutes/seconds)
               or an absolute date &amp; time.
             </p>
@@ -212,7 +213,7 @@ function Scheduler({ apiKey, base }) {
             list.map((o) => (
               <div className="key-row" key={o.id}>
                 <div className="key-row-main">
-                  <span className="key-name">{o.side.toUpperCase()} {o.volume} {o.symbol}</span>
+                  <span className="key-name"><InstrumentFlag symbol={o.symbol} size="sm" /> {o.side.toUpperCase()} {o.volume} {o.symbol}</span>
                   <span className="key-masked">{new Date(o.run_at).toLocaleString()}</span>
                 </div>
                 <div className="key-row-side">

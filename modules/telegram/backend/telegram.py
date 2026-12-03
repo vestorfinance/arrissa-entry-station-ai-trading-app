@@ -1,11 +1,11 @@
 """
-Telegram bot — the thin layer over the Bot API.
+Telegram bot: the thin layer over the Bot API.
 
 Everything here is one HTTP call to api.telegram.org with the user's own bot
 token. No SDK: the three calls this needs (sendMessage, sendPhoto, getUpdates)
 are simple, and a dependency for them would be more code than they are.
 
-Nothing in this file decides WHAT to say — that is the module's job, and the
+Nothing in this file decides WHAT to say, that is the module's job, and the
 agent's. This only knows how to say it.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ def _upload(url, fields: dict, filename: str, content_type: str, blob: bytes, ti
     """POST a file the way this HTTP client wants it.
 
     curl_cffi dropped requests-style `files=` for its own CurlMime, and says so
-    in the error rather than doing it — so use CurlMime where it exists, and
+    in the error rather than doing it, so use CurlMime where it exists, and
     fall back to a hand-built multipart body where it does not. The body is a
     dozen lines and it works on every client, which is worth more here than
     elegance: a self-hosted box may be running a different version entirely."""
@@ -45,7 +45,7 @@ def _upload(url, fields: dict, filename: str, content_type: str, blob: bytes, ti
             return creq.post(url, multipart=mp, timeout=timeout)
         except (TypeError, AttributeError, ValueError):
             # The mime API changed shape under us. Fall through and build the
-            # body by hand — but ONLY for errors that mean the request could not
+            # body by hand: but ONLY for errors that mean the request could not
             # be CONSTRUCTED. A network failure must not be retried here, or a
             # photo that did go out gets sent twice.
             pass
@@ -88,7 +88,7 @@ def _call(token: str, method: str, timeout=30, upload=None, **params):
 
 
 def me(token: str) -> dict:
-    """Who this token belongs to — the check that a token is real."""
+    """Who this token belongs to, the check that a token is real."""
     return _call(token, "getMe", timeout=15)
 
 
@@ -100,7 +100,7 @@ def _chunks(text: str) -> list:
 
     Telegram rejects anything over 4096 characters OUTRIGHT, so a long analysis
     would arrive as no message at all. Paragraphs first, then lines, then a hard
-    cut — a mid-word break is ugly, but losing the end of the answer is worse."""
+    cut: a mid-word break is ugly, but losing the end of the answer is worse."""
     out, cur = [], ""
     for para in str(text or "").split("\n\n"):
         while len(para) > LIMIT:                      # a wall of text with no blank line
@@ -174,13 +174,22 @@ def to_html(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", src).strip()
 
 
-def send_message(token: str, chat_id, text: str, markdown=True) -> dict:
+def _no_dashes(text) -> str:
+    """No em dashes in what leaves the app: a model writes them out of habit."""
+    return re.sub(r"\s*\u2014\s*", ", ", str(text or ""))
+
+
+def send_message(token: str, chat_id, text: str, markdown=True, buttons=None) -> dict:
+    """`buttons` is rows of {text, callback_data}, shown under the last part of the message."""
     out = None
-    for part in _chunks(to_html(text) if markdown else str(text or "")):
+    text = _no_dashes(text)
+    parts = _chunks(to_html(text) if markdown else text)
+    for n, part in enumerate(parts):
+        markup = {"inline_keyboard": buttons} if buttons and n == len(parts) - 1 else None
         try:
             out = _call(token, "sendMessage", chat_id=str(chat_id), text=part,
                         parse_mode="HTML" if markdown else None,
-                        disable_web_page_preview=True)
+                        disable_web_page_preview=True, reply_markup=markup)
         except TelegramError as e:
             # A tag split across a chunk boundary, or something the converter did
             # not foresee: Telegram refuses the WHOLE message rather than render
@@ -188,7 +197,7 @@ def send_message(token: str, chat_id, text: str, markdown=True) -> dict:
             if markdown and "parse" in str(e).lower():
                 out = _call(token, "sendMessage", chat_id=str(chat_id),
                             text=_html.unescape(re.sub(r"<[^>]+>", "", part)),
-                            disable_web_page_preview=True)
+                            disable_web_page_preview=True, reply_markup=markup)
             else:
                 raise
     return out
@@ -198,10 +207,10 @@ CAPTION_LIMIT = 1024        # Telegram's own; a photo caption is shorter than a 
 
 
 def send_photo(token: str, chat_id, image: bytes, caption: str = "") -> dict:
-    """An image with an optional caption. `image` is raw bytes — a chart the app
+    """An image with an optional caption. `image` is raw bytes, a chart the app
     drew, not a URL, because the app's own charts are not public."""
     # The caption had NO parse_mode at all, so every ** in it showed literally.
-    body = to_html(caption or "")
+    body = to_html(_no_dashes(caption))
     try:
         return _call(token, "sendPhoto", timeout=60,
                      upload=("chart.png", "image/png", image),
@@ -215,10 +224,21 @@ def send_photo(token: str, chat_id, image: bytes, caption: str = "") -> dict:
                      chat_id=str(chat_id), caption=plain[:CAPTION_LIMIT])
 
 
+def answer_press(token: str, press_id: str, text: str = "") -> None:
+    """Stop the spinner on a pressed button. Telegram shows it until this is called."""
+    _call(token, "answerCallbackQuery", callback_query_id=press_id, text=_no_dashes(text)[:190] or None)
+
+
+def clear_buttons(token: str, chat_id, message_id) -> None:
+    """Take the buttons off a message once one has been pressed, so it cannot be pressed twice."""
+    _call(token, "editMessageReplyMarkup", chat_id=str(chat_id), message_id=message_id,
+          reply_markup={"inline_keyboard": []})
+
+
 def poll(token: str, offset: int = 0, timeout: int = 25) -> list:
     from curl_cffi import requests as creq
     url = API.format(token=token, method="getUpdates")
-    params = {"timeout": timeout, "allowed_updates": ["message"]}
+    params = {"timeout": timeout, "allowed_updates": ["message", "callback_query"]}
     if offset:
         params["offset"] = offset
     try:

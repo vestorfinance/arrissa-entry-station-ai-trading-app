@@ -1,4 +1,4 @@
-"""`range=last-30-minutes` — one way to say "the last N of something".
+"""`range=last-30-minutes`, one way to say "the last N of something".
 
 Before this, asking for a window meant knowing which parameter a given API
 happened to expose: news took `hours`, the calendar took `days`, and neither
@@ -13,7 +13,7 @@ endpoint and impossible on another.
 Written how people actually type it: singular or plural, hyphens, underscores or
 spaces, and `last-1-hour` is the same as `last-1-hours`.
 
-Months and years are approximations — 30 and 365 days — and deliberately so. A
+Months and years are approximations, 30 and 365 days, and deliberately so. A
 calendar month is not a duration, and someone asking for "the last six months"
 of news wants roughly half a year, not an argument about February. Anyone who
 needs an exact boundary has `since`/`until`, which mean precisely what they say.
@@ -59,4 +59,4 @@ def describe() -> str:
     """One line for a guide or an error message."""
     return ("last-<N>-<unit> where unit is "
             + ", ".join(f"{u}s" for u in UNITS)
-            + " — e.g. last-30-minutes, last-6-hours, last-2-weeks")
+            + "e.g. last-30-minutes, last-6-hours, last-2-weeks")

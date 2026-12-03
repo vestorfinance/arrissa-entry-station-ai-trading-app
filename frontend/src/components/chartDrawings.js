@@ -1,6 +1,6 @@
 // Drawing tools for Lightweight Charts.
 //
-// The library renders series and nothing else — no trendlines, no boxes, no
+// The library renders series and nothing else, no trendlines, no boxes, no
 // Fibonacci, no position tool. What it does give us is the v5 primitives API: a
 // hook to paint our own canvas in the series' own coordinate space. Everything
 // here is built on that one hook, so nothing needs a licensed library.
@@ -8,7 +8,7 @@
 // Three decisions shape the whole file:
 //
 //  1. A point is stored as {logical, time, price}. LOGICAL is the bar index and
-//     it keeps counting past the last bar, so a line can be drawn — and stay —
+//     it keeps counting past the last bar, so a line can be drawn, and stay,
 //     out in the empty space to the right of price, where `time` does not exist
 //     and time-based anchoring simply fails. `time` is kept alongside it as the
 //     stable anchor for points that DO sit on a bar, because a refetch can shift
@@ -16,7 +16,7 @@
 //     to logical, which is right in both directions.
 //
 //  2. Drawing is DRAG, not click-click. You press, pull the shape out, and let
-//     go — one gesture, no stray clicks landing on the chart between points.
+//     go: one gesture, no stray clicks landing on the chart between points.
 //
 //  3. The chart is moved by SCROLLING, never by dragging. Press-and-drag belongs
 //     to the drawings: it creates them, moves them, and reshapes them by their
@@ -63,7 +63,7 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 }
 
 // Type that follows the chart. A chart in a chat message is a third the height
-// of a full-screen one, and 10px is small there and mean here — so the size is
+// of a full-screen one, and 10px is small there and mean here, so the size is
 // taken from the pane and clamped to what stays legible either way.
 function fontFor(height) {
   return Math.max(9, Math.min(14, Math.round(height / 26)))
@@ -106,7 +106,7 @@ export function attachDrawings(chart, series,
   const priceY = (p) => (p == null ? null : series.priceToCoordinate(p))
   const yPrice = (y) => series.coordinateToPrice(y)
 
-  // x for a stored point: its bar if it has one, otherwise its index — which is
+  // x for a stored point: its bar if it has one, otherwise its index, which is
   // what carries a drawing out past the last candle.
   function xOf(pt) {
     if (!pt) return null
@@ -232,7 +232,7 @@ export function attachDrawings(chart, series,
         ctx.globalAlpha = lvl === 0 || lvl === 1 ? 0.9 : 0.55
         ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(Math.max(x2, x1 + 40), y); ctx.stroke()
         ctx.globalAlpha = 1
-        // The ratio, and only the ratio — sat on the left end of its own line
+        // The ratio, and only the ratio, sat on the left end of its own line
         // and vertically centred on it. The price is on the axis; repeating it
         // seven times across the chart is the clutter this replaces.
         label(ctx, lvl.toFixed(3), x1 - 34, y, C.fib, { size: font, bold: true, plate: false })
@@ -256,7 +256,7 @@ export function attachDrawings(chart, series,
     if (yE == null) return
     const x0 = xOf(s.pts[0]) ?? 8
     // The right edge is a point of its own, so the box is as long as the trade
-    // is meant to last — and can be pulled longer. Only a box with no right edge
+    // is meant to last, and can be pulled longer. Only a box with no right edge
     // recorded falls back to the canvas.
     const x1 = Math.max((xOf(s.pts[1]) ?? (width - 2)), x0 + 24)
     const w = x1 - x0
@@ -291,13 +291,13 @@ export function attachDrawings(chart, series,
     const rr = risk && reward ? (reward / risk).toFixed(2) : null
 
     // Where price actually went, against where the trade wanted it to go: a
-    // dashed diagonal from the entry. It ENDS where the trade ended — a target
+    // dashed diagonal from the entry. It ENDS where the trade ended, a target
     // that has been hit is a finished trade, and a line that keeps tracking past
     // it is drawing a position nobody is in.
     const done = outcomeOf(s, isLong)
     const endPrice = done ? done.price : lastPrice()
     // The tracking line shows where price ACTUALLY went, so it stops at the last
-    // bar — the box may now run on to the right edge, but price has not been
+    // bar: the box may now run on to the right edge, but price has not been
     // there yet and a diagonal drawn into empty space claims it has.
     const lastBar = bars()[bars().length - 1]
     const nowX = (lastBar ? xOf({ time: lastBar.time, logical: null }) : null) ?? x1
@@ -317,7 +317,7 @@ export function attachDrawings(chart, series,
       ctx.fill()
       ctx.restore()
 
-      // How far it came, in R — the unit the trade was sized in. Without a stop
+      // How far it came, in R, the unit the trade was sized in. Without a stop
       // there is no R, so it reports the distance instead of inventing one.
       const openR = risk ? moved / risk : null
       const value = openR != null
@@ -339,7 +339,7 @@ export function attachDrawings(chart, series,
   // trade ended, and everything after it belongs to a position nobody holds.
   //
   // Only for positions someone DREW. A trade the account actually holds is open
-  // by definition — if its target had been hit it would not still be open — so
+  // by definition: if its target had been hit it would not still be open, so
   // that one keeps tracking the live price.
   function outcomeOf(s, isLong) {
     if (s.id?.startsWith('auto-')) return null
@@ -451,7 +451,7 @@ export function attachDrawings(chart, series,
     const out = []
     // A trade that does not exist yet, drawn exactly like one that does so the
     // levels can be seen against the candles and moved by hand. It reuses the
-    // whole live-position path — same shape, same handles, same drag — and is
+    // whole live-position path: same shape, same handles, same drag, and is
     // told apart only by its id, which is what routes the change back to the
     // caller instead of to the broker.
     if (proposal && proposal.entry) {
@@ -472,7 +472,7 @@ export function attachDrawings(chart, series,
       if (!entry) continue
       const list = bars()
       const last = list[list.length - 1]
-      // Where the trade STARTED — snapped to the BAR that contains it.
+      // Where the trade STARTED, snapped to the BAR that contains it.
       //
       // This is the whole bug: timeToCoordinate() answers null for any time that
       // is not exactly a bar's own timestamp, and a trade opens mid-bar (12:03,
@@ -503,7 +503,7 @@ export function attachDrawings(chart, series,
         tp: edit && edit.tp != null ? edit.tp : (t.tp?.price ?? null),
         // It runs from the bar it was opened on to the RIGHT EDGE. A live trade
         // is about what happens next, so its stop and target belong in the empty
-        // space ahead of price — not stopped at the last bar, and never trailing
+        // space ahead of price, not stopped at the last bar, and never trailing
         // off to the left. A null right point is what drawPosition reads as
         // "extend to the edge".
         pts: [{ time, logical, price: entry },
@@ -581,7 +581,7 @@ export function attachDrawings(chart, series,
   })
 
   // The chart's own canvas handles the press and does not pass it on, so these
-  // listen in the CAPTURE phase — ahead of it — and take the gesture ONLY when
+  // listen in the CAPTURE phase, ahead of it, and take the gesture ONLY when
   // it is ours: a tool in hand, a handle under the cursor, or a drawing under
   // it. Anything we do not take reaches the chart untouched, which is what keeps
   // press-and-drag panning working on empty space.
@@ -648,7 +648,7 @@ export function attachDrawings(chart, series,
   }
 
   // What a single CLICK of the position tool should put on the chart: a whole
-  // trade, sized off what is actually on screen — a stop about a twelfth of the
+  // trade, sized off what is actually on screen, a stop about a twelfth of the
   // visible height away, rounded to a tidy number, and a target at 2R from it.
   // The point is to have something complete to adjust, not something to build.
   function defaultPosition(pt, side) {
@@ -671,8 +671,8 @@ export function attachDrawings(chart, series,
     }
   }
 
-  // A box starts a couple of dozen bars wide — long enough to read, short enough
-  // to say "this is the window I expect it in" — and is dragged from there.
+  // A box starts a couple of dozen bars wide, long enough to read, short enough
+  // to say "this is the window I expect it in", and is dragged from there.
   function endPointFrom(pt) {
     return { logical: pt.logical == null ? null : pt.logical + DEFAULT_BARS,
              time: null, price: pt.price }
@@ -721,7 +721,7 @@ export function attachDrawings(chart, series,
 
   const onMove = (ev) => {
     if (!draft && !drag) {
-      // Idle: the cursor says what a press would do here — draw, reshape, move
+      // Idle: the cursor says what a press would do here, draw, reshape, move
       // the drawing, or move the chart.
       const p = localPoint(ev)
       el.style.cursor = tool ? 'crosshair'
@@ -762,7 +762,7 @@ export function attachDrawings(chart, series,
       // A click is a complete instruction for some tools and half of one for
       // others. A ray is one point. A position clicked rather than dragged gets
       // a default stop and a 2R target, so it lands whole and is adjusted by its
-      // handles — which is how every charting package behaves and what makes the
+      // handles: which is how every charting package behaves and what makes the
       // tool worth having. A line or a box, though, needs the drag.
       if (isClick && draft.kind === 'position') {
         const pt = pointAt(x, y)
@@ -776,7 +776,7 @@ export function attachDrawings(chart, series,
         onChange(strip(shapes))
       }
       draft = null
-      // One shape per arming, as every charting tool does — but the TOOLBAR has
+      // One shape per arming, as every charting tool does, but the TOOLBAR has
       // to hear about it. It owns the button state, and a button still lit for a
       // tool this layer has already put down is a button that does nothing when
       // pressed: the caller's state never changes, so nothing is ever re-armed.
@@ -827,7 +827,7 @@ export function attachDrawings(chart, series,
     getTool: () => tool,
     setTrades(next) {
       // Fresh truth from the broker replaces any pending drag, whether it was
-      // accepted or refused — either way the trade now says what it says. A
+      // accepted or refused: either way the trade now says what it says. A
       // PROPOSAL is not the broker's, so a tick arriving must not undo a level
       // somebody just dragged.
       trades = next || []

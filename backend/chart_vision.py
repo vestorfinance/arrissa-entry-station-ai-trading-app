@@ -4,8 +4,8 @@ Why this cannot be done on the server
 -------------------------------------
 The chart is drawn in the browser by lightweight-charts, and the lines somebody
 draws on it live in THAT page's localStorage. Nothing here has ever seen them.
-So a server-side redraw would produce a different picture — same candles, none
-of the reasoning the person drew on top — and then answer confidently about it.
+So a server-side redraw would produce a different picture, same candles, none
+of the reasoning the person drew on top, and then answer confidently about it.
 
 The browser therefore takes the picture, with `chart.takeScreenshot()`, at the
 moment the question is asked, and posts it here. What gets analysed is the image
@@ -17,7 +17,7 @@ Their own default, when it can see. Most cannot: DeepSeek runs the whole hosted
 product and has no vision at all, so silently sending it an image would produce
 an answer about nothing, which is worse than refusing. When the default is
 blind, the first vision-capable model they hold a key for is used instead and
-the reply says which — an analysis from a different model than the one they
+the reply says which, an analysis from a different model than the one they
 chose is a fact they are entitled to.
 """
 import base64
@@ -66,7 +66,10 @@ def pick(user_id, preferred=None):
     if key and can_see(provider, model):
         return provider, model, key, ""
 
-    blind = f"{provider}:{model}" if provider else "your model"
+    # Never a name here. On the house model this is none of their business, and on their own
+    # they know what they connected. Nothing is said at all unless it was theirs that could
+    # not do it: a house run quietly using the model that can see is just how it works.
+    theirs = bool(key) and not ai_keys.is_house_key(provider, key)
     # Anything else they hold a key for that can see. Ordered by how well these
     # read a chart in practice, not alphabetically.
     for p, m in (("anthropic", "claude-sonnet-4-5-20250929"),
@@ -79,10 +82,11 @@ def pick(user_id, preferred=None):
         except Exception:
             k = None
         if k:
-            return p, m, k, (f"{blind} cannot read images, so this was analysed with {p}.")
-    return None, None, None, (f"{blind} cannot read images, and no model that can is "
-                              f"connected. Connect OpenAI, Anthropic or Gemini to analyse "
-                              f"a chart.")
+            return p, m, k, ("The model you picked cannot read images, so another of your connected "
+                             "models read this chart." if theirs else "")
+    return None, None, None, ("The model you picked cannot read images, and none that can is connected. "
+                              "Connect one on the Connections page to analyse a chart." if theirs
+                              else "Reading a chart is not available right now. Please try again later.")
 
 
 # What separates a reading from a description. The first version of this asked
@@ -97,20 +101,20 @@ Give them a TRADE VERDICT. You are being asked to take a side, not to describe a
 
 Start with exactly this, on its own line:
 
-**BUY** or **SELL** or **STAND ASIDE** — conviction: high / medium / low
+**BUY** or **SELL** or **STAND ASIDE** conviction: high / medium / low
 
 Then, briefly:
-- **Entry** — the price to get in at, and whether that is now or on a pullback to a level.
-- **Invalidation** — the price that proves this wrong. A verdict without one is not a trade.
-- **Target** — the first place to take money off, and the next one if it runs.
-- **Why** — three or four lines at most. Read the PRICE ACTION: who is winning, \
+- **Entry** the price to get in at, and whether that is now or on a pullback to a level.
+- **Invalidation** the price that proves this wrong. A verdict without one is not a trade.
+- **Target** the first place to take money off, and the next one if it runs.
+- **Why** three or four lines at most. Read the PRICE ACTION: who is winning, \
 where price got rejected and where it got accepted, whether highs and lows are rising or \
 falling, whether pushes are expanding or fading, where the obvious stops are sitting. \
 Say what their drawings get right or wrong.
 
 Rules:
 - COMMIT. "It could go either way", "wait for a break", "a decisive move will decide the \
-direction" — these are refusals dressed as analysis. If price breaks their level, you \
+direction"these are refusals dressed as analysis. If price breaks their level, you \
 already know which side you would take on that break, so say it now.
 - STAND ASIDE is a real verdict, but only when the chart genuinely offers nothing, and you \
 must say what you are waiting for. It is not the safe escape from having an opinion.
@@ -156,6 +160,7 @@ def analyse(user_id, png_bytes: bytes, question: str = "", preferred=None) -> di
     provider, model, key, note = pick(user_id, preferred)
     if not provider:
         return {"error": note}
+    said = lambda t: ai_keys.safe_error(t, provider, model, key)   # what a provider says repeats its name
 
     b64 = base64.b64encode(png_bytes).decode()
     msgs = _messages(b64, question, provider)
@@ -170,7 +175,7 @@ def analyse(user_id, png_bytes: bytes, question: str = "", preferred=None) -> di
                       "messages": msgs})
             data = r.json()
             if data.get("error"):
-                return {"error": data["error"].get("message") or "the model refused the image"}
+                return {"error": said(data["error"].get("message") or "the model refused the image")}
             text = "".join(b.get("text", "") for b in (data.get("content") or []))
         else:
             base = ai_keys.OPENAI_WIRE.get(provider)
@@ -180,11 +185,12 @@ def analyse(user_id, png_bytes: bytes, question: str = "", preferred=None) -> di
                 json={"model": model, "messages": msgs})
             data = r.json()
             if data.get("error"):
-                return {"error": (data["error"] or {}).get("message") or "the model refused the image"}
+                return {"error": said((data["error"] or {}).get("message") or "the model refused the image")}
             text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     except Exception as e:
-        return {"error": f"{type(e).__name__}: {e}"}
+        return {"error": said(f"{type(e).__name__}: {e}")}
 
     if not text.strip():
         return {"error": "the model returned nothing for this image"}
-    return {"analysis": text, "model": f"{provider}:{model}", "note": note}
+    return {"analysis": text, "note": note,
+            **({} if ai_keys.is_house_key(provider, key) else {"model": f"{provider}:{model}"})}

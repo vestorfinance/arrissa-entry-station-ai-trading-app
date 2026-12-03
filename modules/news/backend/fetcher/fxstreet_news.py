@@ -3,7 +3,7 @@
 Endpoint reverse-engineered from www.fxstreet.com.har:
 GET https://www.fxstreet.com/api/v1/trpc/postsListMultifeed.batchList
 
-No authentication is required — only browser-like headers.
+No authentication is required, only browser-like headers.
 
 Each article page embeds a schema.org NewsArticle JSON-LD block containing
 a summary (description) and the full article text (articleBody), which is
@@ -84,6 +84,11 @@ def build_listings(limit: int) -> list[dict]:
     ]
 
 
+class Blocked(Exception):
+    """FXStreet's Cloudflare is challenging this machine's address. Headers and a real browser
+    do not get past it (tested on the server, 7 Nov 2026); only another address would."""
+
+
 def fetch_news(listings: list[dict], timeout: int = 30) -> dict[str, list[dict]]:
     """Call the tRPC batch endpoint and return {category: [posts]}."""
     payload = {"0": {"json": {"listings": listings}}}
@@ -91,6 +96,9 @@ def fetch_news(listings: list[dict], timeout: int = 30) -> dict[str, list[dict]]
     url = f"{BASE_URL}?{urllib.parse.urlencode(params)}"
 
     resp = requests.get(url, headers=HEADERS, timeout=timeout)
+    if resp.status_code == 403 and (resp.headers.get("cf-mitigated") == "challenge"
+                                    or "Just a moment" in resp.text[:400]):
+        raise Blocked("FXStreet's Cloudflare is blocking this server's address")
     resp.raise_for_status()
 
     result = resp.json()[0]["result"]["data"]["json"]

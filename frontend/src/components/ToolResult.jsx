@@ -1,3 +1,5 @@
+import InstrumentFlag from './InstrumentFlag.jsx'
+import FlaggedText from './FlaggedText.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { createChart, CandlestickSeries } from 'lightweight-charts'
 import { ChevronDown } from 'lucide-react'
@@ -22,7 +24,7 @@ export default function ToolResult({ result }) {
 }
 
 function Formatted({ result }) {
-  if (result == null || result === '') return <span className="dv-null">—</span>
+  if (result == null || result === '') return <span className="dv-null">-</span>
   if (typeof result !== 'object') return <DataView value={result} />
   const r = result
   if (r.chart === true && Array.isArray(r.candles)) return <div className="dv-note">Chart shown above · {r.symbol} {r.timeframe}</div>
@@ -76,7 +78,7 @@ function TraceStep({ step }) {
         <span className="dv-trace-kind">{humanize(step.kind)}</span>
         {step.name && <span className="dv-trace-name">{step.name}</span>}
         {/* A tentacle ran because the Octo body chose it, not because an edge
-            led here — the history should say which, and on which round. */}
+            led here: the history should say which, and on which round. */}
         {step.via === 'octo' && (
           <span className="dv-trace-badge dv-trace-badge--octo">
             tentacle{step.round > 1 ? ` · round ${step.round}` : ''}
@@ -157,7 +159,7 @@ function CandleChart({ data }) {
   return (
     <div className="dv-chart">
       <div className="dv-chart-head">
-        {data.symbol && <span className="dv-chart-sym">{data.symbol}</span>}
+        {data.symbol && <span className="dv-chart-sym"><InstrumentFlag symbol={data.symbol} size="sm" /> {data.symbol}</span>}
         {data.timeframe && <span className="dv-chart-tf">{data.timeframe}</span>}
         {last && <span className="dv-chart-price">{fmtNum(last.close)}</span>}
         <span className="dv-chart-count">{data.count ?? data.candles.length} candles</span>
@@ -176,7 +178,7 @@ function SentimentView({ items }) {
         return (
           <div className="dv-sent-item" key={i}>
             <div className="dv-sent-head">
-              <b>{s.symbol}</b>
+              <b><InstrumentFlag symbol={s.symbol} size="sm" /> {s.symbol}</b>
               {s.bias && <span className={`dv-badge dv-badge--${s.bias === 'long' ? 'high' : 'low'}`}>{s.bias}</span>}
               {s.current_price != null && <span className="dv-sent-price">{fmtNum(s.current_price)}</span>}
             </div>
@@ -226,8 +228,8 @@ function NewsView({ articles }) {
             {a.time && <span className="dv-card-time">{fmtTime(a.time)}</span>}
           </div>
           {a.url
-            ? <a className="dv-card-title" href={a.url} target="_blank" rel="noreferrer">{a.title}</a>
-            : <span className="dv-card-title">{a.title}</span>}
+            ? <a className="dv-card-title" href={a.url} target="_blank" rel="noreferrer"><FlaggedText>{a.title}</FlaggedText></a>
+            : <span className="dv-card-title"><FlaggedText>{a.title}</FlaggedText></span>}
           {a.description && <p className="dv-card-desc">{a.description}</p>}
         </div>
       ))}
@@ -257,7 +259,7 @@ function Empty({ label }) {
 
 // ── generic renderer ────────────────────────────────────────────────────────────
 function DataView({ value, depth = 0 }) {
-  if (value == null || value === '') return <span className="dv-null">—</span>
+  if (value == null || value === '') return <span className="dv-null">-</span>
   if (typeof value !== 'object') {
     const s = String(value)
     if (looksMarkdown(s)) return <div className="dv-md msg-md" dangerouslySetInnerHTML={mdHtml(s)} />
@@ -277,7 +279,7 @@ function DataView({ value, depth = 0 }) {
     )
   }
   const entries = Object.entries(value).filter(([, v]) => v !== null && v !== undefined && v !== '')
-  if (!entries.length) return <span className="dv-null">—</span>
+  if (!entries.length) return <span className="dv-null">-</span>
   return (
     <div className={'dv-obj' + (depth ? ' dv-obj--nested' : '')}>
       {entries.map(([k, v]) => {
@@ -293,6 +295,8 @@ function DataView({ value, depth = 0 }) {
   )
 }
 
+const isSymbolKey = (k) => /^(symbol|instrument|pair|ticker)$/i.test(k)
+
 function DataTable({ rows }) {
   const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 8)
   const shown = rows.slice(0, 40)
@@ -300,7 +304,9 @@ function DataTable({ rows }) {
     <div className="dv-table-wrap">
       <table className="dv-table">
         <thead><tr>{cols.map((c) => <th key={c}>{humanize(c)}</th>)}</tr></thead>
-        <tbody>{shown.map((r, i) => <tr key={i}>{cols.map((c) => <td key={c}>{fmtCell(r[c])}</td>)}</tr>)}</tbody>
+        <tbody>{shown.map((r, i) => <tr key={i}>{cols.map((c) => (
+          <td key={c}>{isSymbolKey(c) && r[c] ? <InstrumentFlag symbol={String(r[c])} size="sm" /> : null} {fmtCell(r[c])}</td>
+        ))}</tr>)}</tbody>
       </table>
       {rows.length > shown.length && <div className="dv-more">+{rows.length - shown.length} more rows</div>}
     </div>
@@ -312,7 +318,7 @@ function parseMaybe(v) {
   if (typeof v === 'string') {
     const s = v.trim()
     if (s[0] === '{' || s[0] === '[') {
-      try { return JSON.parse(s) } catch { /* maybe truncated — try to salvage */ }
+      try { return JSON.parse(s) } catch { /* maybe truncated: try to salvage */ }
       const salv = salvageJson(s)
       if (salv !== undefined) return salv
     }
@@ -356,14 +362,14 @@ function fmtNum(v) {
   return n.toLocaleString('en-US', { maximumFractionDigits: 6 })
 }
 function fmtScalar(v) {
-  if (v == null || v === '') return '—'
+  if (v == null || v === '') return '-'
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'
   if (typeof v === 'number') return fmtNum(v)
   if (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) return fmtTime(v)
   return String(v)
 }
 function fmtCell(v) {
-  if (v == null || v === '') return '—'
+  if (v == null || v === '') return '-'
   if (typeof v === 'object') return Array.isArray(v) ? `${v.length} items` : '{…}'
   return fmtScalar(v)
 }

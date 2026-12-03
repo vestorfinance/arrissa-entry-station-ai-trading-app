@@ -1,5 +1,5 @@
 """
-The store's public face — what entrystation.com serves to every instance.
+The store's public face, what entrystation.com serves to every instance.
 
 `/api/store/catalog` and `/api/store/download/{id}` are UNAUTHENTICATED by app
 login, because the caller is a different machine: a self-hosted instance that has
@@ -26,7 +26,7 @@ router = APIRouter(tags=["store"])
 
 @router.get("/api/store/catalog")
 def store_catalog(key: str = Query("", description="Licence key, if the caller has one")):
-    """Everything on sale, and — when a key is given — which of it that key owns.
+    """Everything on sale, and, when a key is given, which of it that key owns.
 
     Deliverability is reported separately from availability: a module listed at a
     price we cannot actually ship is a broken promise, and saying so here is
@@ -44,7 +44,7 @@ def store_catalog(key: str = Query("", description="Licence key, if the caller h
         })
     # What core the STORE is running. An instance compares its own against it,
     # which is the only way a self-hosted box can learn that the app itself has
-    # moved on — modules announce their versions through the catalogue, and core
+    # moved on: modules announce their versions through the catalogue, and core
     # had no equivalent, so it could sit a year behind in silence.
     import modules as module_system
     return {"store": "EntryStation", **store.terms(),
@@ -53,8 +53,8 @@ def store_catalog(key: str = Query("", description="Licence key, if the caller h
             # somebody has to remember to change and a stamp is not.
             "core": {**_core_build(), "version": module_system.CORE_VERSION},
             "bundles": store.bundles(),
-            # Expiry rides along. An instance cannot work this out — its own
-            # store_licences table is empty by definition — so without it the
+            # Expiry rides along. An instance cannot work this out, its own
+            # store_licences table is empty by definition, so without it the
             # box can only say "blocked" and never "your year is up on the 4th".
             "licence": {"valid": bool(lic), "email": lic["email"] if lic else None,
                         "modules": (lic["modules"] if lic else []),
@@ -100,25 +100,25 @@ def store_download(module_id: str, key: str = Query(""),
 # and gets an answer, so a purchase reaches the box that made it without anyone
 # copying anything out of an email.
 #
-# The key itself is the difficulty. A hostname is not a secret — anyone can ask
-# about anyone's — and handing a key to whoever names the host would be worse
+# The key itself is the difficulty. A hostname is not a secret, anyone can ask
+# about anyone's: and handing a key to whoever names the host would be worse
 # than the paste it replaces: MAX_REBINDS lets a key MOVE, so a stolen one does
 # not merely copy an entitlement, it takes it away from the buyer.
 #
 # So the key goes only to a caller that has PROVED it is that host, the way an
 # ACME HTTP-01 challenge does, in two steps:
 #
-#   start  — the store mints a CHALLENGE and a CLAIM TOKEN for the host, and
+#   start: the store mints a CHALLENGE and a CLAIM TOKEN for the host, and
 #            returns both. The challenge is meant to be published; the token
 #            never leaves the caller.
-#   finish — the caller says it has published, and the store fetches
+#   finish: the caller says it has published, and the store fetches
 #            https://<host>/api/modules/instance-check to see the challenge
 #            there. Only something controlling the host can put it there.
 #
 # Both halves are needed and that is the whole point. A single step cannot work,
 # because whatever the host publishes is by definition public: an attacker could
 # read a victim's page and present what they found. The token is what a passer-by
-# can never obtain — it was handed to whoever STARTED the claim — and the
+# can never obtain: it was handed to whoever STARTED the claim, and the
 # challenge is what a claim-starter can never publish without owning the host.
 _CLAIMS: dict = {}                       # token -> {instance, challenge, at}
 CLAIM_TTL_S = 300
@@ -138,7 +138,7 @@ def store_claim_start(instance: str = Query(..., description="the host claiming 
         raise HTTPException(400, "Send your instance domain or id.")
     # A generated id proves itself by being known. There is nothing to call back
     # to on a laptop behind NAT, and demanding a routable host there sent every
-    # localhost install to type a key by hand — which is the same secret, moved
+    # localhost install to type a key by hand, which is the same secret, moved
     # by human hands, for no gain. The id carries 256 bits and is never
     # published, so presenting it is the proof.
     if inst.startswith("es-"):
@@ -204,7 +204,7 @@ def store_claim_finish(claim_token: str = Query(...)):
 
 @router.get("/api/store/entitlements")
 def store_entitlements(instance: str = Query(..., description="the asking instance's domain or id")):
-    """What `instance` has bought — never the key, so this is safe to ask openly.
+    """What `instance` has bought: never the key, so this is safe to ask openly.
 
     It is what lets a page say "you own Sentiment, but this box cannot prove it is
     you" instead of showing an unbought module to someone who has paid."""
@@ -233,8 +233,8 @@ def store_entitlements(instance: str = Query(..., description="the asking instan
 # needs a licence covering it. Data is worth more than the code that fetches it,
 # so the two cannot have different answers.
 #
-# The shape comes from the module's own manifest — `backfill` names the tables
-# and the column that says when a row happened — so a module decides what of its
+# The shape comes from the module's own manifest, `backfill` names the tables
+# and the column that says when a row happened, so a module decides what of its
 # history is shareable, and core never learns what a fedwatch_snapshot is.
 BACKFILL_MAX_ROWS = 20000
 _TABLE_OK = _re.compile(r"^[a-z_][a-z0-9_]*$")
@@ -267,7 +267,7 @@ def _collect(tables, window, module_id):
         for t in tables:
             name, since = t.get("table"), t.get("since")
             # The manifest is signed, but a table name reaches SQL as an
-            # identifier and cannot be parameterised — so it is checked rather
+            # identifier and cannot be parameterised, so it is checked rather
             # than trusted.
             if not name or not _TABLE_OK.match(name):
                 continue
@@ -349,7 +349,7 @@ def revoke_licence(key: str, user=Depends(require_admin)):
 # A Community operator clicks Buy on their own machine and ends up here, on
 # entrystation.com, with their instance identity in the query string. They pay,
 # and the licence that comes back is already bound to the instance that asked
-# for it — so the key they paste is the key their box may use, and nobody has to
+# for it: so the key they paste is the key their box may use, and nobody has to
 # issue anything by hand.
 #
 # USD prices, ZAR charges: the catalogue is priced in dollars because that is
@@ -390,7 +390,7 @@ def _purchases_table():
                 paid_at     TIMESTAMPTZ
             )""")
         # Where the buyer came FROM. An instance id says WHICH box owns the
-        # licence and nothing at all about how to get back to it — the two are
+        # licence and nothing at all about how to get back to it, the two are
         # different questions, and answering only the first is why a localhost
         # buyer was left staring at raw JSON.
         conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS return_url TEXT")
@@ -410,7 +410,7 @@ def _term_end():
     """When a purchase made now runs out. None = perpetual.
 
     Read from the catalogue's own `billing` rather than hard-coded, so the file
-    that advertises the term is the file that sets it — the two cannot drift into
+    that advertises the term is the file that sets it, the two cannot drift into
     quoting "/yr" while issuing a licence that never ends.
 
     Nothing STOPS at expiry: the module keeps running, and only the right to new
@@ -422,7 +422,7 @@ def _term_end():
 
 
 def _priced(product: str):
-    """What `product` costs in USD, and what it grants. A bundle grants itself —
+    """What `product` costs in USD, and what it grants. A bundle grants itself,
     store.owns() already expands a bundle into the modules it covers."""
     for m in _store.catalog():
         if m.get("id") == product:
@@ -435,8 +435,8 @@ def _priced(product: str):
 
 # ── every payment, in one place (owner only) ───────────────────────────────────
 #
-# Money arrives through two doors — a module bought from the store, and a plan or
-# credit top-up bought inside the app — and until now each could only be read in
+# Money arrives through two doors, a module bought from the store, and a plan or
+# credit top-up bought inside the app, and until now each could only be read in
 # its own table. That is fine for reconciling one payment and useless for the
 # question anyone actually asks, which is "what came in, and did the buyer get
 # what they paid for?".
@@ -479,7 +479,7 @@ def admin_transactions(limit: int = Query(200, le=1000),
                     "amount_zar": float(r["amount_zar"] or 0),
                     "amount_usd": float(r["amount_usd"] or 0),
                     # billing_transactions records the PROVIDER, never which
-                    # Paystack environment it went through — so mode is unknown
+                    # Paystack environment it went through, so mode is unknown
                     # here rather than "paystack", which would read as live.
                     "mode": None, "provider": r["provider"], "status": r["status"],
                     "created_at": r["created_at"], "paid_at": r["completed_at"],
@@ -497,7 +497,7 @@ def admin_transactions(limit: int = Query(200, le=1000),
     paid = [r for r in rows if r["status"] in ("paid", "success")]
     # Test money is not money. One total covering both would be the single figure
     # on this page nobody could trust, and the first test card run is about to
-    # put rows in this table — so they are counted apart from the start.
+    # put rows in this table, so they are counted apart from the start.
     return {
         "transactions": rows,
         "totals": {
@@ -515,7 +515,7 @@ def admin_transactions(limit: int = Query(200, le=1000),
 def _receipt_page(*, key, product, instance, back, modules, email, expires, reference):
     """What somebody sees the moment their payment goes through.
 
-    Built here rather than in the app because the buyer is not in the app — they
+    Built here rather than in the app because the buyer is not in the app, they
     are on Paystack's return leg, on entrystation.com, and the instance they own
     may not even be reachable from this browser. So it is one self-contained
     page: no stylesheet to fetch, no script to block, nothing that can fail on
@@ -523,11 +523,11 @@ def _receipt_page(*, key, product, instance, back, modules, email, expires, refe
 
     The key is the thing on it. It is set in a monospace block at a size that
     survives being read aloud down a phone, with a copy button that reports back,
-    and it is selectable — a receipt you cannot copy from is a receipt that
+    and it is selectable, a receipt you cannot copy from is a receipt that
     failed. Everything else is secondary and reads as such.
 
     The instance id is NOT on it. It is the mechanism by which a licence binds to
-    a box, and a buyer has no decision to make with it — it travels on the link
+    a box, and a buyer has no decision to make with it, it travels on the link
     by itself. Printing it on a receipt only invites somebody to reason about how
     the binding works, which is not a conversation a receipt should start.
     """
@@ -603,7 +603,7 @@ def _receipt_page(*, key, product, instance, back, modules, email, expires, refe
 
   <div class="note">
     You should not need this. The installation it belongs to checks in with the
-    store on its own and activates it — usually within a few minutes. Keep it in
+    store on its own and activates it, usually within a few minutes. Keep it in
     case you move to another server.
   </div>
 
@@ -666,7 +666,7 @@ def _supersede_singles(instance: str, product: str, mode: str, keep_ref: str) ->
     """Buying all-access ends the subscriptions it replaces.
 
     Otherwise the bundle is bought and every individual module goes on billing
-    beside it — the customer pays twice for the same thing, every year, and the
+    beside it: the customer pays twice for the same thing, every year, and the
     only way they find out is a statement. That is not a subscription somebody
     forgot to cancel; it is one this store kept charging after selling them its
     replacement.
@@ -675,8 +675,8 @@ def _supersede_singles(instance: str, product: str, mode: str, keep_ref: str) ->
     instance. Never fatal: a bundle that has been paid for must not fail to
     apply because Paystack was slow to answer."""
     # What this product REPLACES, which is not what it grants. `_priced` returns
-    # the grant token — all-access grants "all-access", and ownership expands
-    # that at read time — so asking it what a bundle covers answers with the
+    # the grant token: all-access grants "all-access", and ownership expands
+    # that at read time, so asking it what a bundle covers answers with the
     # bundle's own name and nothing is ever superseded.
     covered = set()
     for b in _store.bundles():
@@ -724,7 +724,7 @@ def _supersede_singles(instance: str, product: str, mode: str, keep_ref: str) ->
 def _renewal_email(to, what, until, amount_kobo=None, kind="module", credits=None):
     """Tell them it renewed, before the statement does.
 
-    A silent renewal is the one people resent — the charge appears on a card
+    A silent renewal is the one people resent, the charge appears on a card
     and nothing explains it. This is short on purpose: what renewed, until when,
     and how to stop it. Never fatal: a licence that has been extended must not
     be un-extended because a mail server was down."""
@@ -758,7 +758,7 @@ async def paystack_webhook(request: Request):
     possible version of a subscription and the one a customer notices last.
 
     The signature is checked before the body is trusted at all. This endpoint is
-    public by necessity — Paystack cannot log in — so an unsigned POST here
+    public by necessity: Paystack cannot log in, so an unsigned POST here
     would otherwise be a way to extend anybody's licence for free.
     """
     import hashlib
@@ -859,15 +859,15 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     """Begin a purchase. Returns the Paystack URL to send the buyer to."""
     inst = _store.normalise_instance(instance)
     if not inst:
-        raise HTTPException(400, "Send your instance domain or id — your Settings page shows it.")
+        raise HTTPException(400, "Send your instance domain or id, your Settings page shows it.")
     if "@" not in (email or ""):
-        raise HTTPException(400, "A valid email is required — the licence key is sent to it.")
+        raise HTTPException(400, "A valid email is required, the licence key is sent to it.")
 
     usd, grants = _priced(product)
     if not grants:
         raise HTTPException(404, f"No module or bundle called {product!r}")
     if not usd:
-        raise HTTPException(400, f"{product} is free — install it without paying.")
+        raise HTTPException(400, f"{product} is free: install it without paying.")
 
     mode = paystack.get_mode()
     if not paystack.configured(mode):
@@ -890,7 +890,7 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     # published and never arrived.
     #
     # Falls back to a single charge when no plan exists yet, because a store
-    # that cannot sell is worse than one that sells without renewing — and the
+    # that cannot sell is worse than one that sells without renewing, and the
     # plans are created by an admin action that may not have been run.
     plan = paystack.plan_code(mode, f"module:{product}", "annual")
     out = paystack.initialize(
@@ -908,7 +908,7 @@ def store_checkout_verify(reference: str = Query(...)):
     """Paystack sends the buyer back here. Verify, then issue the key.
 
     Idempotent on purpose: a buyer refreshing this page, or Paystack retrying,
-    must not mint a second licence for one payment — so a purchase already
+    must not mint a second licence for one payment, so a purchase already
     marked paid returns the key it already has."""
     _purchases_table()
     import db
@@ -918,7 +918,7 @@ def store_checkout_verify(reference: str = Query(...)):
     if not row:
         raise HTTPException(404, "Unknown payment reference.")
     if row["status"] == "paid" and row["licence_key"]:
-        # A refresh, or Paystack retrying. Same page, same key — not a second
+        # A refresh, or Paystack retrying. Same page, same key, not a second
         # licence, and not the JSON this used to fall back to.
         back = _safe_return(row.get("return_url") or "")
         if back:
@@ -939,7 +939,7 @@ def store_checkout_verify(reference: str = Query(...)):
     # reference we created is the thing we control.
     _, grants = _priced(row["product"])
     # The catalogue quotes "/yr" on every price, so a purchase buys a YEAR. It
-    # used to issue a perpetual licence, which is not what the buyer was shown —
+    # used to issue a perpetual licence, which is not what the buyer was shown,
     # and lapsing costs them nothing they paid for: `store.can_update` keeps the
     # installed module running for good and ends only the supply of new versions.
     expires = _term_end()
@@ -963,23 +963,23 @@ def store_checkout_verify(reference: str = Query(...)):
         covers = ", ".join(lic["modules"] or grants)
         until = str(expires)[:10] if expires else ""
         mailer.send_email(
-            row["email"], f"Your {app} licence — {row['product']}",
+            row["email"], f"Your {app} licence: {row['product']}",
             f"<p>Thank you for your purchase.</p>"
             f"<p>Your licence key for <strong>{row['product']}</strong> is:</p>"
             f"<p style=\"font-size:18px;letter-spacing:1px\"><strong>{key}</strong></p>"
             # One key per installation, so a second purchase adds to this one
-            # rather than replacing it — say what it covers NOW, or the buyer has
+            # rather than replacing it, say what it covers NOW, or the buyer has
             # no way to tell that the thing they bought last month is still on it.
             + (f"<p>It covers <strong>{covers}</strong>.</p>" if covers else "")
             + (f"<p>Updates are included until <strong>{until}</strong>. What you have "
-               f"installed keeps working after that — renewing resumes new versions.</p>"
+               f"installed keeps working after that, renewing resumes new versions.</p>"
                if until else "")
             + f"<p>It is tied to <strong>{row['instance_id']}</strong>, and that installation "
-              f"activates it automatically — you should not need to enter it anywhere. "
+              f"activates it automatically: you should not need to enter it anywhere. "
               f"Keep it in case you move servers.</p>"
               f"<p>Reference {reference}.</p>")
     except Exception as e:
-        # The key is issued and returned regardless — a mail failure must never
+        # The key is issued and returned regardless, a mail failure must never
         # lose something already paid for. But it is LOGGED now: this used to
         # call mailer.send(), which does not exist, so every confirmation email
         # since the pipeline shipped died silently inside a bare except.
@@ -991,10 +991,10 @@ def store_checkout_verify(reference: str = Query(...)):
     # Only ever to the host on OUR purchase row, and only over https. The
     # instance is buyer-supplied, and a redirect that trusted it verbatim would
     # be an open redirect wearing a payment callback as a disguise. An instance
-    # that is not a routable host — a generated id, localhost, a bare IP — gets
+    # that is not a routable host, a generated id, localhost, a bare IP, gets
     # the key on screen instead, because there is nowhere to send them.
     # A page, not a payload. This used to answer a browser with raw JSON whenever
-    # it could not redirect — which is every local install — leaving somebody who
+    # it could not redirect, which is every local install, leaving somebody who
     # had just paid to hunt a licence key out of a wall of punctuation.
     #
     # And it does not redirect on its own any more. The return address comes from
@@ -1029,8 +1029,8 @@ def store_checkout_verify(reference: str = Query(...)):
     # on the URL. The instance applies it and installs what was bought without
     # anybody pressing anything, so paying and having it are one motion.
     #
-    # The address is the one recorded when the CHECKOUT WAS STARTED — never
-    # anything supplied at this callback — and it has to be loopback or https to
+    # The address is the one recorded when the CHECKOUT WAS STARTED, never
+    # anything supplied at this callback, and it has to be loopback or https to
     # have been recorded at all. So the only person who can aim this redirect is
     # the person who opened and paid for that checkout, at their own machine.
     if back:
@@ -1039,7 +1039,7 @@ def store_checkout_verify(reference: str = Query(...)):
         q = urlencode({"licence_key": key, "bought": row["product"]})
         return RedirectResponse(f"{back.rstrip('/')}/modules?{q}", status_code=303)
 
-    # Nowhere to go back to — an older purchase, or a checkout begun somewhere
+    # Nowhere to go back to, an older purchase, or a checkout begun somewhere
     # that could not say where it was. The key is on screen instead of lost.
     return _receipt_page(key=key, product=row["product"], instance=row["instance_id"],
                          back=back, modules=grants, email=row["email"],

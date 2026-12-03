@@ -133,7 +133,7 @@ export default function Signup({ invite = '' }) {
     // and password, which was wrong twice: it asked somebody who may have no
     // Exness account for credentials to one, and it asked for the single thing
     // this app is careful never to keep. Setting up what you trade on, and what
-    // you think with, happens once you are inside — where it can offer to open
+    // you think with, happens once you are inside, where it can offer to open
     // an account for you rather than assume you have one.
     complete(e)
   }
@@ -162,7 +162,7 @@ export default function Signup({ invite = '' }) {
 
   return (
     <div className="auth-wrap">
-      <div className="auth-topbrand">{appName}</div>
+      <Link className="auth-topbrand" to="/">{appName}</Link>
       <div className="auth-card">
         <div className="auth-head">
           <h1 className="auth-title">Create your account</h1>

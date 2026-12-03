@@ -15,7 +15,7 @@ def main():
     password = sys.argv[2]
 
     # Single-user editions get one account. Updating THAT account's password is
-    # still allowed — it is how someone locks themselves out and back in — but a
+    # still allowed: it is how someone locks themselves out and back in, but a
     # second person is not, because nothing downstream is built to separate them.
     import edition
     if not edition.multi_tenant():
@@ -35,7 +35,7 @@ def main():
             (email, pw_hash),
         ).fetchone()
         # An API key, unasked. This is the self-hosted onboarding path, and the
-        # app issues one on signup anyway — arriving to an empty API keys panel
+        # app issues one on signup anyway, arriving to an empty API keys panel
         # is a detour, not a decision.
         if not conn.execute("SELECT 1 FROM api_keys WHERE user_id = %s", (row["id"],)).fetchone():
             raw = auth.generate_api_key()

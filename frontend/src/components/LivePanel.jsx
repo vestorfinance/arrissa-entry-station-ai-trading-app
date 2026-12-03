@@ -3,11 +3,11 @@ import InstrumentFlag from './InstrumentFlag.jsx'
 import RiskModal from './RiskModal.jsx'
 import { Briefcase, X, Trash2, Scale, XCircle, AlertTriangle, CandlestickChart } from 'lucide-react'
 import * as api from '../services/api.js'
-import { useModule } from '../services/capabilities.js'
 import BrokerLogo from './BrokerLogo.jsx'
 import { backdrop } from '../services/backdrop.js'
 import ChartWindow from './ChartWindow.jsx'
 import { getActiveAccount, setActiveAccount, useActiveAccount } from '../services/activeAccount.js'
+import Loader from './Loader.jsx'
 
 const NO_CONFIRM_KEY = 'arrissa.live.closeNoConfirm'
 const readJSON = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb } catch { return fb } }
@@ -15,10 +15,9 @@ const CUR_SYMBOL = { USD: '$', ZAR: 'R', EUR: '€', GBP: '£', JPY: '¥', AUD: 
 const curSymbol = (code) => CUR_SYMBOL[(code || 'USD').toUpperCase()] || ((code ? code + ' ' : '$'))
 
 // Floating live-positions panel. Real-time via WebSocket (tick-driven), no polling.
-// Whether it (and any chart windows) is open — plus its dragged position and active
-// account — is remembered across refreshes, so it stays floating until closed.
+// Whether it (and any chart windows) is open, plus its dragged position and active
+// account: is remembered across refreshes, so it stays floating until closed.
 export default function LivePanel() {
-  const hasExness = useModule('exness')
   const [open, setOpen] = useState(() => localStorage.getItem('arrissa.live.open') === '1')
   const [accounts, setAccounts] = useState([])
   const [acctsReady, setAcctsReady] = useState(false)   // reserve tab space until loaded
@@ -59,7 +58,7 @@ export default function LivePanel() {
   useEffect(() => {
     if (active != null && getActiveAccount() == null) {
       const a = accounts.find((x) => x.account_number === active)
-      setActiveAccount(active, { broker: a?.platform === 'tradelocker' ? 'tradelocker' : 'exness' })
+      setActiveAccount(active, { broker: a?.broker })
     }
   }, [active, accounts])
   useEffect(() => { if (pos) localStorage.setItem('arrissa.live.pos', JSON.stringify(pos)) }, [pos])
@@ -100,48 +99,28 @@ export default function LivePanel() {
   // load the active/selected accounts (both brokers) when the panel opens
   useEffect(() => {
     if (!open) return
-    Promise.all([
-      hasExness ? api.getExnessAccounts().catch(() => ({ accounts: [], selected: [], active_account: null }))
-                : Promise.resolve({ accounts: [], selected: [], active_account: null }),
-      api.getAllAccounts().catch(() => ({ tradelocker: { connections: [] }, active: {} })),
-    ]).then(([ex, all]) => {
-      const selected = ex.selected || []
-      // Exness: only the MT5 accounts activated in Settings (never archived)
-      const exPool = (ex.accounts || []).filter(
-        // Same string-vs-number trap as the chat picker: `selected` comes from
-        // JSONB as strings, `account_number` is a number.
-        (a) => !a.is_archived && a.platform === 'mt5'
-          && selected.map(String).includes(String(a.account_number)))
-      // TradeLocker: the connected accounts the user has made available to the
-      // app. `available === null` means they have never chosen, which is all.
-      const tlAvail = all.tradelocker?.available ?? null
-      const tlPool = (all.tradelocker?.connections || []).flatMap((c) =>
-        (c.accounts || []).filter(
-          (a) => tlAvail === null || tlAvail.map(String).includes(String(a.account_id)))
-        .map((a) => ({
-          account_number: Number(a.account_id) || a.account_id,
-          account_type: 'TradeLocker', currency: a.currency,
-          is_real: a.environment === 'live', is_archived: false, platform: 'tradelocker',
-        })))
-      const pool = [...exPool, ...tlPool]
+    // One list across every installed broker. This used to read Exness's own
+    // endpoint and then re-shape TradeLocker's connections separately, which
+    // meant a branch per broker here, in the chat picker and on the Accounts
+    // page: and the Exness branch went out with its module.
+    api.getTradableAccounts().then(({ accounts: pool, active: appActiveRef }) => {
       setAccounts(pool)
       const inPool = (n) => pool.some((a) => a.account_number === n)
-      const appActive = all.active?.account != null
-        ? (Number(all.active.account) || all.active.account) : null
+      const appActive = appActiveRef?.account != null
+        ? (Number(appActiveRef.account) || appActiveRef.account) : null
       const shared = getActiveAccount()
       setActive((cur) => {
         if (shared != null && inPool(shared)) return shared    // the remembered shared active (composer/live)
         if (cur && inPool(cur)) return cur                     // keep a valid current pick
         if (appActive != null && inPool(appActive)) return appActive   // the app's active account (any broker)
-        if (ex.active_account && inPool(ex.active_account)) return ex.active_account
         return pool[0]?.account_number || null                 // else the first account
       })
     }).catch(() => {}).finally(() => setAcctsReady(true))
-  }, [open, hasExness])
+  }, [open])
 
   // Persistent live WebSocket for the open panel's active tab. It auto-reconnects
   // on any drop (network blip, proxy idle-close, backend restart) and pings to stay
-  // warm — so it never silently dies until a refresh.
+  // warm: so it never silently dies until a refresh.
   useEffect(() => {
     if (!open || !active) return
     setSnap(null)
@@ -164,7 +143,7 @@ export default function LivePanel() {
       ws.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data)
-          // The server says WHY when it can — "Exness refused account 436807609"
+          // The server says WHY when it can, "Exness refused account 436807609"
           // is worth reading; "Connection error" sends you looking at your wifi.
           if (d.error) { setErrMsg(d.error); setStatus('error') }
           else { setErrMsg(null); setSnap(d); setStatus('live') }
@@ -174,8 +153,8 @@ export default function LivePanel() {
       ws.onclose = (e) => {
         clearInterval(pingTimer)
         if (closedByUs) return
-        if (e.code === 4401) { setStatus('error'); return }   // auth failed — don't loop, refresh needed
-        setStatus('connecting')                     // reconnecting — not "disconnected"
+        if (e.code === 4401) { setStatus('error'); return }   // auth failed: don't loop, refresh needed
+        setStatus('connecting')                     // reconnecting: not "disconnected"
         reconnectTimer = setTimeout(connect, 2000)  // retry until it's back
       }
     }
@@ -191,7 +170,7 @@ export default function LivePanel() {
 
   // currency follows the active account (e.g. a ZAR account shows R, not $).
   // Until the account's REAL currency is known we return null so the value shows
-  // a ghost placeholder — never a wrong "$" that then flashes to "R".
+  // a ghost placeholder: never a wrong "$" that then flashes to "R".
   const acct = accounts.find((a) => a.account_number === active)
   const curReady = !!acct?.currency
   const cur = curSymbol(acct?.currency)
@@ -247,7 +226,7 @@ export default function LivePanel() {
     try {
       // ALWAYS confirm. A trade opened from this card is one click away from
       // real money and cannot be taken back, so it always gets a look at what it
-      // risks and what it makes first — even when nothing is wrong with it. The
+      // risks and what it makes first, even when nothing is wrong with it. The
       // check still runs before the modal, so it opens already knowing the
       // answer and costs no extra wait.
       const ctx = await api.tradePrecheck({ symbol, side, volume, account: active })
@@ -286,7 +265,7 @@ export default function LivePanel() {
         <Briefcase size={22} strokeWidth={2} />
       </button>
 
-      {/* the remembered drag position is DESKTOP-only — applying it on a phone would
+      {/* the remembered drag position is DESKTOP-only, applying it on a phone would
           override the full-screen-sheet CSS and park the sheet off-screen */}
       {open && (
         <div className={'live-modal' + (mobile ? ' live-modal--mobile' : '')} ref={modalRef}
@@ -298,11 +277,11 @@ export default function LivePanel() {
                 : accounts.map((a) => (
                     <button key={a.account_number}
                             className={'live-tab' + (a.account_number === active ? ' live-tab--active' : '')}
-                            onClick={() => { setActive(a.account_number); setActiveAccount(a.account_number, { broker: a.platform === 'tradelocker' ? 'tradelocker' : 'exness' }) }}>
+                            onClick={() => { setActive(a.account_number); setActiveAccount(a.account_number, { broker: a.broker }) }}>
                       {/* An account number alone does not say whose it is, and
                           these tabs mix brokers. The mark does. */}
                       <BrokerLogo size={16}
-                                  broker={a.platform === 'tradelocker' ? 'tradelocker' : 'exness'} />
+                                  broker={a.broker} />
                       {a.account_number}
                       <span className="live-tab-tag">{a.is_real ? 'Real' : 'Demo'}</span>
                     </button>
@@ -328,7 +307,7 @@ export default function LivePanel() {
               <span>Symbol</span><span>Side</span><span>Lots</span><span className="live-right">P/L</span><span />
             </div>
             {!snap ? (
-              <p className="live-empty">Loading…</p>
+              <Loader compact />
             ) : snap.positions.length === 0 ? (
               <p className="live-empty">No open trades</p>
             ) : (
@@ -379,7 +358,7 @@ export default function LivePanel() {
 
           {/* Quick ticket: SELL left, size middle, BUY right. The symbol sits
               above rather than in that row, so the three controls stay the shape
-              they were asked for — and a ticket needs to know what it is buying. */}
+              they were asked for, and a ticket needs to know what it is buying. */}
           <div className="live-ticket-wrap">
           <div className="live-ticket-sym">
             <InstrumentFlag symbol={tradeSymbol || snap?.positions?.[0]?.symbol} size="sm" />
@@ -448,7 +427,7 @@ export default function LivePanel() {
         </div>
       )}
 
-      {/* detachable chart windows — stay open even when the panel is closed */}
+      {/* detachable chart windows: stay open even when the panel is closed */}
       {charts.map((c, i) => (
         <ChartWindow key={c.id} id={c.id} symbol={c.symbol} account={c.account} index={i}
                      onClose={() => closeChart(c.id)} />

@@ -1,27 +1,27 @@
 """
-Daily Market Scan — the app's own built-in analysis agent.
+Daily Market Scan: the app's own built-in analysis agent.
 
 Unlike the agents users draw on the canvas, this one lives in code and ships with
 the app: a fixed universe (major + minor FX, the big indices, BTC/ETH), a fixed
 method, and a fixed schedule. It runs once a day at 00:00 UTC, picks the symbols
 worth trading that day, says WHEN (which UTC windows, anchored to real calendar
 events and session overlaps) and at WHAT PRICE, and stores the result in
-`daily_market_scans` — one row per day, forever readable through /api/daily-scan.
+`daily_market_scans`, one row per day, forever readable through /api/daily-scan.
 
 How a scan is built:
   1. Deterministic maths over live candles (D1 + H1) for every symbol in the
-     universe — trend, momentum in ATR units, volatility expansion, where price
+     universe: trend, momentum in ATR units, volatility expansion, where price
      sits in its 20-day range, how close the range edges are. No model involved,
      so the shortlist is reproducible and free.
   2. That shortlist plus the day's macro context (economic calendar, high-impact
      news, retail sentiment, Fed odds) goes to ONE model call, which picks the
      day's best setups and writes the windows and levels.
   3. The picks are validated (symbols must be real, times must be HH:MM, levels
-     must be numbers) before they're saved — a model can't put a fictional
+     must be numbers) before they're saved, a model can't put a fictional
      instrument or a malformed window into the table.
 
 The model is whichever provider the app holds a key for; nothing here is billed
-to a user, because nobody asked for it — it's a system job.
+to a user, because nobody asked for it, it's a system job.
 """
 import json
 import os
@@ -55,7 +55,7 @@ SHORTLIST = 14            # how many symbols the model gets to choose from
 MAX_PICKS = 6             # how many it may return
 D1_BARS, H1_BARS = 60, 120
 
-# Session windows in UTC — the model anchors its trade windows to these and to the
+# Session windows in UTC, the model anchors its trade windows to these and to the
 # day's scheduled events, so "when" is never a vague "during London".
 SESSIONS = {
     "Sydney": (21, 6), "Tokyo": (0, 9), "London": (7, 16), "New York": (12, 21),
@@ -170,7 +170,7 @@ def gather(log=print):
 
 def _macro(symbols):
     """The day's shared context: scheduled events, high-impact news, crowd
-    positioning and Fed odds. Every source is optional — a stale or broken fetcher
+    positioning and Fed odds. Every source is optional, a stale or broken fetcher
     must not stop the scan, it just narrows what the model reasons over."""
     out = {}
     try:
@@ -215,18 +215,18 @@ def _macro(symbols):
 
 # ── the model call ─────────────────────────────────────────────────────────────
 def _pick_model():
-    """Any available model — whichever provider there is a key for, cheapest
+    """Any available model: whichever provider there is a key for, cheapest
     first. Returns (provider, model, key) or (None, None, None).
 
     The scan belongs to the INSTANCE, not to a person, so on a Community box it
-    runs on the key of whoever it runs as — which is the same operator whose
+    runs on the key of whoever it runs as, which is the same operator whose
     account it uses to read candles."""
     import ai_keys, billing
     uid = _system_user()
     # Through the branded tiers, not a hand-written list of provider+model pairs.
     # That list named claude-3-5-haiku-latest and gpt-4.1-mini, and a scan that
     # picks its own model is a scan that breaks the day one of those names
-    # retires — silently, at 00:00, with nobody watching.
+    # retires: silently, at 00:00, with nobody watching.
     for alias in (billing.DEFAULT_MODEL, "arrissa-pro"):
         try:
             provider, model, key = ai_keys.resolve(uid, alias)
@@ -250,16 +250,16 @@ _SYSTEM = (
     '"entry": price (for a pending order the trigger; for MARKET the current price), '
     '"sl": price, "tp": price, '
     '"windows": [{"start": "HH:MM", "end": "HH:MM", "why": "session or the event that makes '
-    'this window the one to trade"}] — UTC, 1-2 per pick, '
+    'this window the one to trade"}], UTC, 1-2 per pick, '
     '"quality": integer 1-5 (5 = ripe to trade), '
     '"why": one or two sentences citing the actual numbers/events that justify it, '
     '"invalidation": what would kill the idea'
     "}], \"summary\": \"2-3 sentences on the day: what's driving it and where the risk is\"}\n\n"
     "RULES: use ONLY symbols from the shortlist. Levels must be real numbers "
-    "consistent with the instrument's current price and its ATR — a stop tighter "
+    "consistent with the instrument's current price and its ATR, a stop tighter "
     "than half the H1 ATR is noise, a target beyond 3× the D1 ATR is fantasy. A "
     "STOP order triggers beyond the current price in the trade's direction, a LIMIT "
-    "waits for price to come back to it — get that right. Anchor windows to the "
+    "waits for price to come back to it, get that right. Anchor windows to the "
     "listed session hours and to scheduled events (avoid entering into a high-impact "
     "release for that currency; trade the reaction instead). Prefer fewer, better "
     "picks over filling the quota.")
@@ -270,7 +270,7 @@ def analyse(shortlist, macro, log=print):
     price the usage. payload is {} when no provider key is configured."""
     provider, model, key = _pick_model()
     if not key:
-        log("[daily-scan] no AI provider key configured — saving the measured shortlist only")
+        log("[daily-scan] no AI provider key configured, saving the measured shortlist only")
         return {}, {}
     import analysis_agent
     ctx = {"provider": provider, "api_key": key, "model": model}
@@ -302,7 +302,7 @@ def _clean_picks(raw, features_by_symbol, log=print):
     """Keep only picks the app can stand behind, and fix the ones it can.
 
     A pick is dropped unless it names a symbol this scan actually measured, a real
-    side, a stop AND a target, and at least one well-formed UTC window — a "pick"
+    side, a stop AND a target, and at least one well-formed UTC window, a "pick"
     without a level or a time answers neither half of the question. Levels are then
     checked against each other (stop and target on the correct sides of entry) and
     the pending type is re-derived from the geometry, so a model that writes
@@ -366,7 +366,7 @@ def _clean_picks(raw, features_by_symbol, log=print):
 
 # ── persistence ────────────────────────────────────────────────────────────────
 def save(scan_date, payload):
-    """Upsert the day's scan — re-running a day replaces it rather than duplicating."""
+    """Upsert the day's scan, re-running a day replaces it rather than duplicating."""
     from psycopg.types.json import Json
     dumps = lambda o: json.dumps(o, default=str)
     with db.connect() as conn:
@@ -390,7 +390,7 @@ def save(scan_date, payload):
 
 
 def get(scan_date=None):
-    """One day's scan — the latest when no date is given."""
+    """One day's scan: the latest when no date is given."""
     with db.connect() as conn:
         if scan_date:
             row = conn.execute("SELECT * FROM daily_market_scans WHERE scan_date = %s",
@@ -435,7 +435,7 @@ def _system_user():
 # ── one scan ───────────────────────────────────────────────────────────────────
 def run_once(force=False, log=print):
     """Build and store today's scan. Returns the saved payload (without the bulky
-    per-symbol features). Safe to call twice — it upserts."""
+    per-symbol features). Safe to call twice, it upserts."""
     today = datetime.now(timezone.utc).date()
     if not force and get(today):
         log(f"[daily-scan] {today} already scanned")
@@ -446,7 +446,7 @@ def run_once(force=False, log=print):
     try:
         uid = _system_user()
         if not uid:
-            raise RuntimeError("no user with a connected account — the scan reads live "
+            raise RuntimeError("no user with a connected account, the scan reads live "
                                "candles through a broker session")
         import user_session
         with user_session.as_user(uid):
@@ -461,7 +461,7 @@ def run_once(force=False, log=print):
         by_symbol = {f["symbol"]: f for f in features}
 
         # The scan gets ONE shot a day, so a reply that parses but survives no
-        # validation (wrong-side stops, invented symbols) is worth one retry —
+        # validation (wrong-side stops, invented symbols) is worth one retry,
         # the shortlist is already paid for and the call is ~$0.001.
         picks, ctx = [], {}
         for attempt in (1, 2):
@@ -469,7 +469,7 @@ def run_once(force=False, log=print):
             picks = _clean_picks(out.get("picks"), by_symbol, log)
             if picks or not ctx.get("api_key"):
                 break
-            log(f"[daily-scan] attempt {attempt} produced no usable picks — retrying")
+            log(f"[daily-scan] attempt {attempt} produced no usable picks, retrying")
 
         import billing
         usage = ctx.get("_usage")
@@ -502,7 +502,7 @@ def scan_hour() -> int:
     """The configured hour, or the built-in default.
 
     `admin_settings.daily_scan_hour_utc` has existed since the schedule was
-    added and was read by nothing — the constant won every time, so setting it
+    added and was read by nothing, the constant won every time, so setting it
     did nothing at all. NULL means "use the default", never "off"."""
     try:
         import db

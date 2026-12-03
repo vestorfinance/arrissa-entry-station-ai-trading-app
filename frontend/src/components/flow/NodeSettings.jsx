@@ -7,6 +7,7 @@ import Dropdown from '../Dropdown.jsx'
 import ParamsField from './ParamsField.jsx'
 import * as store from '../../services/agents.js'
 import { billingChanged } from '../../services/billing.js'
+import Loader from '../Loader.jsx'
 
 const PROVIDER_LABEL = { anthropic: 'Claude', openai: 'OpenAI', deepseek: 'DeepSeek',
                          gemini: 'Gemini', grok: 'Grok', groq: 'Groq',
@@ -16,7 +17,7 @@ const PROVIDER_LABEL = { anthropic: 'Claude', openai: 'OpenAI', deepseek: 'DeepS
 // A module cannot ship React, so a picker it needs is declared as data: the arg
 // says which endpoint holds the options and which fields are the value and the
 // label. Core fetches and renders it, and knows nothing about what it is
-// choosing — the same arrangement as guide pages and the palette itself.
+// choosing: the same arrangement as guide pages and the palette itself.
 function useArgOptions(arg) {
   const [opts, setOpts] = useState(null)      // null = still asking
   const load = useCallback(() => {
@@ -39,7 +40,7 @@ function useArgOptions(arg) {
 
 function SelectArg({ arg, value, onChange }) {
   const [opts] = useArgOptions(arg)
-  if (opts === null) return <p className="node-settings-note">Loading…</p>
+  if (opts === null) return <Loader compact />
   if (!opts.length) return <p className="node-settings-note">{arg.none || 'Nothing to choose yet.'}</p>
   return (
     <Dropdown
@@ -58,7 +59,7 @@ function MultiSelectArg({ arg, value, onChange }) {
   const chosen = Array.isArray(value) ? value : (value ? String(value).split(',') : [])
   const toggle = (v) => onChange(chosen.includes(v) ? chosen.filter((x) => x !== v) : [...chosen, v])
 
-  // Anything chosen but not in the list still gets a pill — a chat typed by hand,
+  // Anything chosen but not in the list still gets a pill, a chat typed by hand,
   // or one the bot has since been removed from. Dropping it silently would make
   // the node send somewhere the settings no longer admit to.
   const known = new Set(opts?.map((o) => o.value) || [])
@@ -67,7 +68,7 @@ function MultiSelectArg({ arg, value, onChange }) {
 
   return (
     <>
-      {opts === null && <p className="node-settings-note">Loading…</p>}
+      {opts === null && <Loader compact />}
       {opts !== null && !all.length && (
         <p className="node-settings-note">{arg.none || 'Nothing to choose yet.'}</p>
       )}
@@ -112,28 +113,27 @@ function MultiSelectArg({ arg, value, onChange }) {
 // Data-gathering nodes that can form their own opinion on what they fetched.
 const OPINION_KINDS = new Set([
   'truth-social', 'news', 'fed-watch', 'economic-calendar', 'sentiment-volume', 'bond-yields',
-  'market-data', 'artificial-sentiment',
+  'market-data',
 ])
 
 // What each node does, and what it assumes when its text is left empty.
 const NODE_HELP = {
-  'trigger-agent-call': 'Entry point. Describe the input this agent expects — it becomes part of the tool description the chat agent sees when deciding to call it.',
+  'trigger-agent-call': 'Entry point. Describe the input this agent expects, it becomes part of the tool description the chat agent sees when deciding to call it.',
   'truth-social': 'Fetches Truth Social posts and reads them. No text ⇒ Trump, last 24 hours.',
   news: 'Fetches market news, impact-scored. No text ⇒ last 12 hours, all impacts.',
   'fed-watch': 'Reads CME FedWatch rate-cut probabilities. No text ⇒ the latest snapshot.',
   'economic-calendar': "Reads scheduled economic releases. No text ⇒ today's events.",
   'sentiment-volume': 'Reads retail long/short sentiment. No text ⇒ all tracked symbols.',
-  'artificial-sentiment': 'Reconstructs who CONTROLS the market from its own candles — swings, liquidity sweeps, volume and wick absorption. Works on any instrument and any timeframe, unlike the Myfxbook node. Name the symbol and optionally the timeframe (e.g. “gold positioning on H1”). Returns bulls/bears %, each side’s average entry and how much of each side is trapped underwater; it also fetches the real retail reading so the flow can see where the crowd disagrees with the price footprint.',
-  'market-data': 'Reads live price or candles — name a symbol in the text (e.g. “gold M15 candles”).',
-  hmr: 'Exness High Margin Requirements. Name the instrument (e.g. "HMR for gold") — returns whether its leverage is capped now, the cap, when it lifts and the next window. Omit the symbol for all active/upcoming windows.',
-  'risk-management': 'Smart SL/TP + lot sizing. Name the symbol, the side (or say “infer from the bias”), the style (scalp/intraday/swing/position) and the risk (e.g. “size a swing long on gold risking 2%”). It reads live structure + ATR to place the stop, sets the target by reward:risk, and sizes the lot — risk defaults to your saved setting.',
+  'market-data': 'Reads live price or candles, name a symbol in the text (e.g. “gold M15 candles”).',
+  hmr: 'Exness High Margin Requirements. Name the instrument (e.g. "HMR for gold"), returns whether its leverage is capped now, the cap, when it lifts and the next window. Omit the symbol for all active/upcoming windows.',
+  'risk-management': 'Smart SL/TP + lot sizing. Name the symbol, the side (or say “infer from the bias”), the style (scalp/intraday/swing/position) and the risk (e.g. “size a swing long on gold risking 2%”). It reads live structure + ATR to place the stop, sets the target by reward:risk, and sizes the lot, risk defaults to your saved setting.',
   'time-session': 'Returns the current UTC time and which forex sessions (Sydney/Tokyo/London/New York) are open, plus overlaps. No text needed.',
   if: 'Branches the flow: an AI reads your condition against the data gathered so far and follows the true / false handle.',
   respond: 'Composes the final answer back to the calling agent from everything gathered. Terminal node.',
   versatile: 'Freely consults any analysis source to satisfy your description, then answers.',
   'call-agent': 'Runs another of your agents and waits for it, then feeds its response into this flow. Pick the agent to call; the optional text is an instruction to send it. With chain of thought on, the reasoning so far is passed in too, and the called agent’s response flows to the next node.',
-  'trade-actions': 'The node that DOES things. It has the instrument, order and position tools and calls them in a loop \u2014 resolve the symbol, read what is open, size it properly, place it, confirm \u2014 deciding each step from what the last one returned, up to 10 rounds. Write the instruction in plain words. It stops as soon as the job is done, and says so plainly if it runs out of rounds rather than reporting success. Sizing always goes through the risk engine rather than being worked out by hand. State a fixed call in API parameters instead and no model is used at all.',
-  'trigger-interval': 'Entry point on a clock: the agent runs itself, without waiting to be called. Set a plain interval, or a cron expression for something calendar-shaped like weekday mornings. Only ACTIVE agents run — a draft or paused one keeps its schedule but stays put — and every run costs credits, like any other.',
+  'trade-actions': 'The node that DOES things. It has the instrument, order and position tools and calls them in a loop, resolve the symbol, read what is open, size it properly, place it, confirm, deciding each step from what the last one returned, up to 10 rounds. Write the instruction in plain words. It stops as soon as the job is done, and says so plainly if it runs out of rounds rather than reporting success. Sizing always goes through the risk engine rather than being worked out by hand. State a fixed call in API parameters instead and no model is used at all.',
+  'trigger-interval': 'Entry point on a clock: the agent runs itself, without waiting to be called. Set a plain interval, or a cron expression for something calendar-shaped like weekday mornings. Only ACTIVE agents run, a draft or paused one keeps its schedule but stays put, and every run costs credits, like any other.',
 }
 
 // The schedule editor. Two ways to say when, and they are alternatives rather
@@ -154,7 +154,7 @@ function ScheduleSettings({ values, set }) {
       const res = await store.suggestCron(b)
       set({ ...values, mode: 'cron', cron: res.cron, cron_brief: b })
       setSaid({ explanation: res.explanation || res.reads_as, credits: res.credits_charged })
-      billingChanged()                       // it cost credits — refresh the meter
+      billingChanged()                       // it cost credits: refresh the meter
     } catch (e) {
       setSaid({ error: e.message || 'Could not write that schedule.' })
     } finally {
@@ -227,7 +227,7 @@ function ScheduleSettings({ values, set }) {
               <Sparkles size={14} strokeWidth={2} />
               {busy ? 'Writing…' : 'Write the cron'}
             </button>
-            {/* An AI call, so it is charged like one — said out loud, before it is
+            {/* An AI call, so it is charged like one, said out loud, before it is
                 pressed and again after, rather than discovered on the meter. */}
             <p className="node-settings-note">Uses your AI model and costs credits, like a chat message.</p>
             {said?.error && <p className="node-settings-note node-settings-note--bad">{said.error}</p>}
@@ -262,8 +262,8 @@ function ScheduleSettings({ values, set }) {
 // What has to happen for the agent to wake up.
 //
 // A list of conditions and how they combine. Each row's shape depends on what
-// it watches — a symbol list for news about instruments, an amount and a unit
-// for anything timed against a release — so this is its own control rather than
+// it watches: a symbol list for news about instruments, an amount and a unit
+// for anything timed against a release, so this is its own control rather than
 // a generic field: a textarea cannot ask "how long before".
 //
 // Conditions whose module is not installed are shown, disabled, with the reason.
@@ -280,7 +280,7 @@ const DT_UNITS = [
 ]
 // Each source's own words. The calendar says "moderate" where the news says
 // "medium", so one shared list would have offered a calendar condition a value
-// no event ever has — filtering everything out and looking like a quiet week.
+// no event ever has, filtering everything out and looking like a quiet week.
 // The server sends what each kind accepts; this is only the fallback.
 const IMPACT_LABEL = {
   any: 'Any impact', high: 'High only', medium: 'Medium only',
@@ -326,7 +326,7 @@ function DataTriggerSettings({ values, set }) {
                  saved condition to whatever sorted first. */
               options={kinds.filter((k) => !k.legacy || k.kind === c.kind).map((k) => ({
                 value: k.kind,
-                label: k.available ? k.label : `${k.label} — needs its module`,
+                label: k.available ? k.label : `${k.label}, needs its module`,
                 disabled: !k.available,
               }))}
             />
@@ -347,7 +347,7 @@ function DataTriggerSettings({ values, set }) {
           {info(c.kind)?.symbols && (
             <>
               <input className="input" value={c.symbols || ''}
-                     placeholder="XAUUSD, GBPUSD, US30  —  leave empty for all news"
+                     placeholder="XAUUSD, GBPUSD, US30: leave empty for all news"
                      onChange={(e) => setC(i, { symbols: e.target.value })} />
               <p className="node-settings-note dt-hint">
                 {(c.symbols || '').trim()
@@ -387,8 +387,8 @@ function DataTriggerSettings({ values, set }) {
           <span className="field-label">Combine them with</span>
           <Dropdown value={combine} onChange={(v) => set('combine', v)}
                     options={[
-                      { value: 'or', label: 'OR — any one of them is enough' },
-                      { value: 'and', label: 'AND — all of them, together' },
+                      { value: 'or', label: 'OR: any one of them is enough' },
+                      { value: 'and', label: 'AND: all of them, together' },
                     ]} />
           <p className="node-settings-note">
             {combine === 'and'
@@ -417,7 +417,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
   //
   // Read from the PALETTE first, and from the saved node only as a fallback.
   // The documentation belongs to the installed module, not to a flow somebody
-  // drew last month — a node saved before its module published a parameter list
+  // drew last month: a node saved before its module published a parameter list
   // carries no list, and copying that stale blank into the drawer is how this
   // window came up empty for a node whose module documents nine fields. There
   // is an effect that patches saved nodes when the palette loads; this does not
@@ -426,10 +426,10 @@ export default function NodeSettings({ node, variables = [], models = [], agents
   const apiDoc = live?.apiDoc || live?.api_doc || node.data.apiDoc || node.data.api_doc || []
 
   // Clicking a value writes `key=value` into the field, REPLACING that key if it
-  // is already there — clicking `high` then `low` should change impact, not send
+  // is already there: clicking `high` then `low` should change impact, not send
   // both and leave the API to pick.
   // Put `{{name}}` where the caret is, not at the end. Somebody adding a
-  // variable is usually mid-line — `symbol=` with the cursor after the equals —
+  // variable is usually mid-line, `symbol=` with the cursor after the equals,
   // and appending would put it in the wrong place every time.
   // text/plain is what the textarea inserts, and what a drop anywhere else
   // pastes. Nothing else is needed: the field works out for itself whether what
@@ -469,8 +469,8 @@ export default function NodeSettings({ node, variables = [], models = [], agents
 
   const set = (name, value) => onChange(node.id, { ...values, [name]: value })
 
-  // The variables a trigger declares. Everything downstream can then use them —
-  // `symbol={{symbol}}` in a parameter, `trade_type=scalper` as a condition — so
+  // The variables a trigger declares. Everything downstream can then use them,
+  // `symbol={{symbol}}` in a parameter, `trade_type=scalper` as a condition, so
   // the instrument stops being something each node re-derives from the prose.
   const vars = values.vars || []
   const setVars = (v) => set('vars', v)
@@ -478,7 +478,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
     'trigger-data'].includes(node.data.kind)
 
   // The conditional calls on a data node. Ordered, first match wins, and a rule
-  // with no condition is the default — which is why order is editable.
+  // with no condition is the default, which is why order is editable.
   const rules = values.api_rules || []
   const setRules = (r) => set('api_rules', r)
 
@@ -490,14 +490,14 @@ export default function NodeSettings({ node, variables = [], models = [], agents
 
   // `m.key` is the one identifier both editions agree on: a branded tier on
   // cloud ("arrissa-pro"), a provider:model on a community box. It is also what
-  // the engine resolves, so what is stored here is what actually runs — the old
+  // the engine resolves, so what is stored here is what actually runs, the old
   // `m.provider`/`m.model` fields are not in this payload at all.
   // Say WHICH model the default is. "Use the agent default" tells you there is
   // one; it does not tell you whether this node is about to run on the fast
   // model or the expensive one.
   const defaultName = models.find((m) => m.key === defaultModel)?.name || defaultModel
-  const inheritLabel = !models.length ? 'No models — add one in Settings'
-    : defaultName ? `Agent default — ${defaultName}`
+  const inheritLabel = !models.length ? 'No models: add one in Settings'
+    : defaultName ? `Agent default: ${defaultName}`
     : 'Agent default'
   const modelOpts = (firstLabel) => [
     { value: '', label: firstLabel },
@@ -603,7 +603,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
                 />
               ) : (
                 <p className="node-settings-note">
-                  You have no other agents to call yet — create another agent first.
+                  You have no other agents to call yet, create another agent first.
                 </p>
               )
             ) : a.type === 'select' ? (
@@ -701,7 +701,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
       </div>
 
       {/* What this node's API will actually read. At the bottom, because it is
-          reference rather than a control — you consult it while filling the
+          reference rather than a control, you consult it while filling the
           field above, and it should not push that field down the panel.
           The list comes from each node's own handler, so it cannot promise a key
           the node does not accept. */}
@@ -727,7 +727,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
       </div>
 
       {/* Same value, more room. It edits `values` directly, so what is typed
-          here is already saved — closing is not a commit, and there is nothing
+          here is already saved, closing is not a commit, and there is nothing
           to discard. */}
       {big && (
         <div className="modal-overlay" {...backdrop(() => setBig(null))}>
@@ -744,7 +744,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
 
             {/* Two columns once there is an answer, not before. The window grew
                 past the screen when a result was appended underneath what
-                produced it — and the two are read together, so stacking them
+                produced it: and the two are read together, so stacking them
                 puts the call out of sight exactly when you want to compare it
                 with what came back. Each column scrolls on its own. */}
             <div className="ptm-cols">
@@ -808,7 +808,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
             )}
 
             {/* The variables this agent was given. Drag one into the field, or
-                click it — dragging is the gesture people reach for and clicking
+                click it: dragging is the gesture people reach for and clicking
                 is the one that always works, so it does both. */}
             {big === 'api_params' && variables.length > 0 && (
               <div className="var-bar">
@@ -831,7 +831,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
                 applies under, tried top to bottom with the first match winning.
                 So the specific rules go above the general one, and a rule with no
                 condition at the bottom is the default.
-                Collapsed by default — a list of conditions is not what somebody
+                Collapsed by default: a list of conditions is not what somebody
                 opening this window usually came for. */}
             {big === 'api_params' && (
               <div className="api-rules">
@@ -884,7 +884,7 @@ export default function NodeSettings({ node, variables = [], models = [], agents
 
             {/* Blank is never the answer. A node with nothing documented says so,
                 and names itself, rather than leaving an empty modal that looks
-                identical to a bug — which is exactly what it was. */}
+                identical to a bug, which is exactly what it was. */}
             {big === 'api_params' && apiDoc.length === 0 && (
               <div className="api-doc">
                 <span className="api-doc-title">Parameters</span>

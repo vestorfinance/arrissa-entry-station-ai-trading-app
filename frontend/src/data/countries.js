@@ -1,5 +1,5 @@
 // Country list for the signup phone/country picker.
-// Flags are round SVGs served from our OWN /flags — NO emoji, and no CDN: a CDN
+// Flags are round SVGs served from our OWN /flags, NO emoji, and no CDN: a CDN
 // makes every flag depend on someone else's repository staying reachable, which
 // a self-hosted box behind a firewall is not.
 // Each entry: [ISO-3166 alpha-2, name, dial code].

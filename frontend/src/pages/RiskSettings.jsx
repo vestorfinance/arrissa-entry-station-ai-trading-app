@@ -3,6 +3,7 @@ import { ShieldCheck, Plus, Trash2, Clock, Info, RotateCcw } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import * as api from '../services/api.js'
 import BrokerLogo from '../components/BrokerLogo.jsx'
+import Loader from '../components/Loader.jsx'
 
 const STYLES = ['scalp', 'intraday', 'swing', 'position']
 const BASES = ['equity', 'balance']
@@ -47,6 +48,7 @@ export default function RiskSettings() {
   const [form, setForm] = useState({ ...EMPTY })
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
+  const [loaded, setLoaded] = useState(false)   // the saved rules are in
 
   const load = useCallback(async () => {
     const [rs, accts] = await Promise.all([api.getRiskSettings(), api.getAllAccounts().catch(() => null)])
@@ -62,7 +64,9 @@ export default function RiskSettings() {
     setAccountList(list)
   }, [])
 
-  useEffect(() => { load().catch((e) => setMsg({ type: 'danger', text: e.message })) }, [load])
+  useEffect(() => {
+    load().catch((e) => setMsg({ type: 'danger', text: e.message })).finally(() => setLoaded(true))
+  }, [load])
 
   // load the selected scope's stored row into the form
   useEffect(() => {
@@ -90,12 +94,21 @@ export default function RiskSettings() {
     setBusy(true); setMsg(null)
     try {
       await api.clearRiskSettings(scope)
-      setMsg({ type: 'ok', text: scope === '' ? 'Profile parameters cleared.' : 'Override cleared — this account now inherits the profile.' })
+      setMsg({ type: 'ok', text: scope === '' ? 'Profile parameters cleared.' : 'Override cleared: this account now inherits the profile.' })
       await load()
     } catch (e) { setMsg({ type: 'danger', text: e.message }) } finally { setBusy(false) }
   }
 
   const isProfile = scope === ''
+
+  // The defaults are not shown first: they read as your rules until the real ones land.
+  if (!loaded) {
+    return (
+      <DashboardLayout title="Risk Settings">
+        <div className="settings-stack"><Loader label="Loading your risk settings" /></div>
+      </DashboardLayout>
+    )
+  }
 
   return (
     <DashboardLayout title="Risk Settings">
@@ -106,7 +119,7 @@ export default function RiskSettings() {
             <div>
               <h2 className="card-title">Risk parameters</h2>
               <p className="card-sub">
-                Your own risk rules — used by the SL/TP engine and the AI agent on every trade. Set a
+                Your own risk rules, used by the SL/TP engine and the AI agent on every trade. Set a
                 <strong> profile default</strong> that applies everywhere, and optionally override it
                 <strong> per account</strong>. If you set nothing, trades default to 2% risk.
               </p>
@@ -193,7 +206,7 @@ export default function RiskSettings() {
 
             <div className="hours-list">
               {form.trading_hours.length === 0 && (
-                <p className="muted" style={{ margin: '4px 0' }}>No windows — trading allowed at any time.</p>
+                <p className="muted" style={{ margin: '4px 0' }}>No windows: trading allowed at any time.</p>
               )}
               {form.trading_hours.map((w, i) => (
                 <div className="hours-row" key={i}>

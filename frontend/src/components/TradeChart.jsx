@@ -9,7 +9,7 @@ import { register as registerChart, analysed as chartAnalysed } from './chartReg
 import InstrumentFlag from './InstrumentFlag.jsx'
 
 // How long a chart streams before it auto-expires. After this it collapses to a
-// lightweight placeholder — no chart, no WebSocket — so old charts left in a
+// lightweight placeholder: no chart, no WebSocket, so old charts left in a
 // conversation stop costing the market-data server anything. Clicking the
 // placeholder brings it back to life for another full window.
 // How many bars of empty space to leave on the right.
@@ -28,24 +28,24 @@ const saveDrawings = (symbol, tf, shapes) => {
   try {
     if (shapes.length) localStorage.setItem(drawingsKey(symbol, tf), JSON.stringify(shapes))
     else localStorage.removeItem(drawingsKey(symbol, tf))
-  } catch { /* private mode / quota — drawings just won't persist */ }
+  } catch { /* private mode / quota, drawings just won't persist */ }
 }
 
 const TOOLBAR = [
-  { id: null,         Icon: MousePointer2,   title: 'Select — drag a drawing to move it, its handles to reshape' },
-  { id: 'trendline',  Icon: Slash,           title: 'Trend line — drag from one point to the other' },
-  { id: 'hray',       Icon: Minus,           title: 'Horizontal ray — drag (or click) to place a level' },
-  { id: 'rect',       Icon: Square,          title: 'Rectangle / zone — drag out a box' },
-  { id: 'fib',        Icon: Ruler,           title: 'Fib retracement — drag from the swing low to the high' },
-  { id: 'long',       Icon: ArrowUpRight,    title: 'Long position — drag from entry down to the stop' },
-  { id: 'short',      Icon: ArrowDownRight,  title: 'Short position — drag from entry up to the stop' },
+  { id: null,         Icon: MousePointer2,   title: 'Select: drag a drawing to move it, its handles to reshape' },
+  { id: 'trendline',  Icon: Slash,           title: 'Trend line: drag from one point to the other' },
+  { id: 'hray',       Icon: Minus,           title: 'Horizontal ray: drag (or click) to place a level' },
+  { id: 'rect',       Icon: Square,          title: 'Rectangle / zone: drag out a box' },
+  { id: 'fib',        Icon: Ruler,           title: 'Fib retracement: drag from the swing low to the high' },
+  { id: 'long',       Icon: ArrowUpRight,    title: 'Long position: drag from entry down to the stop' },
+  { id: 'short',      Icon: ArrowDownRight,  title: 'Short position: drag from entry up to the stop' },
 ]
 
 // A live candlestick chart rendered inside a chat message.
 //
 // Candles come from the agent's show_chart tool result; the live candle is then
-// updated tick-by-tick from /ws/ticks/{symbol} — the same Exness tick stream the
-// positions panel uses — so the chart moves without polling.
+// updated tick-by-tick from /ws/ticks/{symbol}, the same Exness tick stream the
+// positions panel uses: so the chart moves without polling.
 //
 // Streaming is strictly demand-driven: the socket is open ONLY while the chart is
 // actually on screen and the tab is focused. Scroll it away (or switch tab) and
@@ -113,7 +113,7 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
   // canvas (a new DOM node) rather than the old detached one.
   useEffect(() => {
     const el = holder.current
-    if (!el) return              // no canvas while expired — nothing to observe
+    if (!el) return              // no canvas while expired, nothing to observe
     // ancestor clipping counts, so scrolling it out of the chat pane un-observes
     // it even though the pane itself is still in the viewport
     const io = new IntersectionObserver(
@@ -137,8 +137,8 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
       layout: { background: { color: 'transparent' }, textColor: COLORS.text, fontSize: 11 },
       grid: { vertLines: { color: COLORS.grid }, horzLines: { color: COLORS.grid } },
       rightPriceScale: { borderVisible: false },
-      // Bars stop short of the right edge, so a live trade's stop and target —
-      // which run forward from the entry — have somewhere to be drawn.
+      // Bars stop short of the right edge, so a live trade's stop and target,
+      // which run forward from the entry, have somewhere to be drawn.
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false,
                    rightOffset: RIGHT_PAD, shiftVisibleRangeOnNewBar: false },
       crosshair: { mode: 0 },
@@ -161,8 +161,8 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
 
     // Where the user was looking, restored across a rebuild.
     //
-    // This effect re-runs on every data refresh — a catch-up fetch, a new spec
-    // object from the parent — and each run creates a NEW chart. fitContent()
+    // This effect re-runs on every data refresh, a catch-up fetch, a new spec
+    // object from the parent, and each run creates a NEW chart. fitContent()
     // then snapped the view back to the right, which is what made a pan spring
     // back the moment anything updated. The range is remembered instead, and
     // only a genuinely different instrument starts fresh.
@@ -223,9 +223,9 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
       bars: () => barsRef.current,       // to see whether a drawn trade already finished
       proposal,
       // Dragging a live trade's stop or target and letting go IS the
-      // instruction — the line is where the level will be.
+      // instruction: the line is where the level will be.
       onTradeLevel: async ({ position_id, sl, tp }) => {
-        // A proposed trade has no ticket to modify — the change belongs to
+        // A proposed trade has no ticket to modify, the change belongs to
         // whoever is composing it, not to the broker.
         if (position_id === '_proposal') {
           onProposalChange?.({ ...(sl != null ? { sl } : {}), ...(tp != null ? { tp } : {}) })
@@ -269,7 +269,7 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
   // Registered so the composer can photograph whichever chart is in front of
   // the user when they ask. takeScreenshot() captures the library's own canvas,
   // and the drawing layer paints into it through the primitives API, so their
-  // lines are in the picture — which is the entire point.
+  // lines are in the picture, which is the entire point.
   useEffect(() => {
     if (!data?.symbol) return
     const h = registerChart({
@@ -310,7 +310,7 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
   // ── coming back into view: catch up on what moved while we were paused ───────
   useEffect(() => {
     if (!active) { wasActive.current = false; return }
-    if (wasActive.current) return          // already active — nothing to catch up on
+    if (wasActive.current) return          // already active: nothing to catch up on
     wasActive.current = true
 
     let cancelled = false
@@ -435,7 +435,7 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
         <span className="tchart-sym">{data.symbol}</span>
         <span className="tchart-tf">{data.timeframe}</span>
         <span className={`pill ${live ? 'pill--ok' : 'pill--muted'}`}
-              title={live ? 'Streaming ticks' : 'Paused — not on screen'}>
+              title={live ? 'Streaming ticks' : 'Paused: not on screen'}>
           {live ? 'live' : 'paused'}
         </span>
         {(data.trades || []).length > 0 && (() => {
@@ -462,7 +462,7 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
         <button type="button" className="tchart-see-btn" onClick={analyseThis}
                 disabled={seeing}
                 title={drawCount
-                  ? `Read this chart — your ${drawCount} drawing${drawCount > 1 ? 's' : ''} included`
+                  ? `Read this chart: your ${drawCount} drawing${drawCount > 1 ? 's' : ''} included`
                   : 'Read this chart exactly as it looks now'}>
           {seeing ? <Loader2 size={14} strokeWidth={1.9} className="tchart-spin" />
                   : <ScanEye size={14} strokeWidth={1.9} />}
@@ -490,7 +490,7 @@ export default function TradeChart({ spec, proposal = null, onProposalChange = n
         </button>
         {tool && (
           <span className="tchart-tools-hint">
-            {TOOLS[tool].label} — {TOOLS[tool].hint} · Esc to cancel
+            {TOOLS[tool].label}, {TOOLS[tool].hint} · Esc to cancel
           </span>
         )}
       </div>

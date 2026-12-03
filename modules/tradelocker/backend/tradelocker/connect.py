@@ -1,5 +1,5 @@
 """
-TradeLocker connect flow — mirrors the intent of exness_connect.login, but far
+TradeLocker connect flow: mirrors the intent of exness_connect.login, but far
 simpler: TradeLocker offers a direct credential login (no browser / reCAPTCHA).
 
 Returns everything the caller needs to persist a connection:

@@ -1,5 +1,5 @@
 """
-Arrissa Exness API — backend
+Arrissa Exness API: backend
 FastAPI + Postgres. Auth (login, change password) and API-key management.
 
 Run:  uvicorn main:app --reload --port 8000
@@ -19,6 +19,8 @@ from sse_starlette.sse import EventSourceResponse
 
 import auth
 import db
+import proxies as _proxies
+_proxies.install()        # before anything reaches out: every request then picks its proxy by host
 import registry
 import edition
 import ai_keys
@@ -39,6 +41,14 @@ from analysis_api import router as analysis_router, alias as analysis_alias
 app.include_router(analysis_router)
 app.include_router(analysis_alias)
 
+# Autopilot: goals that run themselves, see automation-agent-plan.md.
+from autopilot_api import router as autopilot_router
+from proxies_api import router as proxies_router
+from continuum_api import router as continuum_router
+app.include_router(autopilot_router)
+app.include_router(proxies_router)
+app.include_router(continuum_router)
+
 
 # When the Exness JWT/refresh token has expired, return a clean JSON 401 the UI can
 # handle ("reconnect your account") instead of a raw 500 HTML page that breaks
@@ -58,12 +68,12 @@ def _session_expired_handler(request, exc):
 
 # The same courtesy for a failure the BROKER raises. An upstream HTTP error is
 # not an application crash, and answering one with FastAPI's default 500 sends
-# the browser a plain-text "Internal Server Error" — which is where
+# the browser a plain-text "Internal Server Error", which is where
 # `Unexpected token 'I', "Internal S"... is not valid JSON` comes from. The
 # status the broker actually gave is worth more than a stack trace.
 try:
     from curl_cffi.requests.exceptions import HTTPError as _UpstreamHTTPError
-except Exception:                                   # curl_cffi absent — nothing to catch
+except Exception:                                   # curl_cffi absent: nothing to catch
     _UpstreamHTTPError = None
 
 @app.exception_handler(_brokers.AccountRefused)
@@ -102,14 +112,14 @@ if _UpstreamHTTPError is not None:
         return JSONResponse(
             status_code=502,
             content={"detail": f"The broker's API answered HTTP {status or 'error'}. "
-                               "Nothing was changed on your account — try again.",
+                               "Nothing was changed on your account, try again.",
                      "code": "broker_upstream_error", "upstream_status": status})
 
 
 @app.on_event("startup")
 def _startup():
     try:
-        db.init_schema()   # idempotent (IF NOT EXISTS) — ensures billing tables exist
+        db.init_schema()   # idempotent (IF NOT EXISTS), ensures billing tables exist
     except Exception:
         pass
     # Modules were loaded at import time (see below); their workers start here,
@@ -139,6 +149,17 @@ def _startup():
         market_alerts.start()
     except Exception as _e:
         print(f"[market-alerts] not started: {_e!r}", flush=True)
+    # Autopilot's three loops. Started separately and caught separately on
+    # purpose: the WATCHDOG is the one that guarantees a goal cannot be left
+    # asleep forever, so it must come up even if the brain does not.
+    for _name, _mod in (("autopilot", "autopilot"),
+                        ("autopilot-watch", "autopilot_watch"),
+                        ("autopilot-watchdog", "autopilot_watchdog"),
+                        ("continuum", "continuum")):
+        try:
+            __import__(_mod).start()
+        except Exception as _e:
+            print(f"[{_name}] not started: {_e!r}", flush=True)
     try:
         import risk_gate
         risk_gate.seed()        # the Risk Settings system agent
@@ -164,10 +185,10 @@ def _startup():
 
 # Modules load HERE, at import time, not in the startup event: FastAPI collects
 # routes when this module is imported, so a router registered any later is never
-# mounted — the endpoints simply 404 with no error anywhere. Their workers start
+# mounted: the endpoints simply 404 with no error anywhere. Their workers start
 # in _startup; only the loading has to happen this early.
-# Core's tables FIRST. A module's schema.sql references them — every one of
-# them has a user_id — and modules load at import time while core's schema used
+# Core's tables FIRST. A module's schema.sql references them, every one of
+# them has a user_id, and modules load at import time while core's schema used
 # to run at startup. On an existing database the order never showed; on a FRESH
 # one, which is every self-hosted install, the first module to load died on
 # `relation "users" does not exist`.
@@ -178,7 +199,7 @@ except Exception as _e:
 
 # The free modules, before anything is loaded. It has to be here rather than in
 # _startup: modules are discovered from disk at import time, so a module seeded
-# any later would sit on disk doing nothing until the next restart — which, on a
+# any later would sit on disk doing nothing until the next restart, which, on a
 # first boot, is exactly when the owner is looking at the page wondering where it
 # is. Community only; the cloud install ships with everything already.
 try:
@@ -196,7 +217,7 @@ except Exception as _e:                     # one bad module must never stop the
     print(f"[modules] the module system itself failed: {_e!r}", flush=True)
 
 # Hand the live app over. This mounts everything registered so far AND lets a
-# module mounted later — enabled from the Modules page — serve immediately,
+# module mounted later: enabled from the Modules page, serve immediately,
 # because Starlette matches against a plain list of routes it is happy to have
 # changed underneath it.
 registry.bind_app(app)
@@ -217,12 +238,12 @@ except Exception as _e:
 
 @app.middleware("http")
 async def _pretend_time(request, call_next):
-    """`?pretend_date=2026-08-25&pretend_time=13:12` — answer as of that moment.
+    """`?pretend_date=2026-08-25&pretend_time=13:12`, answer as of that moment.
 
     Middleware rather than a parameter on each endpoint, for two reasons. The
     data APIs live partly in MODULES, and core may not import a module, so it
     cannot reach into them to add a parameter. And a rule applied in twelve
-    places is a rule that will be applied twelve slightly different ways —
+    places is a rule that will be applied twelve slightly different ways,
     replay is only trustworthy if every endpoint hides exactly the same things.
 
     The body is rewritten on the way out rather than trusting each source to
@@ -276,8 +297,8 @@ async def _pretend_time(request, call_next):
 async def _count_inflight(request, call_next):
     """What a restart would interrupt.
 
-    The auto-updater has to restart to apply a module — modules load at import
-    time — and doing that mid-analysis loses the run. This is the only thing
+    The auto-updater has to restart to apply a module, modules load at import
+    time: and doing that mid-analysis loses the run. This is the only thing
     that knows whether anything is in flight."""
     try:
         import auto_update
@@ -382,9 +403,9 @@ class SignupComplete(BaseModel):
     terms_version: str = ""
 
 
-# Invite-only for now — the signup flow is kept but rejected server-side. Set to True
+# Invite-only for now: the signup flow is kept but rejected server-side. Set to True
 # to re-open public registration. While closed, a valid private invite code
-# (/signup?invite=CODE) bypasses the block — that's the ONLY way in.
+# (/signup?invite=CODE) bypasses the block, that's the ONLY way in.
 REGISTRATIONS_ENABLED = False
 _INVITE_MSG = ("Registration is invite-only right now. Contact arrissa.ai@gmail.com or "
                "WhatsApp +27 73 271 6360 to request access.")
@@ -414,8 +435,8 @@ def _signup_allowed(invite=""):
     invite code. Comparison is constant-time-ish and requires a code to be set.
 
     A Community instance is SINGLE-USER: the operator and the user are the same
-    person. The first account may be created — someone has to be able to get in
-    — and after that registration is closed, whatever any setting says. A
+    person. The first account may be created, someone has to be able to get in
+and after that registration is closed, whatever any setting says. A
     self-hoster who exposes their box to the internet should not discover that
     it was accepting sign-ups."""
     if edition.multi_tenant() is False:
@@ -426,12 +447,29 @@ def _signup_allowed(invite=""):
     return bool(code) and (invite or "").strip() == code
 
 
-def _has_any_user() -> bool:
+def _users_state():
+    """(does anyone have an account, what stopped us finding out).
+
+    The second part is None when the database answered. Otherwise it names the
+    problem in a word the setup page can act on, because "cannot tell" used to be
+    silent: a Community box whose database refused its password reported "not a
+    fresh install", sent its owner to a sign-in form for an account that did not
+    exist, and nothing on screen said the database was the trouble."""
     try:
         with db.connect() as conn:
-            return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
-    except Exception:
-        return True          # cannot tell → assume taken, never open by accident
+            return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None, None
+    except Exception as e:
+        m = str(e).lower()
+        if "password authentication failed" in m:
+            return None, "password"      # a volume left by an earlier install, another password
+        if 'relation "users" does not exist' in m:
+            return None, "schema"        # answers, but the tables were never made
+        return None, "unreachable"
+
+
+def _has_any_user() -> bool:
+    has, problem = _users_state()
+    return True if problem else has     # cannot tell → assume taken, never open by accident
 
 
 @app.get("/api/signup/invite")
@@ -479,7 +517,7 @@ def preview_params(body: ParamsPreview, user=Depends(current_user)):
 
     params = (body.api_params or "").strip()
     if not params:
-        raise HTTPException(400, "Nothing to test — write the parameters first.")
+        raise HTTPException(400, "Nothing to test: write the parameters first.")
 
     if kind in ("trade-actions", "tradeActions"):
         stated = eng._explicit_params({"api_params": params}, body.variables or {}) or {}
@@ -545,7 +583,7 @@ def put_chart_snapshot(body: ChartSnapshot, user=Depends(current_user)):
     """The browser handing over what is on screen, drawings and all.
 
     Kept as one row per user and replaced each time, because the question is
-    always "what am I looking at now" — a history of screenshots would be a
+    always "what am I looking at now", a history of screenshots would be a
     growing table nobody reads."""
     return {"ok": True, "bytes": len(_store_snapshot(user["id"], body))}
 
@@ -559,7 +597,7 @@ def analyse_chart_now(body: ChartAnalyse, user=Depends(current_user)):
     """Look at THIS chart. No agent, no tool choice, no ambiguity.
 
     The button exists because "analyse the chart" is a sentence the assistant
-    can reasonably read as a request for market analysis, and it did — it ran
+    can reasonably read as a request for market analysis, and it did, it ran
     the analysis agent on the instrument instead of looking at the picture.
     A button cannot be misread: it carries the chart it is attached to, and
     goes straight to a model that can see. The chat tool is left exactly as it
@@ -577,8 +615,8 @@ def analyse_chart_now(body: ChartAnalyse, user=Depends(current_user)):
 def get_market_alerts(since: str = "", limit: int = 30, user=Depends(current_user)):
     """What has happened since this client last looked.
 
-    The watermark is the CLIENT's — it sends back the `now` from its previous
-    call — so a browser opened an hour later still receives what it missed
+    The watermark is the CLIENT's, it sends back the `now` from its previous
+    call: so a browser opened an hour later still receives what it missed
     rather than only what arrives while it happens to be watching."""
     import market_alerts
     return market_alerts.since(since or None, limit)
@@ -632,7 +670,7 @@ def calendar_day(since: str = "", until: str = "", impact: str = "high",
 @app.get("/api/market-alerts/feed")
 def market_alerts_feed(limit: int = 40, user=Depends(current_user)):
     """What the bell shows: outstanding alerts and the unread count. Served from
-    the database, so history survives a closed browser — the worker keeps
+    the database, so history survives a closed browser, the worker keeps
     running whether or not anybody is watching."""
     import market_alerts
     return market_alerts.feed(user["id"], limit)
@@ -713,7 +751,7 @@ def app_config():
 
     The homepage is served to people with no account, so everything it quotes has
     to be readable without one. `/api/billing/catalog` needs a user, which is
-    right for the billing page and useless for a shop window — so the plans ride
+    right for the billing page and useless for a shop window, so the plans ride
     here instead, priced from the same `billing.PLANS` the checkout charges from.
     A page cannot then advertise a price nothing takes.
 
@@ -721,27 +759,33 @@ def app_config():
     their own server, and a tier list there would be an advert for a product the
     operator has already declined."""
     import mailer
+    users, db_problem = _users_state() if edition.is_community() else (True, None)
     out = {"app_name": mailer.app_name(), "edition": edition.NAME,
            # Nobody has an account yet. On a Community box that means this is a
            # fresh install, and the first thing anyone needs is to CREATE the
-           # account — not sign in to one that does not exist. Sending them to a
+           # account: not sign in to one that does not exist. Sending them to a
            # login form first asks for a password nobody has set, and the way
            # out of it is a link at the bottom of the page.
            #
            # Cloud never reports this: entrystation.com has accounts, and one
            # deleted database should not turn the front door into a sign-up.
-           "setup": edition.is_community() and not _has_any_user()}
+           "setup": users is False}
+    # A Community box that cannot read its own database says so, and which way,
+    # so its owner sees the fix instead of a sign-in form that cannot work. Only
+    # Community: the hosted site does not tell the public about its database.
+    if db_problem:
+        out["db_problem"] = db_problem
 
     # What can be connected, for the homepage's logo strip. Taken from the same
     # TYPES the Connections page renders, so the two can never disagree about
-    # what the app supports — the strip was hand-written and had already drifted,
+    # what the app supports, the strip was hand-written and had already drifted,
     # listing Groq in words because whoever wrote it had no logo to hand while
     # /logos/groq.webp was sitting in the build the whole time.
     conns = []
     # Brokers first: they are the connection the whole product hangs off, and a
     # strip that opened with an AI provider would put the model layer ahead of
-    # the account being traded. Each names and pictures ITSELF — core does not
-    # know what a broker looks like, the module does — so an installed broker
+    # the account being traded. Each names and pictures ITSELF, core does not
+    # know what a broker looks like, the module does, so an installed broker
     # appears here without core learning anything about it.
     try:
         import brokers
@@ -759,10 +803,16 @@ def app_config():
 
     try:
         import connections
+        # A broker that ALSO registers a connection kind, which is how a broker
+        # card gets onto the Connections page, would otherwise be listed twice,
+        # once as a provider and once as a kind. The provider entry is kept
+        # because it carries the module's own name and logo, so the strip shows
+        # each connectable thing exactly once.
+        seen = {c["kind"] for c in conns}
         conns += [
             {"kind": t["kind"], "name": t["name"], "group": t.get("group"),
              "logo": t.get("logo"), "mark": t.get("mark"), "tone": t.get("tone")}
-            for t in connections.types()
+            for t in connections.types() if t["kind"] not in seen
         ]
     except Exception as e:
         print(f"[app-config] connection types unavailable: {e}", flush=True)
@@ -771,7 +821,7 @@ def app_config():
         import billing
         # `limits` rides along because it IS what the tiers differ by. Without it
         # the page could only quote a price and a credit count, so every plan
-        # looked like the same product at four prices — the accounts, agents,
+        # looked like the same product at four prices, the accounts, agents,
         # monitors and history a tier actually buys are the answer to "what do I
         # get", and they were sitting right here unsent.
         out["plans"] = [
@@ -790,7 +840,7 @@ def _signup_refusal():
 
 
 @app.post("/api/signup/start")
-def signup_start(body: SignupStart):
+def signup_start(body: SignupStart, x_forwarded_host: str | None = Header(None), host: str | None = Header(None)):
     if not _signup_allowed(body.invite):
         raise HTTPException(403, _signup_refusal())
     email = body.email.lower()
@@ -810,9 +860,9 @@ def signup_start(body: SignupStart):
         conn.commit()
     try:
         import mailer
-        mailer.send_verification(email, code)
+        mailer.send_verification(email, code, mailer.site_url(x_forwarded_host or host))
     except Exception as e:
-        # A Community box has no SMTP and is not expected to — so the ONE signup
+        # A Community box has no SMTP and is not expected to, so the ONE signup
         # it will ever accept would be the one that could never complete. When
         # nobody can be emailed, the code is returned to the caller instead: the
         # person asking is the only person there, and the alternative is an
@@ -837,9 +887,9 @@ def signup_verify(body: SignupVerify):
         if not row:
             raise HTTPException(400, "Start the signup first.")
         if row["attempts"] >= 8:
-            raise HTTPException(429, "Too many attempts — request a new code.")
+            raise HTTPException(429, "Too many attempts: request a new code.")
         if row["expires_at"] < datetime.now(timezone.utc):
-            raise HTTPException(400, "That code has expired — request a new one.")
+            raise HTTPException(400, "That code has expired, request a new one.")
         if body.code.strip() != row["code"]:
             conn.execute("UPDATE signups SET attempts = attempts + 1 WHERE email = %s", (email,))
             conn.commit()
@@ -866,7 +916,7 @@ def signup_complete(body: SignupComplete):
         if conn.execute("SELECT 1 FROM users WHERE email = %s", (email,)).fetchone():
             raise HTTPException(400, "An account with this email already exists. Please log in.")
 
-    # Connect the broker FIRST — its check is the expensive, failable one, and
+    # Connect the broker FIRST, its check is the expensive, failable one, and
     # doing it before the INSERT means a failed connect never leaves half an
     # account behind. Core does not know what the check IS; the broker module
     # does. With no broker installed there is simply nothing to connect.
@@ -950,8 +1000,8 @@ def change_password(body: PasswordBody, user: dict = Depends(current_user)):
 def _ensure_default_key(user_id):
     """Every user holds an API key from the moment they exist.
 
-    Signup issues one, but a user created any other way — `create_user.py` on a
-    self-hosted box, most obviously — had none, and the API keys panel greeted
+    Signup issues one, but a user created any other way, `create_user.py` on a
+    self-hosted box, most obviously, had none, and the API keys panel greeted
     them with an empty list and a button, for a key the app was always going to
     give them anyway. Issued on first look instead."""
     with db.connect() as conn:
@@ -1031,7 +1081,7 @@ def revoke_key(key_id: str, user: dict = Depends(current_user)):
 
 @app.get("/api/keys/primary")
 def primary_key(user: dict = Depends(current_user)):
-    """The oldest active API key's full value — used by the API guide to
+    """The oldest active API key's full value, used by the API guide to
     pre-fill runnable example URLs. Issues one if the user somehow has none, so
     a guide's Run buttons work the first time rather than after a detour."""
     _ensure_default_key(user["id"])
@@ -1061,7 +1111,7 @@ class ActiveAccountBody(BaseModel):
 def list_brokers(user: dict = Depends(current_user)):
     """Every installed broker, with the name and logo IT supplies.
 
-    Core does not know what a broker is called or what it looks like — the
+    Core does not know what a broker is called or what it looks like, the
     module does, so it says. A broker without a logo simply has none, and the UI
     falls back to its initial."""
     import brokers
@@ -1104,7 +1154,7 @@ def list_all_accounts(user: dict = Depends(current_user)):
             out[bid] = fn(uid)
         except Exception as e:
             out[bid] = {"connected": False, "accounts": [], "error": str(e)}
-        # null means "never chosen", which the UI shows as everything ticked —
+        # null means "never chosen", which the UI shows as everything ticked,
         # a user who has not opened this page has not opted out of anything.
         out[bid]["available"] = brokers.available(uid, bid)
 
@@ -1112,8 +1162,8 @@ def list_all_accounts(user: dict = Depends(current_user)):
 
 
 # ── operator settings, where the operator IS the user ─────────────────────────
-# Two of the admin console's settings are not about managing OTHER PEOPLE — they
-# are about how this instance behaves — so on a single-user box they belong in
+# Two of the admin console's settings are not about managing OTHER PEOPLE, they
+# are about how this instance behaves, so on a single-user box they belong in
 # that person's own Settings rather than behind a door marked Admin. The rest of
 # the console (users, plans, credits, who may register) has nothing to manage
 # there and is gone.
@@ -1228,31 +1278,52 @@ def delete_connection(cid: str, user: dict = Depends(current_user)):
 # ── the chat agent's prompt ────────────────────────────────────────────────────
 class AgentPromptBody(BaseModel):
     instructions: str | None = None
+    prompt: str | None = None
+    reset_prompt: bool = False
+
+
+# Roomy: the default is about 10,000. Refused past this rather than cut short, because a
+# prompt with its end silently missing is worse than being told it is too long.
+MAX_PROMPT_CHARS = 40000
 
 
 @app.get("/api/agent/prompt")
 def get_agent_prompt(user: dict = Depends(current_user)):
-    """What the agent is told, and what the user has added to it.
-
-    `built_in` is returned so the page can show what is being extended. Editing
-    blind is how someone writes an instruction the built-in prompt already
-    contradicts, and then wonders why it is ignored."""
+    """The prompt the assistant works from, whether it is the default, and the default
+    itself, so the page can show it and put it back."""
     import agent
     s = agent.user_prompt_settings(user["id"])
-    built_in = agent.system_prompt([], "", None, None)
     return {"instructions": s["instructions"],
-            "built_in": built_in, "built_in_chars": len(built_in)}
+            "prompt": s["prompt"] or agent.DEFAULT_PROMPT,
+            "default_prompt": agent.DEFAULT_PROMPT,
+            "edited": bool(s["prompt"]),
+            "max_chars": MAX_PROMPT_CHARS}
 
 
 @app.put("/api/agent/prompt")
 def set_agent_prompt(body: AgentPromptBody, user: dict = Depends(current_user)):
-    """Save the user's own standing instructions.
+    """Save the user's standing instructions, their rewrite of the prompt, or put the
+    default back.
 
-    Not validated beyond a length cap: it is a prompt, and there is no useful way
-    to check one except by using it."""
+    Not validated beyond being present and a length cap: it is a prompt, and there is no
+    useful way to check one except by using it. Text matching the default is stored as
+    no edit at all, so a later improvement to the default still reaches that user."""
+    import agent
     sets, args = [], []
     if body.instructions is not None:
         sets.append("agent_instructions = %s"); args.append(body.instructions.strip()[:8000] or None)
+    if body.reset_prompt:
+        sets.append("agent_prompt = NULL")
+    elif body.prompt is not None:
+        text = body.prompt.strip()
+        if not text:
+            raise HTTPException(422, "An empty prompt would leave the assistant with no instructions. "
+                                     "Use Reset to default to put the original back.")
+        if len(text) > MAX_PROMPT_CHARS:
+            raise HTTPException(422, f"That prompt is {len(text):,} characters. The most it can be is "
+                                     f"{MAX_PROMPT_CHARS:,}.")
+        sets.append("agent_prompt = %s")
+        args.append(None if text == agent.DEFAULT_PROMPT.strip() else text)
     if sets:
         with db.connect() as conn:
             conn.execute("INSERT INTO user_prefs (user_id) VALUES (%s) "
@@ -1288,7 +1359,15 @@ def set_active_account_unified(body: ActiveAccountBody, user: dict = Depends(cur
     """Set the active account for ANY installed broker. Selecting one flips the
     whole app to that broker's protocol."""
     import brokers
-    broker = (body.broker or "").lower() or (brokers.default_broker() or "")
+    import trading_api
+    # No broker named: ask which one owns this account before falling back to
+    # "the only installed broker". `default_broker()` returns None once there
+    # are two, so without this the UI's broker-agnostic path, the live panel
+    # and the composer's picker, started failing the moment a second broker
+    # was installed, which is the normal state now.
+    broker = ((body.broker or "").lower()
+              or trading_api.resolve_broker(user["id"], body.account)
+              or (brokers.default_broker() or ""))
     p = brokers.get(broker)
     if p is None:
         have = ", ".join(sorted(brokers.providers())) or "none"
@@ -1326,7 +1405,7 @@ class AIModels(BaseModel):
 
 class AgentChat(BaseModel):
     model: str = ""              # branded alias (arrissa-chat / arrissa-pro); empty → default
-    provider: str = ""          # legacy/ignored — the app resolves the provider itself
+    provider: str = ""          # legacy/ignored: the app resolves the provider itself
     messages: list = []          # [{role, content}]
     accounts: list = []          # account numbers the chat operates on
 
@@ -1339,7 +1418,7 @@ def _user_chat_model(user_id):
 
 
 def _user_analysis_model(user_id):
-    """The model AGENTS run on — a separate choice from the chat model.
+    """The model AGENTS run on, a separate choice from the chat model.
 
     They used to be the same field, so switching the chat to something fast and
     chatty switched every analysis agent to it as well, including the scheduled
@@ -1350,7 +1429,8 @@ def _user_analysis_model(user_id):
     with db.connect() as conn:
         row = conn.execute("SELECT analysis_model FROM user_prefs WHERE user_id = %s",
                            (user_id,)).fetchone()
-    return ((row["analysis_model"] if row else None) or None) or _user_chat_model(user_id)
+    return ((row["analysis_model"] if row else None) or None) or _user_chat_model(user_id) \
+        or ai_keys.default_alias(user_id)
 
 
 # ── AI metering ────────────────────────────────────────────────────────────────
@@ -1359,7 +1439,7 @@ def _user_analysis_model(user_id):
 # the tokens actually burned, at our real cost). One pair of helpers, so a new
 # AI-backed endpoint bills like the old ones instead of quietly running for free.
 def _require_credits(user_id, why="Subscribe to use AI features."):
-    # Nobody is billed on a Community instance — the operator is paying for the
+    # Nobody is billed on a Community instance, the operator is paying for the
     # box and the AI keys already. Asking them to subscribe to their own
     # software is the one thing this gate must never do.
     if not edition.metered():
@@ -1368,13 +1448,13 @@ def _require_credits(user_id, why="Subscribe to use AI features."):
     if not state["active"]:
         raise HTTPException(402, why)
     if state["credits"] <= 0:
-        raise HTTPException(402, "Out of credits — top up or upgrade your plan.")
+        raise HTTPException(402, "Out of credits: top up or upgrade your plan.")
     return state
 
 
 def _meter(user_id, res, reason, ref=None):
     """Charge what `res` reports it cost. Returns the credits debited (0 when the
-    call reported no usage — an unpriced model, or no key at all)."""
+    call reported no usage, an unpriced model, or no key at all)."""
     try:
         return billing.charge_cost(user_id, (res or {}).get("cost_usd") or 0, reason,
                                    str(ref) if ref else None,
@@ -1404,7 +1484,7 @@ class ModelChoice(BaseModel):
 def _require_byok():
     """May this user manage keys and models of their own?
 
-    This asked `edition.byok()`, which is community-only — so on the cloud the
+    This asked `edition.byok()`, which is community-only, so on the cloud the
     endpoint that LISTS a provider's models answered 403. A user could connect
     DeepSeek on the Connections page, be shown no models to choose from, and have
     no way to reach what they had just connected. The operator's switch decides
@@ -1415,7 +1495,7 @@ def _require_byok():
 
 @app.post("/api/ai/provider")
 def set_ai_provider_key(body: ProviderKey, user: dict = Depends(current_user)):
-    """Store one of the user's own provider keys. Community only — on the cloud
+    """Store one of the user's own provider keys. Community only: on the cloud
     the app runs on its own keys and a user key would be spending money nobody
     agreed to."""
     _require_byok()
@@ -1451,22 +1531,22 @@ def agent_chat(body: AgentChat, user: dict = Depends(current_user)):
     alias = body.model or billing.DEFAULT_MODEL
     provider, model, key = ai_keys.resolve(user["id"], alias)
 
-    # Billing gate — active subscription + a positive credit balance. Metering is
+    # Billing gate: active subscription + a positive credit balance. Metering is
     # done AFTER the turn from REAL token usage (we can't know the cost up front),
     # so a balance at/above 0 is enough to start; the turn may dip it slightly below.
     import admin_api
     if admin_api.is_suspended(user["id"]):
         raise HTTPException(403, "Your account is suspended. Contact support.")
-    _require_credits(user["id"], "Subscribe to start chatting with Arrissa.")
+    _require_credits(user["id"], "Subscribe to start chatting with Hexapus.")
     if not key:
-        raise HTTPException(503, f"{alias} is temporarily unavailable — the operator hasn't configured it yet.")
+        raise HTTPException(503, f"{alias} is temporarily unavailable, the operator hasn't configured it yet.")
 
     import user_session
     with user_session.as_user(user["id"]):     # this user's own Exness accounts only
         accounts = agent._accounts_context()
     # restrict the agent to EXACTLY the accounts the user picked for this chat.
-    # (Don't fall back to "all" if a pick isn't in the list — e.g. an archived
-    # account — or the agent would silently act on the wrong account.)
+    # (Don't fall back to "all" if a pick isn't in the list, e.g. an archived
+    # account: or the agent would silently act on the wrong account.)
     if body.accounts and isinstance(accounts, list):
         by_num = {a.get("account"): a for a in accounts}
         accounts = [by_num.get(int(n), {"account": int(n)}) for n in body.accounts]
@@ -1480,16 +1560,19 @@ def agent_chat(body: AgentChat, user: dict = Depends(current_user)):
 
     def gen():
         reply = []
+        goal_turn = False
         try:
             for ev in agent.run_agent(provider, model, key, body.messages, accounts, memory, uid, meter=meter):
                 if ev.get("type") == "text":
                     reply.append(ev.get("text", ""))
+                elif ev.get("type") == "tool_call" and ev.get("name") in ("autopilot_start", "autopilot_control"):
+                    goal_turn = True
                 yield {"data": json.dumps(ev, default=str)}
         except Exception as e:
             yield {"data": json.dumps({"type": "error", "error": str(e)})}
-        # Meter the REAL spend for the whole turn — the main chat calls (metered by
+        # Meter the REAL spend for the whole turn, the main chat calls (metered by
         # token) PLUS every analysis-agent run it triggered (their real cost, or 20%
-        # for a 5s cache hit, rolled into extra_cost_usd) — and debit our true cost.
+        # for a 5s cache hit, rolled into extra_cost_usd), and debit our true cost.
         try:
             cost = billing.cost_of(meter, model) + float(meter.get("extra_cost_usd", 0))
             credits = billing.charge_cost(uid, cost, "chat", provider=provider)
@@ -1498,12 +1581,15 @@ def agent_chat(body: AgentChat, user: dict = Depends(current_user)):
                                        "cache_hits": int(meter.get("cache_hits", 0))})}
         except Exception:
             pass
-        # automatic post-turn memory: save any new durable facts about the user
-        try:
-            for note in agent.extract_memory(provider, key, last_user, "".join(reply), memory, uid, model):
-                yield {"data": json.dumps({"type": "memory", "note": note})}
-        except Exception:
-            pass
+        # automatic post-turn memory: save any new durable facts about the user.
+        # Not on a turn that set up or acted on a goal: its reply is the goal's settings
+        # read back, which were saved as "facts about the user", a dozen in one chat.
+        if not goal_turn:
+            try:
+                for note in agent.extract_memory(provider, key, last_user, "".join(reply), memory, uid, model):
+                    yield {"data": json.dumps({"type": "memory", "note": note})}
+            except Exception:
+                pass
 
     return EventSourceResponse(gen())
 
@@ -1521,7 +1607,7 @@ def _admin_openai_key():
 
 
 def _openai_key_for(user_id):
-    """The OpenAI key used for Whisper — the app's on cloud, the user's own on a
+    """The OpenAI key used for Whisper, the app's on cloud, the user's own on a
     Community box, where there is no app key to fall back to."""
     return ai_keys.key_for(user_id, "openai")
 
@@ -1561,13 +1647,13 @@ def _require_admin(user: dict):
 @app.post("/api/transcribe")
 async def transcribe(file: UploadFile = File(...), user: dict = Depends(current_user)):
     """Transcribe recorded audio to text with OpenAI Whisper (voice chat input)."""
-    # Billing gate + metering (voice is a metered AI action) — on a metered
+    # Billing gate + metering (voice is a metered AI action), on a metered
     # edition only.
     if edition.metered():
         if not billing.is_active(user["id"]):
             raise HTTPException(402, "Subscribe to use voice input.")
         if not billing.charge(user["id"], billing.credits_for("voice"), "voice", None):
-            raise HTTPException(402, "Out of credits — top up or upgrade to keep using voice.")
+            raise HTTPException(402, "Out of credits: top up or upgrade to keep using voice.")
     key = _openai_key_for(user["id"])
     if not key:
         raise HTTPException(400, "No OpenAI API key configured for voice input.")
@@ -1653,7 +1739,7 @@ def billing_checkout(body: CheckoutBody, user: dict = Depends(current_user)):
     if tx["kind"] == "subscription":
         code = paystack.plan_code(mode, tx["plan"], tx["interval"])
         if not code:
-            raise HTTPException(400, f"Paystack plans aren't set up for {mode} yet — run 'Create plans' in admin.")
+            raise HTTPException(400, f"Paystack plans aren't set up for {mode} yet: run 'Create plans' in admin.")
         tx["plan_code"] = code
     tx["amount_kobo"] = int(tx["amount_zar"]) * 100   # Paystack minor unit (cents)
     return tx
@@ -1677,7 +1763,7 @@ def billing_verify(body: VerifyBody, user: dict = Depends(current_user)):
     ids = {"customer_code": cust,
            "subscription_code": data.get("subscription_code"),
            "email_token": data.get("email_token")}
-    # a plan transaction creates the subscription async — pull its code if present
+    # a plan transaction creates the subscription async, pull its code if present
     if cust and not ids["subscription_code"]:
         try:
             subs = paystack.customer_subscriptions(cust, mode)
@@ -1831,7 +1917,7 @@ def list_chats(user: dict = Depends(current_user)):
 def create_chat(body: ChatCreate, user: dict = Depends(current_user)):
     from psycopg.types.json import Json
     import chat_title
-    # The sidebar name is read out of the ANSWER — no model call — rather than
+    # The sidebar name is read out of the ANSWER, no model call, rather than
     # copied from the first sentence typed. What the client sent stays as the
     # fallback for anything the parser cannot name.
     title = (body.title or "").strip()[:120] or "New chat"
@@ -1916,6 +2002,15 @@ def set_memory(body: MemoryBody, user: dict = Depends(current_user)):
     return {"ok": True}
 
 
+@app.delete("/api/memory")
+def flush_memory(user: dict = Depends(current_user)):
+    """Forget everything in the notes. Theirs alone; chats and goals are not touched."""
+    with db.connect() as conn:
+        conn.execute("DELETE FROM user_memory WHERE user_id = %s", (user["id"],))
+        conn.commit()
+    return {"ok": True}
+
+
 # ── per-user chat preferences (persisted selection) ────────────────────────────
 class PrefsBody(BaseModel):
     chat_model: str | None = None
@@ -1938,7 +2033,7 @@ def get_prefs(user: dict = Depends(current_user)):
         ).fetchone()
     return {"chat_model": row["chat_model"] if row else None,
             # Empty means "follow the chat model", which is what it did before
-            # this was a separate field — so an account that never sets it is
+            # this was a separate field, so an account that never sets it is
             # unchanged.
             "analysis_model": (row["analysis_model"] if row else None) or "",
             "chat_accounts": (row["chat_accounts"] if row else []) or [],
@@ -2026,7 +2121,7 @@ class TradeCheck(BaseModel):
     # An account number arrives as a NUMBER from the panel and as a string from
     # anything that stores it as text. Declaring it `str` alone rejected the
     # first with "Input should be a valid string", which reads as a bug in the
-    # trade rather than in the type — so it accepts both and is normalised once.
+    # trade rather than in the type, so it accepts both and is normalised once.
     account: str | int = ""
     sl: float | None = None
     tp: float | None = None
@@ -2047,13 +2142,13 @@ class TradeGo(TradeCheck):
 
 @app.post("/api/trade/precheck")
 def trade_precheck(body: TradeCheck, user: dict = Depends(current_user)):
-    """Does this trade fit the trader's own rules? Deterministic and cheap —
+    """Does this trade fit the trader's own rules? Deterministic and cheap,
     no model runs here, because the common answer is yes and that answer has to
     arrive at the speed of a button."""
     import risk_gate
     import user_session
     # Bound to THIS user's broker session. There is no global middleware doing
-    # it — every endpoint that touches a broker binds explicitly — and without
+    # it: every endpoint that touches a broker binds explicitly, and without
     # it the call falls through to whatever session happens to be ambient.
     with user_session.as_user(user["id"]):
         return risk_gate.check(user["id"], body.acct, body.symbol, body.side,
@@ -2062,7 +2157,7 @@ def trade_precheck(body: TradeCheck, user: dict = Depends(current_user)):
 
 @app.post("/api/trade/advise")
 def trade_advise(body: TradeAdvise, user: dict = Depends(current_user)):
-    """The Risk Settings agent's reply — only reached once the check already
+    """The Risk Settings agent's reply, only reached once the check already
     found something, or when the trader answers back in the modal."""
     import risk_gate
     return risk_gate.advise(user["id"], body.ctx or {}, body.message or "")
@@ -2073,7 +2168,7 @@ def trade_execute(body: TradeGo, user: dict = Depends(current_user)):
     """Place it. Re-checks server-side unless the trader explicitly overrode.
 
     The frontend already asked, but a check that only exists in the browser is
-    not a check — this endpoint is reachable on its own, and `override` has to
+    not a check: this endpoint is reachable on its own, and `override` has to
     be a deliberate flag rather than the absence of one."""
     import risk_gate
     import trading_api
@@ -2226,7 +2321,7 @@ def update_analysis_agent(agent_id: str, body: AgentUpdate, user: dict = Depends
     if body.flow is not None:
         sets.append("flow = %s"); params.append(Json(body.flow))
     if body.is_public is not None:
-        # making an agent public is an admin decision — and only over one they own
+        # making an agent public is an admin decision, and only over one they own
         import admin_api
         if not admin_api._is_admin(user["email"]):
             raise HTTPException(403, "Only an admin can make an agent public.")
@@ -2255,7 +2350,7 @@ def delete_analysis_agent(agent_id: str, user: dict = Depends(current_user)):
     They are part of the app rather than something the user built: the watch
     list and the risk gate are seeded, re-seeded on upgrade, and other features
     call them by a fixed id. Deleting one does not remove a feature, it breaks
-    it — and it would come back on the next boot anyway, which is a worse
+    it: and it would come back on the next boot anyway, which is a worse
     experience than being told no."""
     with db.connect() as conn:
         row = conn.execute(
@@ -2298,7 +2393,7 @@ def import_analysis_agent(body: AgentImport, user: dict = Depends(current_user))
     {nodes, edges} graph. Imported agents always start as drafts."""
     flow = body.flow or {}
     if not isinstance(flow.get("nodes"), list) or not isinstance(flow.get("edges"), list):
-        raise HTTPException(400, "invalid flow — expected {nodes: [], edges: []}")
+        raise HTTPException(400, "invalid flow: expected {nodes: [], edges: []}")
     from psycopg.types.json import Json
     name = (body.name or "Imported agent").strip()[:80] or "Imported agent"
     with db.connect() as conn:
@@ -2399,7 +2494,7 @@ def get_agent_schedule(agent_id: str, user: dict = Depends(current_user)):
     import agent_schedule
     st = agent_schedule.status(agent_id, row["flow"])
     if st:
-        # A schedule on a draft or paused agent is written down but not running —
+        # A schedule on a draft or paused agent is written down but not running,
         # say so here rather than let it look live and silently never fire.
         st["running"] = row["status"] == "active"
     return {"schedule": st}
@@ -2418,10 +2513,10 @@ def test_run_analysis_agent(agent_id: str, body: AgentTestRun, user: dict = Depe
     if not row:
         raise HTTPException(404, "Agent not found")
 
-    # Billing gate — active subscription + positive balance (metered after by real cost).
+    # Billing gate: active subscription + positive balance (metered after by real cost).
     _require_credits(user["id"], "Subscribe to run analysis agents.")
 
-    # The model the user picked in chat (branded alias) — Test matches real chat
+    # The model the user picked in chat (branded alias), Test matches real chat
     # behaviour. Resolved to the real provider/model + the app's own key.
     alias = body.model or _user_analysis_model(user["id"]) or billing.DEFAULT_MODEL
     provider, model, key = ai_keys.resolve(user["id"], alias)
@@ -2453,7 +2548,7 @@ def test_run_analysis_agent_stream(agent_id: str, body: AgentTestRun,
 
     A flow talks to a model once per node and an Octo body calls a dozen tools,
     so a real run is one to three minutes. Answering only at the end meant a
-    spinner for all of it — a working run and a wedged one looked the same — and
+    spinner for all of it, a working run and a wedged one looked the same, and
     when the proxy gave up first the reply was its HTML error page, which the
     client tried to parse as JSON ("Unexpected token '<'"). Streaming fixes both:
     the caller sees each node start and finish, and bytes flow from the first
@@ -2509,7 +2604,7 @@ def test_run_analysis_agent_stream(agent_id: str, body: AgentTestRun,
                  "usage": res.get("usage"), "usage_model": res.get("usage_model"),
                  "cost_usd": res.get("cost_usd")}, show_usage)})
         except Exception as e:
-            # The failure IS the news here — say where it happened rather than
+            # The failure IS the news here, say where it happened rather than
             # letting the stream stop and look like a hang.
             events.put({"type": "failed", "message": f"{type(e).__name__}: {e}"})
         finally:
@@ -2538,7 +2633,7 @@ def test_run_analysis_agent_stream(agent_id: str, body: AgentTestRun,
 
 @app.get("/api/analysis-agents/{agent_id}/runs")
 def list_analysis_runs(agent_id: str, user: dict = Depends(current_user), limit: int = 25):
-    """Recent executions of this agent (newest first) — summaries for the history list."""
+    """Recent executions of this agent (newest first), summaries for the history list."""
     with db.connect() as conn:
         if not conn.execute("SELECT 1 FROM analysis_agents WHERE id = %s AND user_id = %s",
                             (agent_id, user["id"])).fetchone():
@@ -2553,8 +2648,8 @@ def list_analysis_runs(agent_id: str, user: dict = Depends(current_user), limit:
 
 
 # Token counts, call counts, cost and the model behind a run are OPERATOR
-# numbers. They describe how the product is built — how many model calls one
-# analysis takes, what it costs to serve — and none of that is the user's to
+# numbers. They describe how the product is built, how many model calls one
+# analysis takes, what it costs to serve, and none of that is the user's to
 # read. Hiding the row in the page is not enough on its own: the response still
 # crosses the wire, and anyone who opens the network tab has it. So it is
 # removed here, and the page's own check is the second lock rather than the only
@@ -2565,7 +2660,7 @@ _USAGE_FIELDS = ("tokens_in", "tokens_out", "tokens_cache_hit", "llm_calls",
 
 def _sees_usage(user: dict) -> bool:
     """OWNER, not admin. `admin` is a cloud console flag and is false by design in
-    Community — gating on it would have hidden these numbers from someone running
+    Community: gating on it would have hidden these numbers from someone running
     the software on their own machine, with their own keys, paying their own model
     bills. Owner covers both: the Community owner and the cloud operator.
 
@@ -2581,7 +2676,7 @@ def _strip_usage(row: dict, allowed: bool) -> dict:
 
 @app.get("/api/analysis-agents/{agent_id}/runs/{run_id}")
 def get_analysis_run(agent_id: str, run_id: str, user: dict = Depends(current_user)):
-    """One execution's FULL trace — every node's reasoning, result and opinion."""
+    """One execution's FULL trace, every node's reasoning, result and opinion."""
     with db.connect() as conn:
         row = conn.execute(
             """SELECT r.* FROM analysis_runs r JOIN analysis_agents a ON a.id = r.agent_id
@@ -2635,7 +2730,7 @@ def set_position_levels(body: LevelChange, user: dict = Depends(current_user)):
 
     Reached by DRAGGING the SL or TP line on the chart, which is the most direct
     expression of the intent there is: the line is where the level will be, and
-    letting go is the instruction. Only the level that moved is sent — a null
+    letting go is the instruction. Only the level that moved is sent, a null
     means "leave that one alone", not "clear it"."""
     import user_session
     if body.sl is None and body.tp is None:
@@ -2645,7 +2740,7 @@ def set_position_levels(body: LevelChange, user: dict = Depends(current_user)):
             t = _trading_api.trader(body.account)
             # The broker's modify takes BOTH levels and writes both, so the one
             # that did not move has to be sent back unchanged. Passing None or 0
-            # for it would clear it — dragging a target would silently remove the
+            # for it would clear it, dragging a target would silently remove the
             # stop, which is the worst possible outcome for this gesture.
             cur = next((p for p in (t.positions() or [])
                         if str(p.get("position_id")) == str(body.position_id)), None)
@@ -2662,7 +2757,8 @@ def set_position_levels(body: LevelChange, user: dict = Depends(current_user)):
 
 
 # ── live positions WebSocket (real-time, tick-driven) ──────────────────────────
-_LIVE_STREAMS = {}   # (user_id, account) -> stop Event; ensures one poller per account
+_LIVE_STREAMS = {}   # (user_id, account) -> {stop, subs, last}: one poller per account, shared
+_LIVE_LOCK = threading.Lock()
 
 
 @app.websocket("/ws/positions/{account}")
@@ -2677,44 +2773,67 @@ async def ws_positions(websocket: WebSocket, account: int):
     uid = claims.get("sub")
     await websocket.accept()
     loop = asyncio.get_running_loop()
-    stop = threading.Event()
 
-    # One poller per (user, account): a second connection (another tab, a reconnect)
-    # stops the previous one, so we never double the API request rate — critical for
-    # TradeLocker's tight per-route limits (GET_POSITIONS ~1/s).
+    # One poller per (user, account), shared by every screen showing it, so the request
+    # rate never doubles (TradeLocker's GET_POSITIONS allows about one a second).
+    #
+    # It used to be one poller per account with the NEWEST connection taking it over: the
+    # older screen's poller was stopped while its socket stayed open, so its figures froze
+    # with no error and nothing to make it reconnect. A second tab, the phone, or the
+    # mobile simulator beside the desktop was enough. Now every screen gets every update.
     key = (uid, account)
-    prev = _LIVE_STREAMS.get(key)
-    if prev is not None:
-        prev.set()
-    _LIVE_STREAMS[key] = stop
 
     def push(snapshot):
+        asyncio.run_coroutine_threadsafe(websocket.send_json(snapshot), loop)
+
+    with _LIVE_LOCK:
+        hub = _LIVE_STREAMS.get(key)
+        start = hub is None
+        if start:
+            hub = {"stop": threading.Event(), "subs": set(), "last": None}
+            _LIVE_STREAMS[key] = hub
+        hub["subs"].add(push)
+        last = hub["last"]
+    if last is not None:
         try:
-            asyncio.run_coroutine_threadsafe(websocket.send_json(snapshot), loop)
+            push(last)                           # a screen joining late shows figures at once
         except Exception:
-            stop.set()
+            pass
+
+    def fan(snapshot):
+        hub["last"] = snapshot
+        for fn in list(hub["subs"]):
+            try:
+                fn(snapshot)
+            except Exception:
+                hub["subs"].discard(fn)
 
     def worker():
         import user_session
         try:
             with user_session.as_user(uid):     # stream THIS user's own account only
-                _trading_api.trader(account).live_stream(push, stop)
+                _trading_api.trader(account).live_stream(fan, hub["stop"])
         except Exception as e:
-            try:
-                asyncio.run_coroutine_threadsafe(websocket.send_json({"error": str(e)}), loop)
-            except Exception:
-                pass
+            fan({"error": str(e)})
+        finally:
+            with _LIVE_LOCK:
+                if _LIVE_STREAMS.get(key) is hub:
+                    _LIVE_STREAMS.pop(key, None)
 
-    threading.Thread(target=worker, daemon=True).start()
+    if start:
+        threading.Thread(target=worker, daemon=True).start()
     try:
         while True:
             await websocket.receive_text()   # detect client disconnect
     except (WebSocketDisconnect, Exception):
         pass
     finally:
-        stop.set()
-        if _LIVE_STREAMS.get(key) is stop:
-            _LIVE_STREAMS.pop(key, None)
+        with _LIVE_LOCK:
+            hub["subs"].discard(push)
+            if not hub["subs"]:
+                hub["stop"].set()
+                if _LIVE_STREAMS.get(key) is hub:
+                    _LIVE_STREAMS.pop(key, None)
 
 
 # ── chart refresh for the chat (bearer auth, unlike the /api/v1 key routes) ────
@@ -2770,7 +2889,7 @@ async def ws_ticks(websocket: WebSocket, symbol: str):
         tokens = user_session.bind(uid)          # this user's session + active broker/account
         try:
             # broker-agnostic: ExnessTrader streams off its tick WS, TradeLocker
-            # polls quotes — both emit {symbol, bid, ask, ts}.
+            # polls quotes: both emit {symbol, bid, ask, ts}.
             _trading_api.trader().stream_ticks([sym], on_tick, stop)
         except Exception as e:
             try:

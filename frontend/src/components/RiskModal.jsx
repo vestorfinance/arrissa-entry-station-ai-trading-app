@@ -13,7 +13,7 @@ import TradeChart from './TradeChart.jsx'
 // Editing MONEY rather than price is the point. Nobody decides "my stop is
 // 1.34047"; they decide "I am risking a hundred dollars". Money and distance are
 // linear in each other, so with the per-price-unit value the check already
-// returns, the conversion happens here — instantly, with no round trip per
+// returns, the conversion happens here, instantly, with no round trip per
 // keystroke, which is what would make typing an amount feel broken.
 //
 // Its own modal rather than something on the Live card: it is a decision about
@@ -42,7 +42,7 @@ export default function RiskModal({ ctx, onClose, onPlace }) {
     tp: ctx?.outcome?.tp ?? ctx?.suggestion?.tp ?? null,
   })
   // What is being typed, so a half-finished "4" does not get rounded to 4.00
-  // under the cursor. Null means "not editing — show the derived amount".
+  // under the cursor. Null means "not editing: show the derived amount".
   const [typing, setTyping] = useState({ sl: null, tp: null })
 
   const conv = useMemo(() => {
@@ -66,7 +66,7 @@ export default function RiskModal({ ctx, onClose, onPlace }) {
   const ccy = pricing?.currency || ctx?.outcome?.currency || ''
 
   // One ask, and only when there is something to say. Confirming a trade that
-  // fits the rules is a look at two figures, not a conversation — a model call
+  // fits the rules is a look at two figures, not a conversation, a model call
   // in that path would put latency and cost on every single click.
   useEffect(() => {
     if (asked.current || !ctx) return
@@ -94,7 +94,7 @@ export default function RiskModal({ ctx, onClose, onPlace }) {
     return () => { dead = true }
   }, [t.symbol, t.account])
 
-  // A NEW object here would rebuild the chart on every keystroke — the spec is
+  // A NEW object here would rebuild the chart on every keystroke, the spec is
   // an effect dependency downstream, and typing an amount would tear the canvas
   // down and put it back, losing wherever the user had panned to.
   const chartSpec = useMemo(
@@ -229,7 +229,7 @@ export default function RiskModal({ ctx, onClose, onPlace }) {
 
             <form className="rk-reply" onSubmit={sendReply}>
               <input className="input rk-input"
-                     placeholder="Or tell it what you want — “risk 50, stop below yesterday's low”"
+                     placeholder="Or tell it what you want, “risk 50, stop below yesterday's low”"
                      value={reply} onChange={(e) => setReply(e.target.value)} disabled={placing} />
               <button className="rk-send" type="submit" disabled={!reply.trim() || thinking} title="Send">
                 {thinking ? <Loader2 size={14} className="rk-spin" strokeWidth={2} />

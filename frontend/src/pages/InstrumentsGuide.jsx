@@ -1,3 +1,4 @@
+import InstrumentFlag from '../components/InstrumentFlag.jsx'
 import { useEffect, useState } from 'react'
 import { KeyRound, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -32,7 +33,7 @@ const ENDPOINTS = [
     id: 'symbols',
     path: '/api/v1/instruments/symbols',
     title: 'Symbols only',
-    desc: 'A flat list of symbol strings — ideal for dropdowns or symbol search.',
+    desc: 'A flat list of symbol strings, ideal for dropdowns or symbol search.',
     params: [
       { name: 'search', example: 'CAD', level: O, desc: 'Substring match, e.g. CAD.' },
       { name: 'category', example: '', level: O, desc: 'Filter by category.' },
@@ -160,7 +161,7 @@ function SymbolExplorer({ apiKey, base }) {
         {data && (
           <div className="sym-detail">
             <div className="sym-head">
-              <h3 className="sym-title">{data.symbol}</h3>
+              <h3 className="sym-title"><InstrumentFlag symbol={data.symbol} /> {data.symbol}</h3>
               {spec.category && <span className="pill">{spec.category}</span>}
               {spec.description && <span className="sym-desc">{spec.description}</span>}
             </div>

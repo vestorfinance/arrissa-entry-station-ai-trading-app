@@ -1,3 +1,4 @@
+import InstrumentFlag from '../components/InstrumentFlag.jsx'
 import { useEffect, useState } from 'react'
 import { KeyRound, Calculator, SlidersHorizontal, Layers, Info } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -29,7 +30,7 @@ const ENDPOINTS = [
     id: 'calc-risk',
     path: '/api/v1/calc/risk',
     title: 'Risk engine (size / stop / validate)',
-    desc: 'The one call for risk-based position sizing and stop/target placement — symbol-aware, all money in the account currency. risk = stop_distance × $/price × volume; give ANY TWO of {risk, stop, volume} and it solves the third: SIZE (risk + stop → the exact VOLUME), STOP (risk + volume → where the stop goes), VALIDATE (stop + volume → what the trade really risks). Add rr for a take-profit at rr× the stop. Returns the sized volume (snapped to the symbol’s step/min), sl & tp prices with distances and money, realised risk/reward and rr, per-point value and the margin needed.',
+    desc: 'The one call for risk-based position sizing and stop/target placement, symbol-aware, all money in the account currency. risk = stop_distance × $/price × volume; give ANY TWO of {risk, stop, volume} and it solves the third: SIZE (risk + stop → the exact VOLUME), STOP (risk + volume → where the stop goes), VALIDATE (stop + volume → what the trade really risks). Add rr for a take-profit at rr× the stop. Returns the sized volume (snapped to the symbol’s step/min), sl & tp prices with distances and money, realised risk/reward and rr, per-point value and the margin needed.',
     params: [
       { name: 'symbol', example: 'XAUUSD', level: R, desc: 'Instrument.' },
       { name: 'side', example: 'buy', level: R, desc: 'buy | sell.' },
@@ -49,16 +50,16 @@ const ENDPOINTS = [
     id: 'calc-auto-sltp',
     path: '/api/v1/calc/auto-sltp',
     title: 'Auto SL/TP (smart, market-aware)',
-    desc: 'Hands-off: give only symbol, side and a style and the engine reads live candles to decide everything — it places the STOP at market structure (recent swing high/low) with an ATR floor and the broker stop-level as guards, sets the TARGET by a style-based reward:risk, and SIZES the lot so hitting the stop loses exactly the risk budget. If you pass neither risk_pct nor risk_money it uses your saved default-risk setting. Everything returned is in the account currency: volume, sl/tp prices, realised risk/reward, the ATR and structure it used, and margin.',
+    desc: 'Hands-off: give only symbol, side and a style and the engine reads live candles to decide everything, it places the STOP at market structure (recent swing high/low) with an ATR floor and the broker stop-level as guards, sets the TARGET by a style-based reward:risk, and SIZES the lot so hitting the stop loses exactly the risk budget. If you pass neither risk_pct nor risk_money it uses your saved default-risk setting. Everything returned is in the account currency: volume, sl/tp prices, realised risk/reward, the ATR and structure it used, and margin.',
     params: [
       { name: 'symbol', example: 'XAUUSD', level: R, desc: 'Instrument.' },
       { name: 'side', example: 'buy', level: R, desc: 'buy | sell.' },
-      { name: 'style', example: 'swing', level: O, desc: 'scalp | intraday | swing | position — sets timeframe, stop tightness and default RR.' },
+      { name: 'style', example: 'swing', level: O, desc: 'scalp | intraday | swing | position, sets timeframe, stop tightness and default RR.' },
       { name: 'risk_pct', example: '2', level: O, desc: 'Risk as a % of the account.' },
       { name: 'risk_money', example: '', level: O, desc: 'Risk as an absolute amount. Omit both ⇒ your saved default.' },
       { name: 'rr', example: '', level: O, desc: 'Override the style’s default reward:risk for the TP.' },
       { name: 'sl_mode', example: 'structure', level: O, desc: 'structure (default) | atr | swing.' },
-      { name: 'basis', example: '', level: O, desc: 'equity (default) | balance — what risk_pct is a % of.' },
+      { name: 'basis', example: '', level: O, desc: 'equity (default) | balance, what risk_pct is a % of.' },
       { name: 'entry', example: '', level: O, desc: 'Entry price. Omit to use the live quote.' },
     ],
   },
@@ -66,7 +67,7 @@ const ENDPOINTS = [
     id: 'calc-point-value',
     path: '/api/v1/calc/point-value',
     title: 'Point value',
-    desc: 'What one point of price movement is worth in dollars for a given size — and what a full 1.0 move is worth. Handy to sanity-check any figure.',
+    desc: 'What one point of price movement is worth in dollars for a given size, and what a full 1.0 move is worth. Handy to sanity-check any figure.',
     params: [
       { name: 'symbol', example: 'XAUUSD', level: R, desc: 'Instrument.' },
       { name: 'volume', example: '10', level: O, desc: 'Lots (default 1).' },
@@ -110,13 +111,13 @@ export default function SltpCalculatorGuide() {
       <div className="guide">
         <div className="guide-intro card">
           <div className="card-body">
-            <h2 className="card-title">Analysis — SL/TP Calculator</h2>
+            <h2 className="card-title">Analysis: SL/TP Calculator</h2>
             <p className="card-sub">
               One versatile calculator for every Stop Loss / Take Profit sum: dollars ⇄ points ⇄
               price, in any direction. Where do I put my TP to make $5,000? What’s my P/L if price
-              hits 4010? How many points is $500? What’s a point worth? It also does baskets —
+              hits 4010? How many points is $500? What’s a point worth? It also does baskets,
               several trades, one total target, a level for each. Every figure is in your account’s
-              own currency — a ZAR account gets Rands, cross-rated automatically (e.g. USD→ZAR via
+              own currency: a ZAR account gets Rands, cross-rated automatically (e.g. USD→ZAR via
               USDZAR). The agent uses this for any such calculation, so it never guesses the maths.
             </p>
             {loaded && !apiKey && (
@@ -159,10 +160,10 @@ function PointsExplainer() {
       </div>
       <div className="card-body">
         <ul className="muted" style={{ lineHeight: 1.7, margin: 0, paddingLeft: 18 }}>
-          <li>A <strong>point</strong> is the smallest price step of an instrument. XAUUSD has 3 digits, so one point = <code>0.001</code> — 4000.000 → 4000.001 is one point. A point is NOT a whole dollar of price.</li>
+          <li>A <strong>point</strong> is the smallest price step of an instrument. XAUUSD has 3 digits, so one point = <code>0.001</code>, 4000.000 → 4000.001 is one point. A point is NOT a whole dollar of price.</li>
           <li>The money a trade makes is <code>price_move × volume × contract_size</code>. Gold’s contract size is <code>100</code>.</li>
           <li>10 lots of gold = <code>10 × 100 = $1,000</code> for every <strong>1.0</strong> of price, i.e. <code>$1</code> per point.</li>
-          <li>Want <strong>$5,000</strong>? Price must move <code>5000 ÷ 1000 = 5.0</code> (that’s 5,000 points). Short from 4000 → TP at <strong>3995.000</strong> — not 3999.944, which was only ~$56 and is why the trade drifted to +$24k floating without ever closing.</li>
+          <li>Want <strong>$5,000</strong>? Price must move <code>5000 ÷ 1000 = 5.0</code> (that’s 5,000 points). Short from 4000 → TP at <strong>3995.000</strong>, not 3999.944, which was only ~$56 and is why the trade drifted to +$24k floating without ever closing.</li>
         </ul>
       </div>
     </section>
@@ -209,7 +210,7 @@ function VersatileCalculator({ apiKey, base }) {
         <SlidersHorizontal size={18} strokeWidth={1.75} />
         <div>
           <h2 className="card-title">Calculator</h2>
-          <p className="card-sub">Pick what you know — a dollar target, a points distance, or a price level — and get everything else.</p>
+          <p className="card-sub">Pick what you know, a dollar target, a points distance, or a price level, and get everything else.</p>
         </div>
       </div>
       <div className="card-body">
@@ -256,14 +257,14 @@ function VersatileCalculator({ apiKey, base }) {
           <div className="calc-result" style={{ marginTop: 16 }}>
             <div className="calc-headline" style={{ fontSize: 22, fontWeight: 700 }}>
               {res.mode === 'sl' ? 'Stop loss' : 'Take profit'} at{' '}
-              <span style={{ color: 'var(--accent, #16a34a)' }}>{fmt(res.level)}</span>
+              <span>{fmt(res.level)}</span>
               {'  ·  '}
-              <span style={{ color: res.money >= 0 ? 'var(--accent, #16a34a)' : '#dc2626' }}>
+              <span style={{ color: res.money >= 0 ? 'var(--success)' : 'var(--danger)' }}>
                 {res.money >= 0 ? '+' : '−'}{money(res.account_currency, res.money_abs)}
               </span>
             </div>
             <p className="card-sub" style={{ marginTop: 6 }}>
-              {fmt(res.volume)} lots {res.symbol} {res.side} from {fmt(res.entry)} → {res.distance_points} points away.
+              {fmt(res.volume)} lots <InstrumentFlag symbol={res.symbol} size="sm" /> {res.symbol} {res.side} from {fmt(res.entry)} → {res.distance_points} points away.
               {res.quote_currency && res.quote_currency !== res.account_currency &&
                 ` P/L converted ${res.quote_currency}→${res.account_currency}.`}
             </p>
@@ -363,7 +364,7 @@ function BasketCalculator({ apiKey, base }) {
               <tbody>
                 {res.legs.map((l, i) => (
                   <tr key={i}>
-                    <td><code>{l.symbol}</code></td>
+                    <td><InstrumentFlag symbol={l.symbol} size="sm" /> <code>{l.symbol}</code></td>
                     <td>{l.side}</td>
                     <td>{fmt(l.volume)}</td>
                     <td>{fmt(l.entry)}</td>

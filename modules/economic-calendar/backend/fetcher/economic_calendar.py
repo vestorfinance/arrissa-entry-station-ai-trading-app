@@ -11,7 +11,7 @@ This module does two things:
   1. fetch_events() / --once : scrape the calendar, keeping HIGH-impact events only.
   2. watch_next_event() / --watch : find the next high-impact event, start polling
      5 seconds before its scheduled time, and keep re-scraping until every event
-     at that timestamp has an `actual` value — or until 90 seconds have passed.
+     at that timestamp has an `actual` value: or until 90 seconds have passed.
 
 Requests go through curl_cffi (Chrome impersonation).
 
@@ -177,7 +177,7 @@ def watch_next_event(list_fn=None, poll_fn=None, session=None) -> list[dict] | N
     WATCH_TIMEOUT seconds after the event time have elapsed.
 
     The initial listing comes from the HTML page (no JSON API exists for it),
-    but the polling uses the /refresher.php JSON delta endpoint — no HTML
+    but the polling uses the /refresher.php JSON delta endpoint, no HTML
     re-parsing during the watch window. `list_fn`/`poll_fn` are injectable for
     testing; by default both share one curl_cffi session.
 
@@ -213,7 +213,7 @@ def watch_next_event(list_fn=None, poll_fn=None, session=None) -> list[dict] | N
         print(f"  waiting {int(remaining)}s until watch window opens...")
         time.sleep(min(remaining, 15))
 
-    print("Watch window open — polling refresher.php for actuals...")
+    print("Watch window open: polling refresher.php for actuals...")
     deadline = event_time.timestamp() + WATCH_TIMEOUT
     announced: set[str] = set()
 
@@ -286,7 +286,7 @@ def run_watcher(refresh_interval: int = REFRESH_INTERVAL, max_cycles: int | None
         )
 
         if not upcoming:
-            print(f"  [{_now().strftime('%Y-%m-%d %H:%M UTC')}] window exhausted — "
+            print(f"  [{_now().strftime('%Y-%m-%d %H:%M UTC')}] window exhausted, "
                   f"re-checking for next week's data in {refresh_interval // 60} min")
             time.sleep(refresh_interval)
             continue
@@ -327,7 +327,7 @@ def main() -> None:
     for e in events:
         ts = _parse_iso(e["timestamp_utc"])
         when = "past" if ts < now else "upcoming"
-        actual = e["actual"] if e["actual"] is not None else "—"
+        actual = e["actual"] if e["actual"] is not None else "-"
         print(f"  {e['timestamp_utc'][:16]}  {when:8} {e['currency']}  {e['event']}")
         print(f"      actual {actual} | forecast {e['forecast']} | previous {e['previous']}")
 

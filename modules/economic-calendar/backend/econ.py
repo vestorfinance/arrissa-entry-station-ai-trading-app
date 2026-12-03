@@ -1,7 +1,7 @@
 """
 Economic calendar integration: a background worker runs the fetcher's own
-watching logic — list the week's HIGH-impact releases, then poll refresher.php
-through each release — and persists everything it sees into Postgres.
+watching logic: list the week's HIGH-impact releases, then poll refresher.php
+through each release: and persists everything it sees into Postgres.
 
 Each occurrence is keyed by a hash of (event name | currency | scheduled time),
 so the same release re-scraped an hour later UPDATES its row (the actual prints
@@ -11,7 +11,7 @@ after the schedule does) instead of being inserted twice.
 query side is forgiving instead: 'gold', 'XAU/USD', 'nas100' and 'USTEC' all
 resolve to whatever the calendar itself calls that market.
 
-Reads never fetch — they serve what the worker last saved.
+Reads never fetch: they serve what the worker last saved.
 """
 import hashlib
 import sys
@@ -81,7 +81,7 @@ def event_key(event: str, currency: str, event_time: datetime) -> str:
 # ── persistence ─────────────────────────────────────────────────────────────────
 def save_events(events: list) -> dict:
     """Upsert scraped events. An actual/forecast/previous already stored is never
-    overwritten with null — the listing can lag behind the live delta feed."""
+    overwritten with null: the listing can lag behind the live delta feed."""
     added = updated = 0
     with db.connect() as conn:
         for e in events:
@@ -153,7 +153,7 @@ def _parse_when(value):
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:
-        raise ValueError(f"can't read '{value}' as a date/time — use e.g. 2026-07-24T14:30:00Z")
+        raise ValueError(f"can't read '{value}' as a date/time: use e.g. 2026-07-24T14:30:00Z")
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
@@ -210,9 +210,9 @@ def _window_raw(range=None, hours=0, days=0, since=None, until=None):
     return None, None          # no window = everything we hold
 
 
-# ── queries (read the database — never fetch) ───────────────────────────────────
+# ── queries (read the database, never fetch) ───────────────────────────────────
 def _shape(r):
-    # event_key and instruments are stored for dedup/search but never returned —
+    # event_key and instruments are stored for dedup/search but never returned,
     # they are how we track an occurrence, not part of describing it.
     return {
         "event": r["event"],
@@ -437,7 +437,7 @@ def start_worker():
 
 def _burst(target_ts):
     """Poll TradingView rapidly around a release until the target event's actual
-    prints, or until BURST_TAIL_S past its scheduled time — so the number lands
+    prints, or until BURST_TAIL_S past its scheduled time, so the number lands
     within seconds of release, not on the next 5-minute re-list."""
     try:
         deadline = ec._parse_iso(target_ts) + timedelta(seconds=BURST_TAIL_S)
@@ -449,7 +449,7 @@ def _burst(target_ts):
             save_events(evs)
             targets = [e for e in evs if e.get("timestamp_utc") == target_ts]
             if targets and all(t.get("actual") for t in targets):
-                return                      # actual captured — done early
+                return                      # actual captured: done early
         _stop.wait(BURST_INTERVAL_S)
 
 

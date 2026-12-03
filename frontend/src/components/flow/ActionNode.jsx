@@ -9,7 +9,7 @@ export default function ActionNode({ id, data, selected }) {
   const me = useNodeId()
   const refresh = useUpdateNodeInternals()
   // A tentacle comes DOWN from an Octo body, so a node that might be one needs
-  // somewhere on top to receive it — dragging to the left handle means looping
+  // somewhere on top to receive it, dragging to the left handle means looping
   // the edge back on itself. The handle only appears when there is an Octo on
   // the canvas: on a plain chain it would be a connector that means nothing.
   const hasOcto = useStore((s) =>
@@ -70,7 +70,7 @@ export default function ActionNode({ id, data, selected }) {
           <div className="fnode-arg fnode-arg--unset">
             <span className="fnode-arg-name">{isCall ? 'agent' : arg?.name}</span>
             <span className="fnode-arg-type">
-              {isCall ? 'pick an agent — click to configure' : 'not set — click to configure'}
+              {isCall ? 'pick an agent: click to configure' : 'not set: click to configure'}
             </span>
           </div>
         )}

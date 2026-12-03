@@ -8,6 +8,7 @@ sse-starlette==3.4.4
 pydantic==2.13.4
 
 psycopg[binary]==3.3.4
+psycopg-pool==3.3.3
 
 email-validator==2.3.0    # required by pydantic EmailStr fields
 
@@ -25,6 +26,22 @@ beautifulsoup4==4.14.3
 #  wheel for Python 3.14 and building it needs extra system headers.)
 
 python-multipart==0.0.29
+
+# The MetaTrader Gateway module's protocol layer: AES-CBC for the cmd-0 key
+# handshake, and the WebSocket the whole terminal protocol rides on. Both are
+# pure wheels, which is the entire point of this module — the broker it replaces
+# needed a 500 MB headed browser.
+pycryptodome==3.24.0
+# websockets 17 needs Python 3.11+. The Docker image is the Playwright jammy
+# base, Python 3.10, where the 17.4 pin alone made `pip install` fail and no
+# Docker install could build. 16.1.1 takes every argument the gateway passes
+# (proxy= arrived in 15). Check both lines resolve before raising either.
+websockets==17.4; python_version >= "3.11"
+websockets==16.1.1; python_version < "3.11"
+# The Visuals module: HTML to PNG inside this process, no browser. WeasyPrint needs
+# the Pango system library (Debian/Ubuntu: libpango-1.0-0 libpangoft2-1.0-0).
+weasyprint==70.0
+pypdfium2==5.15.0
 # Must match ARG PW_VERSION in the Dockerfile — the base image ships the
 # browser builds for exactly this version. The build asserts it.
 playwright==1.60.0

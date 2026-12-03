@@ -3,9 +3,9 @@ Analysis-agent execution engine.
 
 An analysis agent is a flow graph (React Flow {nodes, edges}) the user draws on
 the canvas. Each node carries a free-text instruction; this engine walks the
-graph from the Trigger node and executes each node — turning its text into calls
+graph from the Trigger node and executes each node, turning its text into calls
 against the analysis APIs (Truth Social, News, FedWatch, Economic Calendar,
-Sentiment, Market Data) — accumulating a shared context, and finally returning
+Sentiment, Market Data), accumulating a shared context, and finally returning
 the Respond node's answer to whoever called the agent (the main chat agent).
 
 Design:
@@ -30,7 +30,7 @@ MAX_VISITS = 3          # how many times a single node may run (loops)
 # There is NO output cap on an OpenAI-compatible call any more.
 #
 # A reasoning model spends its output budget thinking before it writes a word,
-# and `max_tokens` caps thinking and answer together — so any number we choose is
+# and `max_tokens` caps thinking and answer together, so any number we choose is
 # a number at which the model stops mid-thought and returns an EMPTY string with
 # finish_reason=length. 1200 did that to every reasoning model silently; 8000 did
 # it to deepseek-v4-flash on a hard question. There is no right value to guess,
@@ -38,11 +38,11 @@ MAX_VISITS = 3          # how many times a single node may run (loops)
 # instead. It only ever charged for what was generated anyway.
 #
 # Anthropic is the exception: its API REQUIRES max_tokens, so that one keeps a
-# ceiling — deliberately generous, for the same reason.
+# ceiling: deliberately generous, for the same reason.
 ANTHROPIC_MAX_TOKENS = 16000
 
 OCTO_ROUNDS = 4         # how many times an Octo body may think before answering
-OCTO_CALLS = 12         # tentacle calls in one run, across all rounds — retries included
+OCTO_CALLS = 12         # tentacle calls in one run, across all rounds, retries included
 MAX_CALL_DEPTH = 2      # how deep a call-agent node may nest (recursion/loop guard)
 _CTX_CHARS = 6000       # how much context we feed an LLM step (synthesis needs room)
 
@@ -67,7 +67,7 @@ def _usage_since(ctx, mark: dict) -> dict:
 
     Usage accumulates on the ctx for the whole run, so a single node's share is
     the difference across it. Worth reporting per step rather than per run: a
-    total says a run was expensive, a breakdown says WHICH node was — and on a
+    total says a run was expensive, a breakdown says WHICH node was, and on a
     nine-node flow those are very different pieces of information.
     """
     now = ctx.get("_usage") or {}
@@ -128,6 +128,20 @@ def _cache_put(key, payload):
                 _CACHE.pop(k, None)
 
 
+def cached_tokens(usage) -> int:
+    """How many prompt tokens the provider served from its cache. DeepSeek reports
+    prompt_cache_hit_tokens, OpenAI reports prompt_tokens_details.cached_tokens. Only the
+    first was read, so an OpenAI bill was worked out as if nothing was ever cached, at
+    four times the price of the tokens that were."""
+    hit = getattr(usage, "prompt_cache_hit_tokens", None)
+    if hit is None:
+        hit = (getattr(usage, "model_extra", None) or {}).get("prompt_cache_hit_tokens")
+    if hit is None:
+        details = getattr(usage, "prompt_tokens_details", None)
+        hit = getattr(details, "cached_tokens", None) if details is not None else None
+    return int(hit or 0)
+
+
 def _accum_usage(ctx, model, in_tok, out_tok, cache_hit=0):
     """Add one LLM call's token usage to the shared run/turn total on ctx. Thread-safe
     because tools (incl. concurrent analysis-agent runs) accumulate into one ctx."""
@@ -159,7 +173,7 @@ def _model_for(ctx, node_values):
         if ":" in pref:
             # An explicit provider:model is a literal instruction and must NOT go
             # through the branded-alias mapper, which knows only its own tiers
-            # and answers with the default for anything else — asking for
+            # and answers with the default for anything else, asking for
             # deepseek-reasoner and quietly getting deepseek-chat.
             prov, mdl = pref.split(":", 1)
             key = ai_keys.key_for(ctx.get("user_id"), prov)
@@ -181,7 +195,7 @@ def _model_label(ctx, provider, model) -> str:
 
     arrissa-chat and arrissa-pro are the product; which provider is behind them
     is ours, not theirs. An error saying "deepseek/deepseek-v4-flash hit its
-    output limit" hands that away — and to a user who never chose DeepSeek it
+    output limit" hands that away, and to a user who never chose DeepSeek it
     names something they have no idea about and cannot act on.
 
     A user running on their OWN key gets the real name, because there it IS the
@@ -193,7 +207,7 @@ def _brand(ctx, provider, model) -> str | None:
     """The branded name for a house model, worked out from the model itself.
 
     The label used to arrive only if the caller passed one, and three of the six
-    things that start a run did not — which is how the run history came to print
+    things that start a run did not, which is how the run history came to print
     the house model next to a run the user had chosen "arrissa-pro" for. Asking
     the tier table closes that off for every caller at once, including the ones
     that do not exist yet.
@@ -203,7 +217,7 @@ def _brand(ctx, provider, model) -> str | None:
 
     Which is why the test is the KEY the run actually used, not whether the user
     happens to own one. Someone can have a DeepSeek key connected AND select
-    arrissa-chat — that run goes out on the house key and must still be masked.
+    arrissa-chat: that run goes out on the house key and must still be masked.
     Asking "does this user have a DeepSeek key" answers a different question and
     gets that case backwards."""
     if not provider or not model:
@@ -216,7 +230,7 @@ def _brand(ctx, provider, model) -> str | None:
             if used != house:
                 return None                   # their own key: their own model's name
         elif ai_keys.on_own_key(ctx.get("user_id"), provider):
-            return None                       # no key on the ctx — fall back to the weaker test
+            return None                       # no key on the ctx, fall back to the weaker test
         return billing.public_model(provider, model)
     except Exception:
         return None
@@ -255,37 +269,37 @@ def _llm(ctx, node_values, system, user, want_json=False):
             text = ch.message.content
             if not text and ch.finish_reason == "length":
                 # With no cap of ours, this means the PROVIDER's own limit was
-                # reached — the question is too big for this model, not for our
+                # reached: the question is too big for this model, not for our
                 # settings.
                 raise RuntimeError(
                     f"{_model_label(ctx, provider, model)} hit its output limit while thinking "
-                    "and never answered — try a model with a larger output budget")
+                    "and never answered: try a model with a larger output budget")
             u = getattr(r, "usage", None)
             if u:
-                # DeepSeek reports cache hits in prompt_cache_hit_tokens (via the SDK's extras).
-                hit = getattr(u, "prompt_cache_hit_tokens", None)
-                if hit is None:
-                    hit = (getattr(u, "model_extra", None) or {}).get("prompt_cache_hit_tokens", 0)
-                _accum_usage(ctx, model, getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0), hit or 0)
+                _accum_usage(ctx, model, getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0),
+                             cached_tokens(u))
         if not want_json:
             return (text or "").strip()
         return _loads(text)
     except Exception as e:
         # Record the failure so the flow can surface it instead of silently degrading
-        # (every node then falls back to defaults — e.g. a data node loses its symbol).
+        # (every node then falls back to defaults, e.g. a data node loses its symbol).
         msg = str(e)
         if "insufficient_quota" in msg or "exceeded your current quota" in msg:
-            msg = f"{_model_label(ctx, provider, model)} quota exhausted — add credits/billing, or switch provider on the Connections page"
+            msg = f"{_model_label(ctx, provider, model)} quota exhausted, add credits/billing, or switch provider on the Connections page"
         elif ("invalid_api_key" in msg or "Incorrect API key" in msg or " 401" in msg
                 or "Invalid API Key" in msg or "valid API key" in msg
                 or "API key not valid" in msg):
             # Gemini answers 400 "Please pass a valid API key" where the others
             # answer 401, so matching on the status code alone left one provider
             # showing a raw stack-trace string to the user.
-            msg = f"{_model_label(ctx, provider, model)} could not be reached — its key was rejected"
+            msg = f"{_model_label(ctx, provider, model)} could not be reached, its key was rejected"
         elif "rate_limit" in msg or " 429" in msg:
-            msg = f"{provider} rate limit hit — try again shortly"
+            msg = f"{_model_label(ctx, provider, model)} rate limit hit, try again shortly"
         try:
+            # Whatever is left is the provider's own wording, which can name it.
+            import ai_keys
+            msg = ai_keys.safe_error(msg, provider, model, ctx.get("api_key"))
             ctx["_llm_error"] = msg[:300]
         except Exception:
             pass
@@ -340,12 +354,12 @@ def _emit(ctx, event: dict) -> None:
     """Tell whoever is watching what this run is doing, if anyone is.
 
     A flow takes one to three minutes and used to show a spinner for all of it,
-    so a run that was working and a run that was wedged looked identical — and
+    so a run that was working and a run that was wedged looked identical, and
     when it ended on a proxy timeout the user had watched nothing for two
     minutes and then got a parse error.
 
     Optional by design: no `_progress` on the ctx and this costs one dict lookup.
-    A watcher that raises must never take the run down with it — the run is the
+    A watcher that raises must never take the run down with it, the run is the
     point, the commentary is not."""
     fn = ctx.get("_progress")
     if not fn:
@@ -356,18 +370,69 @@ def _emit(ctx, event: dict) -> None:
         pass
 
 
-def _short(v):
-    """Trim a result so context prompts stay small."""
+def _is_bars(x) -> bool:
+    return (isinstance(x, list) and len(x) > 0 and isinstance(x[0], dict)
+            and "close" in x[0] and "high" in x[0])
+
+
+def _bars_digest(bars, recent=6) -> dict:
+    """A candle series as a model should read it: where price is NOW, the range
+    it came from, and the newest bars. See `_short` for why this exists."""
+    highs = [float(b["high"]) for b in bars if b.get("high") is not None]
+    lows = [float(b["low"]) for b in bars if b.get("low") is not None]
+    first, last = bars[0], bars[-1]
+    out = {"bars": len(bars), "from": first.get("time"), "to": last.get("time"),
+           "current_price": last.get("close"),
+           "period_high": max(highs) if highs else None,
+           "period_low": min(lows) if lows else None,
+           "latest_bars_oldest_first": [
+               [str(b.get("time") or "")[5:16], b.get("open"), b.get("high"),
+                b.get("low"), b.get("close")] for b in bars[-recent:]]}
     try:
-        s = json.dumps(v, default=str)
+        out["change_pct_over_period"] = round(
+            (float(last["close"]) - float(first["open"])) / float(first["open"]) * 100, 3)
     except Exception:
-        s = str(v)
-    return s if len(s) <= 900 else s[:900] + "…"
+        pass
+    return out
+
+
+def _digest_series(v, depth=0):
+    """Replace any candle list inside a result with its digest."""
+    if depth > 4:
+        return v
+    if _is_bars(v):
+        return _bars_digest(v)
+    if isinstance(v, dict):
+        return {k: _digest_series(x, depth + 1) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_digest_series(x, depth + 1) for x in v[:12]]
+    return v
+
+
+def _short(v):
+    """Trim a result so context prompts stay small.
+
+    Candles are condensed before anything is cut, and the order matters more than
+    it looks. A candle series is stored oldest bar first, so cutting the JSON at a
+    fixed length kept the OLDEST bars and threw away the newest. Every data node
+    in every flow was therefore describing yesterday's opening candles to the model
+    as the market: an agent reading a correct feed reported ETHUSD at 2354 with the
+    live quote at 2229, and then set its trade levels from that. No error, no
+    warning, just confident analysis of a price from a day ago."""
+    digested = _digest_series(v)
+    try:
+        s = json.dumps(digested, default=str)
+    except Exception:
+        s = str(digested)
+    # A digest is already the condensed form, so it gets room for several
+    # timeframes. Plain results keep the original budget.
+    limit = 2400 if digested != v else 900
+    return s if len(s) <= limit else s[:limit] + "…"
 
 
 def _trace_result(v):
     """A VALID, size-bounded COPY of a node result for the user-facing trace, so
-    the frontend can still render it richly (charts/tables) — caps long arrays and
+    the frontend can still render it richly (charts/tables), caps long arrays and
     trims very long strings instead of truncating the JSON mid-way (which the old
     _short did, producing unparseable output)."""
     if isinstance(v, dict):
@@ -380,7 +445,7 @@ def _trace_result(v):
 
 
 # ── variables ────────────────────────────────────────────────────────────────
-# A trigger can declare the inputs its agent expects — `symbol`, `trade_type` —
+# A trigger can declare the inputs its agent expects, `symbol`, `trade_type`,
 # and those become variables every node downstream can use. Two things then stop
 # being guesswork: a node can say `symbol={{symbol}}` instead of hoping a model
 # reads the right instrument out of the request, and a node can choose WHICH call
@@ -413,7 +478,7 @@ def _collect_vars(declared, request, given, ctx, nv):
     already stated is how a request for US30 quietly becomes one for gold.
 
     Only when something is missing is a model asked, and only about the missing
-    ones — asking about all of them would pay to re-derive what arrived."""
+    ones: asking about all of them would pay to re-derive what arrived."""
     if not declared:
         return dict(given or {})
     got = {k: v for k, v in (given or {}).items() if v not in (None, "")}
@@ -455,7 +520,7 @@ def _rule_matches(when, variables):
     """`trade_type=scalper`, `symbol=US30&side=buy`, `impact!=low`.
 
     Empty matches everything, which is what makes the last rule a default. All
-    conditions must hold — `&` is AND, because a rule that fired on any one of
+    conditions must hold: `&` is AND, because a rule that fired on any one of
     several conditions could not express "US30 on a scalp"."""
     when = (when or "").strip()
     if not when:
@@ -487,7 +552,7 @@ def _explicit_params(nv, variables=None):
     from what the LLM path produces."""
     variables = variables or {}
 
-    # A node may carry SEVERAL calls, each with the condition it applies under —
+    # A node may carry SEVERAL calls, each with the condition it applies under,
     # "if trade_type=scalper fetch M1, if symbol=US30 fetch the index feed". They
     # are tried in order and the first match wins, so the specific rules go above
     # the general one and a rule with no condition at the end is the default.
@@ -508,11 +573,11 @@ def _explicit_params(nv, variables=None):
 
 
 def _params(ctx, node_values, source_name, fields, text, context, default):
-    """This source's parameters — stated by the user, or worked out by the model.
+    """This source's parameters: stated by the user, or worked out by the model.
 
     Stated wins, and skips the model entirely. Asking an LLM which symbol to fetch
     when the node already says `symbol=XAUUSD` is paying for a guess at something
-    that was not in question — and on a schedule that runs every fifteen minutes
+    that was not in question, and on a schedule that runs every fifteen minutes
     it is the same guess, bought again, for ever.
 
     The defaults still apply underneath, so a node can pin the one field it cares
@@ -533,7 +598,7 @@ def _params(ctx, node_values, source_name, fields, text, context, default):
         "If the instruction is empty or vague, choose sensible defaults for this "
         "source. Never invent fields that aren't listed.")
     user = (f"The user's request (what to analyse): {context.get('request') or '(none)'}\n\n"
-            f"Node instruction: {text or '(empty — use defaults)'}\n\n"
+            f"Node instruction: {text or '(empty: use defaults)'}\n\n"
             f"Flow context: {_ctx_json(context)}")
     out = _llm(ctx, node_values, system, user, want_json=True)
     if not isinstance(out, dict):
@@ -560,9 +625,9 @@ def _compose(ctx, node_values, text, context, extra=None):
               "that called it. Be concise and factual, use the gathered data, and do "
               "exactly what the node instruction asks. Plain text (markdown ok). "
               "If a data node reports it is UNAVAILABLE for this instrument (marked "
-              "'unavailable' — the source is fresh but this instrument simply has none, e.g. some "
+              "'unavailable', the source is fresh but this instrument simply has none, e.g. some "
               "instruments have no retail sentiment), OMIT that dimension entirely, do NOT mention "
-              "it, and do NOT penalise the instrument or lower confidence for it — treat it as if "
+              "it, and do NOT penalise the instrument or lower confidence for it, treat it as if "
               "that node were not in the flow. Only flag a source as a problem if it actually "
               "ERRORED or is STALE. "
               "ALWAYS end with an actionable trade setup AND a confidence rating out of 5 "
@@ -571,7 +636,7 @@ def _compose(ctx, node_values, text, context, extra=None):
               "confidence on how strongly the gathered evidence agrees; if the node instruction "
               "says how to judge confidence, follow it.")
     if ctx.get("cot"):
-        system += (" A CHAIN OF THOUGHT was built step by step (below) — SYNTHESISE it into one "
+        system += (" A CHAIN OF THOUGHT was built step by step (below), SYNTHESISE it into one "
                    "coherent decision, showing how each step led to the next and to the conclusion, "
                    "not a list of isolated findings.")
     # With a chain, the chain IS the context: every node's read is already in it,
@@ -611,14 +676,14 @@ def _ensure_window(p, key="hours", val=24):
 def _n_market(text, context, ctx, nv):
     import market
     p = _params(ctx, nv, "market price / candles",
-                "Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq — or a COMMA LIST "
+                "Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq: or a COMMA LIST "
                 "'XAUUSD,GBPUSD,gold' for several pairs at once); kind (quote|candles, "
-                "default candles); timeframe (M1|M5|M15|M30|H1|H4|D1, default M15 — or a "
+                "default candles); timeframe (M1|M5|M15|M30|H1|H4|D1, default M15, or a "
                 "COMMA LIST 'H4,H1,M15' for a multi-timeframe read); count (int, default 100).",
                 text, context, {"kind": "candles", "timeframe": "M15", "count": 100})
     sym = p.get("symbol")
     if not sym:
-        return {"error": "market node needs a symbol — name it in the node text"}
+        return {"error": "market node needs a symbol, name it in the node text"}
     tf = p.get("timeframe", "M15")
     try:
         if (p.get("kind") or "candles").lower() == "quote":
@@ -631,105 +696,25 @@ def _n_market(text, context, ctx, nv):
         return {"error": str(e)}
 
 
-# Reading a symbol and a timeframe out of node text WITHOUT asking a model. The
-# node's fields are normally parsed by _params, which is an LLM call — so when the
-# model is rate-limited, out of quota or simply down, a node whose text plainly
-# says "XAUUSD positioning on M15" failed with "needs a symbol". Cheap, exact
-# matches are checked first; the model is still the fallback for anything phrased
-# less literally.
-_ART_TF_RE = re.compile(r"\b(M1|M5|M15|M30|H1|H4|D1)\b", re.I)
-# Named instruments, matched exactly. NOT a generic six-letter pattern: uppercased
-# text makes "who controls NASDAQ" and "the DOLLAR index" look like tickers, and
-# NASDAQ is not even the symbol we trade (USTEC is).
-_ART_TICKERS = ("XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD",
-                "US30", "US500", "USTEC", "NAS100", "SPX500", "DE30", "DE40",
-                "UK100", "JP225", "HK50", "STOXX50", "AUS200", "DXY",
-                "USOIL", "UKOIL", "XNGUSD",
-                "BTCUSD", "ETHUSD", "XRPUSD", "SOLUSD", "ADAUSD", "DOGEUSD")
-_ART_TICKER_RE = re.compile(r"\b(" + "|".join(_ART_TICKERS) + r")\b", re.I)
-# An FX pair is six letters that are TWO KNOWN CURRENCY CODES — which is what
-# separates EURUSD from any other six-letter word.
-_ART_CCY = {"USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "ZAR", "SGD",
-            "HKD", "CNH", "SEK", "NOK", "DKK", "PLN", "MXN", "TRY", "INR", "BRL"}
-_ART_PAIR_RE = re.compile(r"\b([A-Za-z]{3})[/ ]?([A-Za-z]{3})\b")
-_ART_NAMES = {
-    "dollar index": "DXY", "nasdaq": "USTEC", "s&p 500": "US500", "s&p": "US500",
-    "sp500": "US500", "dow jones": "US30", "dow": "US30", "dax": "DE30",
-    "ftse": "UK100", "nikkei": "JP225", "hang seng": "HK50",
-    "gold": "XAUUSD", "silver": "XAGUSD", "platinum": "XPTUSD", "copper": "XCUUSD",
-    "bitcoin": "BTCUSD", "ethereum": "ETHUSD", "solana": "SOLUSD", "ripple": "XRPUSD",
-    "brent": "UKOIL", "crude": "USOIL", "oil": "USOIL", "natural gas": "XNGUSD",
-}
-
-
-def _art_from_text(text):
-    """(symbol, timeframe) read literally from the node's own words, or (None, None).
-
-    Exact tickers first, then real FX pairs (two known currency codes), then the
-    friendly names — so "nasdaq" resolves to USTEC rather than to itself, and an
-    ordinary six-letter word never becomes a symbol."""
-    t = text or ""
-    tf = _ART_TF_RE.search(t)
-    tf = tf.group(1).upper() if tf else None
-
-    m = _ART_TICKER_RE.search(t)
-    if m:
-        return m.group(1).upper(), tf
-    low = t.lower()
-    for name, sym in _ART_NAMES.items():          # before the pair scan: "dollar index"
-        if name in low:
-            return sym, tf
-    for a, b in _ART_PAIR_RE.findall(t):
-        if a.upper() in _ART_CCY and b.upper() in _ART_CCY:
-            return (a + b).upper(), tf
-    return None, tf
-
-
-def _n_artificial_sentiment(text, context, ctx, nv):
-    """Positioning read from the candles themselves — works on any instrument and
-    any timeframe, unlike the Myfxbook node, which only knows what its own users
-    hold and only for the symbols it covers."""
-    import artificial_sentiment as art
-    p = _params(ctx, nv, "artificial sentiment (positioning from price structure)",
-                "Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq); timeframe "
-                "(M1|M5|M15|M30|H1|H4|D1, default M15); count (candles, 40-1000, "
-                "default 200); compare (true to also fetch Myfxbook's real retail read "
-                "and the gap between them — use it when the flow cares about crowd "
-                "positioning, since a crowd leaning against the footprint is the "
-                "classic squeeze setup).",
-                text, context, {"timeframe": "M15", "count": 200, "compare": True})
-    lit_sym, lit_tf = _art_from_text(text)
-    sym = p.get("symbol") or lit_sym
-    if not sym:
-        return {"error": "artificial-sentiment node needs a symbol — name it in the node text "
-                         "(e.g. 'XAUUSD positioning on M15')"}
-    try:
-        fn = art.compare if p.get("compare", True) else art.read
-        return fn(sym, timeframe=p.get("timeframe") or lit_tf or "M15",
-                  count=int(p.get("count") or art.DEFAULT_COUNT))
-    except Exception as e:
-        return {"error": str(e)}
-
-
 def _n_risk(text, context, ctx, nv):
-    """Smart SL/TP + position-size node — the risk-management engine as a flow step.
+    """Smart SL/TP + position-size node, the risk-management engine as a flow step.
     Reads live structure + ATR to place the stop, sets the target by reward:risk and
     sizes the lot to the account risk budget. Direction can be inferred from the
     flow's bias so far (so a preceding analysis feeds the size)."""
     import trading_api, market
     p = _params(ctx, nv, "SL/TP + position-sizing engine",
-                "Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq); side (buy|sell — if not "
+                "Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq); side (buy|sell, if not "
                 "explicit, infer it from the directional bias reached so far in the flow); style "
                 "(scalp|intraday|swing|position, default intraday); risk_pct (percent of account) OR "
                 "risk_money (absolute amount); rr (reward:risk override); basis (equity|balance); "
-                "sl_mode (structure|atr|swing, default structure); entry (price, optional — omit for live).",
+                "sl_mode (structure|atr|swing, default structure); entry (price, optional, omit for live).",
                 text, context, {"style": "intraday", "sl_mode": "structure"})
     sym = p.get("symbol")
     side = str(p.get("side") or "").lower()
     if not sym:
-        return {"error": "risk node needs a symbol — name it in the node text"}
+        return {"error": "risk node needs a symbol, name it in the node text"}
     if not side.startswith(("buy", "sell")):
-        return {"error": "risk node needs a side (buy|sell) — state it or infer it from the flow's bias"}
+        return {"error": "risk node needs a side (buy|sell), state it or infer it from the flow's bias"}
 
     def _num(key):
         v = p.get(key)
@@ -767,7 +752,7 @@ def _n_time_session(text, context, ctx, nv):
     open_now = [] if weekend else [n for n, (s, e) in sessions.items() if _open(s, e)]
     overlaps = []
     if "London" in open_now and "New York" in open_now:
-        overlaps.append("London/New York — highest liquidity & volatility")
+        overlaps.append("London/New York: highest liquidity & volatility")
     if "Sydney" in open_now and "Tokyo" in open_now:
         overlaps.append("Sydney/Tokyo")
     return {
@@ -790,7 +775,7 @@ def _n_api_request(text, context, ctx, nv):
     """Call one of this app's own endpoints, with the parameters the user typed.
 
     For the sources that have a node of their own the URL is already decided and
-    only the parameters matter — that is `api_params` on those nodes, and it costs
+    only the parameters matter, that is `api_params` on those nodes, and it costs
     no model call. This node is the other case: any endpoint at all, named by the
     user, for the things no dedicated node covers.
 
@@ -800,16 +785,16 @@ def _n_api_request(text, context, ctx, nv):
     would have had anyway and expires on its own.
 
     Nothing here consults a model. If the node also wants an opinion it gets one
-    afterwards, through the same per-node mechanism every other node uses — and
+    afterwards, through the same per-node mechanism every other node uses, and
     if it does not, this node costs nothing but the request."""
     url = (nv.get("api_url") or text or "").strip()
     if not url:
-        return {"error": "this node needs an endpoint — put it in the node's URL field, "
+        return {"error": "this node needs an endpoint, put it in the node's URL field, "
                          "e.g. /api/market/chart"}
     if "://" in url:
         # Only this app's own API. A node that could call anywhere would be a way
         # to make the server fetch arbitrary URLs on somebody's behalf.
-        return {"error": "give a path on this app, not a full URL — e.g. /api/market/chart"}
+        return {"error": "give a path on this app, not a full URL, e.g. /api/market/chart"}
     if not url.startswith("/"):
         url = "/" + url
     if not url.startswith("/api/"):
@@ -840,12 +825,10 @@ def _n_api_request(text, context, ctx, nv):
 _DATA = {
     "market-data": _n_market, "time-session": _n_time_session,
     "risk-management": _n_risk,
-    "artificial-sentiment": _n_artificial_sentiment,
     "api-request": _n_api_request, "apiRequest": _n_api_request,
 }
 _PLANNER_SOURCE = {
     "market": _n_market, "time": _n_time_session, "risk": _n_risk,
-    "artificial_sentiment": _n_artificial_sentiment,
 }
 
 
@@ -857,7 +840,7 @@ def _n_versatile(name, description, text, context, ctx, nv):
     for _ in range(3):
         choice = _params(
             ctx, nv, "an analysis planner",
-            "Fields: source (one of truth|news|fed|calendar|sentiment|bonds|market|done — "
+            "Fields: source (one of truth|news|fed|calendar|sentiment|bonds|market|done, "
             "'done' when you have enough); query (the text instruction to hand that source).",
             goal + "\n\nData gathered so far is in the context.",
             {**context, "gathered": gathered} if False else context,   # keep context shape
@@ -878,18 +861,18 @@ def _n_versatile(name, description, text, context, ctx, nv):
 def _n_call_agent(text, context, ctx, nv):
     """Call ANOTHER of the user's analysis agents and fold its response into this
     flow. The current agent invokes the selected agent, WAITS for it, and its
-    response becomes this node's result — passed on to the next node (and, with
+    response becomes this node's result, passed on to the next node (and, with
     chain of thought on, appended to the reasoning chain). When chain of thought is
     on, the reasoning gathered so far is also passed INTO the called agent so it
     continues from it rather than starting cold."""
     import db
     agent_id = str(nv.get("agent_id") or nv.get("agent") or "").strip()
     if not agent_id:
-        return {"error": "call-agent node has no agent selected — pick one in the node settings"}
+        return {"error": "call-agent node has no agent selected, pick one in the node settings"}
 
     depth = int(ctx.get("_call_depth", 0))
     if depth >= MAX_CALL_DEPTH:
-        return {"error": f"agent-call nesting limit ({MAX_CALL_DEPTH}) reached — stopping to avoid a loop"}
+        return {"error": f"agent-call nesting limit ({MAX_CALL_DEPTH}) reached: stopping to avoid a loop"}
     if agent_id == str(ctx.get("_agent_id") or ""):
         return {"error": "an agent can't call itself"}
 
@@ -909,7 +892,7 @@ def _n_call_agent(text, context, ctx, nv):
     if ctx.get("cot"):
         chain = _chain_text(context)
         if chain:
-            base = (base + "\n\nReasoning so far (chain of thought) — continue from it:\n" + chain).strip()
+            base = (base + "\n\nReasoning so far (chain of thought), continue from it:\n" + chain).strip()
 
     sub = dict(ctx)
     sub["_usage"] = {"in": 0, "out": 0, "cache_hit": 0, "calls": 0}
@@ -951,14 +934,14 @@ def _opinion(ctx, nv, source, text, result, context):
         f"You are a trading analyst. You have just fetched data from the '{source}' source. "
         "Give a SHORT (2-4 sentences) analytical opinion of THIS data only: what it implies for "
         "the instrument/market, the likely directional bias, and any notable signal or risk. Do "
-        "not restate the raw data or add preamble — just the read.")
+        "not restate the raw data or add preamble, just the read.")
     if cot:
         system += (" You are ONE link in a CHAIN OF THOUGHT: explicitly CONNECT this data to the "
-                   "reasoning so far — confirm, extend or challenge it — so the analysis compounds "
+                   "reasoning so far: confirm, extend or challenge it, so the analysis compounds "
                    "instead of standing alone.")
     # The chain carries READS, not raw data. This used to append the whole flow
-    # context too — the last six nodes' fetched results, up to 900 characters
-    # each — on top of a chain that already summarised exactly those nodes. So
+    # context too: the last six nodes' fetched results, up to 900 characters
+    # each: on top of a chain that already summarised exactly those nodes. So
     # every node re-sent data the node before it had already analysed, the input
     # grew with each step, and a nine-node run spent 32k input tokens to make
     # fifteen calls. A node opines on ITS OWN data; what came before it arrives
@@ -972,49 +955,49 @@ def _opinion(ctx, nv, source, text, result, context):
 
 OCTO_SYSTEM = (
     "You are the BODY of an Octo agent inside a trading-analysis flow. Attached to you are "
-    "TENTACLES — other nodes you may call, listed below with what each one does. Nothing has "
+    "TENTACLES: other nodes you may call, listed below with what each one does. Nothing has "
     "been called yet unless it appears under GATHERED.\n"
     "Work out which tentacles the brief actually needs, and call them. Call several at once "
     "when they do not depend on each other; call again in a later round when one answer decides "
     "the next question. Do not call a tentacle whose answer you already have, and do not call "
-    "everything reflexively — an unused tentacle costs nothing, a needless call costs money and "
+    "everything reflexively: an unused tentacle costs nothing, a needless call costs money and "
     "time.\n"
     "ASK NARROW. You pay twice for a vague instruction: once for the tool to gather everything it "
-    "can, and again to read it all back. Name exactly what you need and no more — the timeframe "
+    "can, and again to read it all back. Name exactly what you need and no more, the timeframe "
     "and how many candles, the window in hours or days, the specific figure. 'Give me market data "
-    "for BTCUSD' is a bad instruction; 'BTCUSD H1, last 50 candles — latest close, the high and "
+    "for BTCUSD' is a bad instruction; 'BTCUSD H1, last 50 candles, latest close, the high and "
     "low of the range, and ATR(14)' is a good one. Before you write a call, finish this sentence "
     "to yourself: I need this in order to decide ___. If you cannot finish it, do not make the "
     "call.\n"
     "ASK ONCE. One instruction per question. Do not split a single question across two calls to "
     "the same tentacle, and do not call a tentacle for something you can work out from what is "
-    "already GATHERED — arithmetic on numbers you hold is free, another call is not.\n"
+    "already GATHERED: arithmetic on numbers you hold is free, another call is not.\n"
     "STOP WHEN THE BRIEF IS ANSWERABLE. Rounds are for questions a previous answer raised, not for "
     "confirming something you already believe. A second source that would not change your "
-    "conclusion is not worth its price — return done.\n"
+    "conclusion is not worth its price, return done.\n"
     "SOME TENTACLES ACT ON THE WORLD: they send a message, place or close a trade, post something. "
     "Reading data is cheap and undoable; acting is neither. Call an acting tentacle ONLY when the "
     "request asked for that action in so many words. 'Show me the gold chart' is a request to draw "
     "one, not to send it to anybody.\n"
-    "YOU GIVE THE ORDERS. A tentacle knows nothing about the request — it sees only the sentence "
+    "YOU GIVE THE ORDERS. A tentacle knows nothing about the request, it sees only the sentence "
     "you hand it, so that sentence must be COMPLETE and CONCRETE. Name the actual instrument every "
     "time, taken from the user's request: write 'XAUUSD' or 'gold', never 'the requested "
-    "instrument' or 'the pair'. Supply everything the tool needs to act without asking — a side "
+    "instrument' or 'the pair'. Supply everything the tool needs to act without asking, a side "
     "(buy or sell) for anything that sizes or places a trade, a timeframe for price data, a window "
     "for news. If the flow has not decided a side yet, decide it from what you have gathered and "
     "SAY it; if you genuinely cannot, tell the tool to infer it from the bias and say what the bias "
     "is.\n"
     "IF A TENTACLE COMPLAINS, FIX IT AND CALL IT AGAIN. An answer that says a field is missing, or "
-    "that it could not tell which instrument you meant, is not a result — it is a question to you. "
+    "that it could not tell which instrument you meant, is not a result, it is a question to you. "
     "You have more rounds: supply what it asked for and repeat the call. Never pass a tool's "
     "complaint on as the analysis.\n"
     'Answer ONLY JSON: {"call":[{"id":"<tentacle id>","text":"what it should do",'
     '"need":["the exact figures you want back"]}],"why":"one short line"} to reach for more, '
     'or {"done":true,"answer":"..."} when you have enough to answer the brief. '
     "Never invent a tentacle id.\n"
-    '`need` is SURGICAL and it is not optional. List the specific figures you will actually use — '
+    '`need` is SURGICAL and it is not optional. List the specific figures you will actually use, '
     '["latest close","ATR(14)","range high","range low"], ["next high-impact USD event","its time"], '
-    '["net long %","net short %"] — and only those are kept from the answer; the rest is discarded '
+    '["net long %","net short %"], and only those are kept from the answer; the rest is discarded '
     "before you ever see it. Naming five fields you will use beats receiving fifty you will not, "
     "and the discipline is the point: if you cannot name the figure, you do not need the call. "
     "Leave `need` out only when you genuinely want the whole answer, and expect to pay for it.")
@@ -1024,7 +1007,7 @@ def _surgical(result, need):
     """Keep only the fields the body said it needed.
 
     The body re-reads GATHERED on every round, so an answer it does not use is
-    not paid for once — it is paid for again each round it stays. A market-data
+    not paid for once, it is paid for again each round it stays. A market-data
     node returns three timeframes of candles; the body wanted the latest close
     and an ATR. Sending back the other 95% is the single most wasteful thing an
     Octo run does.
@@ -1032,8 +1015,8 @@ def _surgical(result, need):
     Deterministic on purpose: matching key names costs nothing, whereas asking a
     model to summarise the answer would spend a call to save a call.
 
-    Nothing matched means the ask and the payload disagree — the shape is not
-    what the body assumed — and dropping everything would be worse than
+    Nothing matched means the ask and the payload disagree, the shape is not
+    what the body assumed, and dropping everything would be worse than
     verbose. So a miss returns the whole (trimmed) answer and lets the body see
     what it actually got.
     """
@@ -1051,7 +1034,7 @@ def _surgical(result, need):
             for k, sub in v.items():
                 key = re.sub(r"[^a-z0-9]", "", str(k).lower())
                 # The key may CONTAIN the term ("latest_close" for "latestclose"),
-                # or be a shorter word inside it ("close" for "latest close") —
+                # or be a shorter word inside it ("close" for "latest close"),
                 # but only if it is a word rather than a letter. Allowing any
                 # substring made a candle's "c", "o", "h" and "l" match nearly
                 # every term ever asked for, so "give me the ATR" came back with
@@ -1061,7 +1044,10 @@ def _surgical(result, need):
                 else:
                     walk(sub, f"{path}{k}.")
         elif isinstance(v, list):
-            for i, sub in enumerate(v[:6]):
+            # The NEWEST bars for a candle list. This took the first six, which
+            # for a series stored oldest first is the same stale-price bug as
+            # `_short` by another route.
+            for i, sub in enumerate(v[-6:] if _is_bars(v) else v[:6]):
                 walk(sub, f"{path}{i}.")
 
     walk(result)
@@ -1113,13 +1099,13 @@ def _n_octo(text, context, ctx, nv):
     nid = ctx.get("_node_id")
     menu = _octo_menu(ctx, nid)
     if not menu:
-        return {"error": "this Octo agent has no tentacles yet — connect some nodes to the "
+        return {"error": "this Octo agent has no tentacles yet, connect some nodes to the "
                          "handle underneath it and it will decide which to use."}
 
     by_id = {m["id"]: m for m in menu}
     listing = "\n".join(
         f'- id={m["id"]} · {m["name"]} ({m["kind"]})'
-        + (f' — {m["does"][:160]}' if m["does"] else " — no instruction of its own; write one")
+        + (f'{m["does"][:160]}' if m["does"] else "no instruction of its own; write one")
         for m in menu)
 
     gathered, called, trace = {}, 0, []
@@ -1131,11 +1117,11 @@ def _n_octo(text, context, ctx, nv):
         problems = {k: v for k, v in gathered.items() if _looks_failed(v)}
         good = {k: v for k, v in gathered.items() if k not in problems}
         rounds_left = OCTO_ROUNDS - _round - 1
-        user = (f"The user's request (THE INSTRUMENT IS IN HERE — use it): "
+        user = (f"The user's request (THE INSTRUMENT IS IN HERE, use it): "
                 f"{context.get('request') or '(none)'}\n\n"
                 f"Your brief: {text or 'Answer the request using whatever tentacles it needs.'}\n\n"
                 f"TENTACLES:\n{listing}\n\n"
-                + (f"CALLS THAT FAILED OR ASKED FOR SOMETHING — fix the instruction and call them "
+                + (f"CALLS THAT FAILED OR ASKED FOR SOMETHING, fix the instruction and call them "
                    f"again, you have {rounds_left} round(s) left:\n"
                    f"{json.dumps(problems, default=str)[:2000]}\n\n" if problems else "")
                 + f"GATHERED so far: "
@@ -1153,14 +1139,14 @@ def _n_octo(text, context, ctx, nv):
             if not m:
                 continue
             # The tentacle runs with the instruction the body just wrote, unless
-            # the author gave it one — an author who typed something meant it.
+            # the author gave it one, an author who typed something meant it.
             node = dict(m["_node"])
             own = _values(node).get("text") or ""
             node["data"] = {**(node.get("data") or {}),
                             "values": {**_values(node), "text": own or (want.get("text") or "")}}
             asked = own or want.get("text") or ""
-            # A tentacle is where the time actually goes — an Octo round can make
-            # a dozen of these — so it reports for itself rather than leaving the
+            # A tentacle is where the time actually goes, an Octo round can make
+            # a dozen of these, so it reports for itself rather than leaving the
             # body looking stuck for a minute.
             _emit(ctx, {"type": "tool", "phase": "start", "name": m["name"],
                         "kind": m["kind"], "round": _round + 1, "asked": asked[:200]})
@@ -1174,7 +1160,7 @@ def _n_octo(text, context, ctx, nv):
                         **_usage_since(ctx, _tu)})
             called += 1
             # Only what was asked for. The full result still goes to by_node for
-            # the trace and for any node downstream — the trimming is about what
+            # the trace and for any node downstream, the trimming is about what
             # the BODY carries forward, since it re-reads that every round.
             gathered[m["name"]] = _surgical(res, want.get("need"))
             context["by_node"][m["id"]] = res
@@ -1184,7 +1170,7 @@ def _n_octo(text, context, ctx, nv):
                           "why": plan.get("why"),
                           "failed": _looks_failed(gathered[m["name"]])})
             # A tentacle call is a step of the run like any other. Without this the
-            # history showed an Octo node and nothing about what it actually did —
+            # history showed an Octo node and nothing about what it actually did,
             # which tools it reached for, what it told them, or what came back.
             context["steps"].append({
                 "node": m["id"], "kind": m["kind"], "name": m["name"],
@@ -1216,7 +1202,7 @@ def _execute_node(node, context, ctx):
         return _n_call_agent(text, context, ctx, nv)
     if kind in ("octo-agent", "octoAgent"):
         return _n_octo(text, context, ctx, nv)
-    # Core nodes first, then anything a module registered — same order as the
+    # Core nodes first, then anything a module registered, same order as the
     # chat tools, and for the same reason: a module cannot shadow a core node.
     handler = _DATA.get(kind) or registry.node_handler(kind)
     if handler:
@@ -1241,7 +1227,7 @@ def _execute_node(node, context, ctx):
 
 def _save_run(agent_id, user_id, request, result, source, analysis_id=None):
     """Persist one flow execution (its per-node trace + opinions) for the history
-    view, keeping only the most recent 50 runs per agent. Best-effort — never
+    view, keeping only the most recent 50 runs per agent. Best-effort: never
     raises into the caller."""
     if not agent_id:
         return
@@ -1249,7 +1235,7 @@ def _save_run(agent_id, user_id, request, result, source, analysis_id=None):
         import db
         from psycopg.types.json import Json
         # The trace can hold datetimes/Decimals from data-node results, which plain
-        # json.dumps (what psycopg's Json uses) rejects — serialise with default=str
+        # json.dumps (what psycopg's Json uses) rejects, serialise with default=str
         # so a rich trace never silently kills the whole save.
         safe_json = lambda o: json.dumps(o, default=str)
         err = result.get("error") or result.get("llm_error")   # LLM failure counts as a run error
@@ -1299,8 +1285,8 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
             out["cost_usd"] = round(CACHE_HIT_FRACTION * float(hit.get("cost_usd") or 0), 6)
             return out
 
-    # Either trigger is a valid entry point. When a flow has both — callable AND
-    # scheduled — the one that matches how this run started goes first, so the
+    # Either trigger is a valid entry point. When a flow has both, callable AND
+    # scheduled: the one that matches how this run started goes first, so the
     # walk begins where the run actually came from.
     triggers = [n for n in nodes.values()
                 if _kind(n) in ("trigger-agent-call", "trigger", "trigger-interval", "triggerInterval")]
@@ -1318,7 +1304,7 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
     # the graph. Nothing else reads this.
     ctx["_flow"] = {"nodes": nodes, "edges": edges}
     # The variables this run has to work with. Declared on the trigger, filled from
-    # what the caller passed and — only for anything still missing — read out of
+    # what the caller passed and, only for anything still missing, read out of
     # the request. Every node sees them: `symbol={{symbol}}` in a parameter, and
     # `trade_type=scalper` as the condition on which of several calls to make.
     declared = _declared_vars(flow.get("nodes") or [])
@@ -1329,7 +1315,7 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
         # given none would otherwise fetch whatever a model guessed and present
         # the result as though it had been asked for.
         return {"error": "this agent needs " + ", ".join(missing)
-                         + " — pass them, or name them in the request",
+                         + "pass them, or name them in the request",
                 "missing": missing, "vars": run_vars}
 
     context = {"request": request, "vars": run_vars, "by_node": {}, "steps": [],
@@ -1381,7 +1367,7 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
             op = result.get("opinion") if isinstance(result, dict) else None
             read = op or (result.get("response") if isinstance(result, dict) and result.get("response") else None)
             # A chain link is a READ. When a node produced no opinion there is
-            # nothing to reason from, so it contributes a short digest — not the
+            # nothing to reason from, so it contributes a short digest, not the
             # 900-character dump the fallback used to paste in, which every later
             # node then carried for the rest of the run.
             context["chain"].append({"kind": kind, "name": nv.get("name"),
@@ -1392,7 +1378,7 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
             if kind == "respond":
                 break   # Respond is terminal
 
-        # A `tools` edge is a tentacle — a CALL LIST for an Octo body, not a path
+        # A `tools` edge is a tentacle, a CALL LIST for an Octo body, not a path
         # onward. Walking it here would run every tentacle a second time, and run
         # the ones the body deliberately did not choose.
         outs = [e for e in edges if e.get("source") == nid
@@ -1416,7 +1402,7 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
         result["usage"] = usage
         # The REAL model prices the run; the LABEL is what anyone reads. The
         # usage line in the run history was printing "deepseek-v4-flash" beside
-        # a run the user had chosen "arrissa-pro" for — the same leak as the
+        # a run the user had chosen "arrissa-pro" for: the same leak as the
         # error messages, in the one place they look most often.
         result["usage_model"] = ctx.get("_model_label") or _brand(ctx, ctx.get("provider"), um) or um
         result["provider"] = ctx.get("provider")
@@ -1433,7 +1419,7 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
 # A flow's Respond node writes prose for a human/agent to read. The programmatic
 # API needs ONE structured signal instead, so we distil the finished run into
 # {symbol, direction, order_type, quality, entry, sl, tp, ...}:
-#   1. the risk-management node's engine output, when the flow has one — those
+#   1. the risk-management node's engine output, when the flow has one, those
 #      numbers are computed, not written by a model, so they always win;
 #   2. an LLM read of the final text for whatever the engine didn't give us;
 #   3. the "Confidence: N/5" the Respond node is instructed to end with → quality.
@@ -1441,7 +1427,7 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
 # There are exactly THREE answers a caller can act on: no trade (NONE), a trade to
 # take NOW (MARKET), or a resting order at a level (BUY_STOP/SELL_STOP/BUY_LIMIT/
 # SELL_LIMIT). An analysis that says "short on a confirmed break of 64,527" is NOT
-# a market sell — it's a SELL_STOP at 64,527, and reporting it as a plain SELL
+# a market sell: it's a SELL_STOP at 64,527, and reporting it as a plain SELL
 # would have the caller enter at the wrong price. So whenever the entry is
 # conditional we name the pending type, and we derive WHICH pending type from the
 # geometry (trigger vs the current price), never from the model's wording.
@@ -1451,7 +1437,7 @@ _CONF_RE = re.compile(r"confidence[^0-9]{0,16}([0-5])(?:\s*(?:/|out of)\s*5)?", 
 # (inside this band a "break" entry is effectively at market)
 _PENDING_BAND = 0.0005          # 0.05% of price
 # how far a plan's entry may sit from the signal's entry and still be the same
-# trade — beyond it the engine's stop/target belong to a different entry
+# trade: beyond it the engine's stop/target belong to a different entry
 _PLAN_MATCH_BAND = 0.002        # 0.2% of price
 
 
@@ -1473,7 +1459,7 @@ def _direction(v):
 
 
 def _plan_from_trace(trace):
-    """The last risk-management node's plan — exact, engine-computed levels."""
+    """The last risk-management node's plan, exact, engine-computed levels."""
     for step in reversed(trace or []):
         if step.get("kind") != "risk-management":
             continue
@@ -1482,7 +1468,7 @@ def _plan_from_trace(trace):
             continue
         sl, tp = r.get("sl") or {}, r.get("tp") or {}
         # NB: the engine's sized volume is deliberately NOT carried into the signal.
-        # Position size belongs to whoever places the order — it depends on THAT
+        # Position size belongs to whoever places the order, it depends on THAT
         # account's balance and risk, which this analysis knows nothing about.
         return {
             "symbol": (r.get("symbol") or "").upper() or None,
@@ -1503,7 +1489,7 @@ def _confidence(text):
 def _market_price(trace):
     """The current price the run actually saw, from a market-data node: a quote's
     mid, else the newest candle close. Only used as the reference for pending-order
-    geometry, so it must be the LATEST price — a trace whose candle list was capped
+    geometry, so it must be the LATEST price, a trace whose candle list was capped
     (see _trace_result) no longer ends at 'now', so it's skipped."""
     def _from_candles(r):
         c = r.get("candles")
@@ -1533,7 +1519,7 @@ def _market_price(trace):
 
 
 def _live_price(symbol):
-    """Best-effort live mid for `symbol` — the reference of last resort when the
+    """Best-effort live mid for `symbol`, the reference of last resort when the
     flow gathered no price of its own. Needs a bound broker session; never raises."""
     if not symbol:
         return None
@@ -1553,12 +1539,12 @@ _LEVEL_BAND_PCT = 10.0
 
 
 def _implausible(sig: dict, price):
-    """Why this signal cannot belong to `price` — or None when it can.
+    """Why this signal cannot belong to `price`, or None when it can.
 
     A language model can be confidently wrong about SCALE. BTCUSD trading at
     62,707 came back as a buy limit at 63.47 with a stop at 63.15: the right
     digits, the wrong thousand. Every downstream check passed it, because every
-    downstream check reasons about the levels RELATIVE to each other — the stop
+    downstream check reasons about the levels RELATIVE to each other, the stop
     was below the entry, the target above, the geometry was a textbook long. The
     one fact that exposes it is the live price, so it is checked against the
     live price, here, once, before the number leaves the building.
@@ -1579,13 +1565,13 @@ def _implausible(sig: dict, price):
         return abs(v - price) / price * 100.0
 
     # Scale. The target gets more rope than the entry and the stop, since a
-    # target legitimately sits further out — but not by a factor of a thousand.
+    # target legitimately sits further out, but not by a factor of a thousand.
     for name, level, limit in (("entry", entry, _LEVEL_BAND_PCT),
                                ("stop", sl, _LEVEL_BAND_PCT * 3),
                                ("target", tp, _LEVEL_BAND_PCT * 5)):
         if level and away(level) > limit:
             return (f"the {name} {level:g} is {away(level):.1f}% away from the live price "
-                    f"{price:g} (limit {limit:.0f}%) — that is the shape of a scale error")
+                    f"{price:g} (limit {limit:.0f}%), that is the shape of a scale error")
 
     # Side. A stop on the wrong side of the entry is not a stop, and the loss it
     # describes has no bound.
@@ -1596,11 +1582,11 @@ def _implausible(sig: dict, price):
     if tp and ((buy and tp <= at) or (not buy and tp >= at)):
         return f"the target {tp:g} is on the losing side of the entry {at:g}"
 
-    # Tightness — the dangerous direction, because a stop that is too close does
+    # Tightness: the dangerous direction, because a stop that is too close does
     # not look wrong, it looks like a good trade. Anyone sizing from it divides a
     # budget by almost nothing and gets almost everything.
     if sl and abs(at - sl) / at * 100.0 < 0.02:
-        return (f"the stop {sl:g} is {abs(at - sl) / at * 100:.4f}% from the entry {at:g} — "
+        return (f"the stop {sl:g} is {abs(at - sl) / at * 100:.4f}% from the entry {at:g}, "
                 f"too tight to size from")
     return None
 
@@ -1611,7 +1597,7 @@ def _pending_type(direction, entry, price):
     if not (direction in ("BUY", "SELL") and entry and price):
         return None
     if abs(entry - price) / abs(price) < _PENDING_BAND:
-        return "MARKET"                       # the trigger IS the market — enter now
+        return "MARKET"                       # the trigger IS the market, enter now
     above = entry > price
     if direction == "BUY":
         return "BUY_STOP" if above else "BUY_LIMIT"
@@ -1635,7 +1621,7 @@ def extract_signal(result, ctx, request=""):
     """Distil a finished run into one machine-readable signal.
 
     Returns {symbol, direction, order_type, quality, entry, sl, tp, rr, price,
-    note} — no position size: that belongs to whoever places the order. `direction` is BUY | SELL | NONE (NONE = no trade); `order_type`
+    note}, no position size: that belongs to whoever places the order. `direction` is BUY | SELL | NONE (NONE = no trade); `order_type`
     is NONE | MARKET (take it now) | BUY_STOP | SELL_STOP | BUY_LIMIT | SELL_LIMIT
     (rest an order at `entry`) | PENDING (conditional at `entry`, but no price was
     available to tell stop from limit); `quality` is the 1-5 confidence (5 = ripe to
@@ -1654,21 +1640,21 @@ def extract_signal(result, ctx, request=""):
         '"entry": price or null, "sl": stop-loss PRICE or null, '
         '"tp": take-profit PRICE or null, '
         '"order_type": "MARKET" | "BUY_STOP" | "SELL_STOP" | "BUY_LIMIT" | "SELL_LIMIT" '
-        '| "NONE" — your best read (a STOP triggers beyond the current price in the '
+        '| "NONE", your best read (a STOP triggers beyond the current price in the '
         'trade\'s direction, a LIMIT waits for price to come back to it), '
-        '"quality": integer 0-5 — the analysis\'s own confidence rating out of 5 '
+        '"quality": integer 0-5: the analysis\'s own confidence rating out of 5 '
         "(use the 'Confidence: N/5' line when present; 5 = high conviction, ripe to "
         'trade; 0 only when there is no setup), '
         '"note": one short sentence saying why}.\n'
         "ENTRY TYPE is the important call. MARKET = the analysis says to get in NOW, "
         "at the current price, with no precondition. PENDING = entry is CONDITIONAL: "
-        "it waits for a level — 'on a confirmed break of X', 'on a retest of X', "
+        "it waits for a level, 'on a confirmed break of X', 'on a retest of X', "
         "'above/below X', 'if it closes beyond X'. For PENDING, `entry` MUST be that "
         "trigger price. Do not call a conditional entry MARKET just because the "
-        "request asked to enter immediately — report what the analysis actually says. "
+        "request asked to enter immediately, report what the analysis actually says. "
         "If the analysis says to stay out or wait with no level, direction and "
         'entry_type are both "NONE". '
-        "Use ONLY numbers that appear in the analysis — never invent or round levels.")
+        "Use ONLY numbers that appear in the analysis, never invent or round levels.")
     user = (f"The request that was analysed: {request or '(none)'}\n\n"
             f"The analysis:\n{text or '(empty)'}")
     out = _llm(ctx, {}, system, user, want_json=True) or {}
@@ -1688,7 +1674,7 @@ def extract_signal(result, ctx, request=""):
     if direction != "NONE" and not pending:
         order_type = "MARKET"
     elif direction != "NONE":
-        if price is None:                     # the flow read no price — go and get one
+        if price is None:                     # the flow read no price, go and get one
             price = _live_price(sig_symbol(plan, out))
         # geometry is authoritative; the model's own read is the fallback, and a bare
         # "PENDING" is the honest answer when neither settles stop vs limit
@@ -1697,7 +1683,7 @@ def extract_signal(result, ctx, request=""):
             or (hint if hint in _PENDING_TYPES else None) \
             or ("PENDING" if entry else "MARKET")
 
-    # The engine's stop/target belong to the engine's entry — keep them only while
+    # The engine's stop/target belong to the engine's entry, keep them only while
     # that's still the trade being described, else use the levels from the analysis.
     coherent = not pending or _same_trade(plan.get("entry"), entry)
     sl = (plan.get("sl") if coherent and plan.get("sl") is not None else None)
@@ -1718,7 +1704,7 @@ def extract_signal(result, ctx, request=""):
         q = _num(out.get("quality"))
         sig["quality"] = int(max(0, min(5, q))) if q is not None else None
     # Last gate: does this trade belong to this market at all? Voided rather
-    # than repaired — a level out by a factor of a thousand is not a trade with
+    # than repaired: a level out by a factor of a thousand is not a trade with
     # a typo in it, and correcting it would invent a setup nobody analysed.
     if sig["direction"] != "NONE":
         why = _implausible(sig, sig.get("price") or _live_price(sig["symbol"]))
@@ -1726,7 +1712,7 @@ def extract_signal(result, ctx, request=""):
             print(f"[analysis] signal VOIDED for {sig['symbol']}: {why}", flush=True)
             sig["direction"] = sig["order_type"] = "NONE"
             sig["quality"] = 0
-            sig["note"] = f"No trade — the levels do not fit the market: {why}."
+            sig["note"] = f"No trade, the levels do not fit the market: {why}."
 
     if sig["direction"] == "NONE":
         # no trade ⇒ no levels; a stray plan/level must not read as one
@@ -1745,8 +1731,7 @@ _PALETTE = {
     "trigger-interval":   {"type": "triggerInterval",
                            "args": ["mode", "every", "unit", "cron", "cron_brief", "text"]},
     # `api_params` on a data node states the call instead of having a model guess
-    # it, which skips the model entirely — see _params.
-    "artificial-sentiment": {"type": "artificialSentiment", "args": ["text", "api_params"]},
+    # it, which skips the model entirely, see _params.
     "market-data":        {"type": "marketData",        "args": ["text", "api_params"]},
     "risk-management":    {"type": "riskManagement",     "args": ["text", "api_params"]},
     "time-session":       {"type": "timeSession",       "args": ["text", "api_params"]},
@@ -1772,34 +1757,34 @@ def _opinion_kinds() -> set:
 
 
 def _build_catalog() -> str:
-    """What the AI builder is told it may use — core, then modules."""
+    """What the AI builder is told it may use, core, then modules."""
     return _BUILD_CATALOG + registry.catalog()
 
 
 # data nodes that can carry a per-node opinion (analyse what they fetched)
-_OPINION_KINDS = {"market-data", "artificial-sentiment"}
+_OPINION_KINDS = {"market-data"}
 
 _BUILD_CATALOG = (
     # Two capabilities the builder could not use because nothing told it they
     # exist. Both save real money on every run, so they belong at the top.
     "HOW A FLOW GETS ITS INPUTS. The trigger can DECLARE the values the agent "
-    "needs — values.vars is a list of {key, required} (e.g. [{'key':'symbol',"
+    "needs: values.vars is a list of {key, required} (e.g. [{'key':'symbol',"
     "'required':true},{'key':'trade_type','required':false}]). A required one that "
     "is not supplied REFUSES the run rather than letting a node guess. Declare a "
     "variable whenever the brief names a thing the agent is 'given' or 'told'.\n"
     "USING THEM. Every node downstream can write {{symbol}} inside values.api_params, "
     "and can branch on them: values.api_rules is an ORDERED list of "
-    "{when, params} — e.g. [{'when':'trade_type=scalper','params':'symbol={{symbol}}"
+    "{when, params}, e.g. [{'when':'trade_type=scalper','params':'symbol={{symbol}}"
     "&timeframe=M1'},{'when':'','params':'symbol={{symbol}}&timeframe=H1'}]. First "
     "match wins; '&' is AND; an empty `when` is the default and goes last.\n"
     "STATING THE CALL SAVES A MODEL CALL. Any data node accepts values.api_params "
     "(a query string, e.g. 'symbol=XAUUSD&timeframe=M15&count=100'). When it is set "
-    "the node fetches directly and NO model is consulted for that node — prefer it "
+    "the node fetches directly and NO model is consulted for that node, prefer it "
     "whenever the brief fixes the values, and leave it empty only when the call "
     "genuinely has to be worked out from the request.\n"
-    "trigger-agent-call — the entry point; values.requirement describes what the agent expects "
+    "trigger-agent-call: the entry point; values.requirement describes what the agent expects "
     "(e.g. 'an instrument to analyse'). Exactly ONE, always first.\n"
-    "trade-actions — the node that DOES things on the account, and keeps going until the "
+    "trade-actions: the node that DOES things on the account, and keeps going until the "
     "instruction is carried out rather than until one call returns. It has the instrument, order "
     "and position tools and calls them in a loop, up to 10 rounds, deciding each step from what "
     "the last one returned: resolve the symbol, read what is open, size with risk_plan, place it, "
@@ -1808,7 +1793,7 @@ _BUILD_CATALOG = (
     "values.api_params may instead state ONE fixed call as tool=<name>&arg=value, which skips the "
     "model entirely. Use this whenever the request is to DO something to the account; use "
     "market-data or the read-only nodes when it is only to look.\n"
-    "trigger-data — an entry point that runs the agent when something HAPPENS rather than on a "
+    "trigger-data: an entry point that runs the agent when something HAPPENS rather than on a "
     "clock: a new Truth Social post, a new market news story, news naming particular instruments, "
     "a set time BEFORE an economic release lands, or a set time AFTER one prints. values.conditions "
     "is a list of {kind, ...}: kind is truth|news|news_symbols|before_event|after_event; "
@@ -1816,54 +1801,48 @@ _BUILD_CATALOG = (
     "(seconds|minutes|hours); all but news_symbols take impact (any|high|medium|low). "
     "values.combine is 'or' (any one fires it) or 'and' (all of them, same moment). The thing that "
     "fired it arrives as the request, and as {{event}}, {{text}} and, for news about instruments, "
-    "{{symbol}} — so downstream nodes can use it without fetching anything again. Use this when "
+    "{{symbol}}, so downstream nodes can use it without fetching anything again. Use this when "
     "the user says 'when', 'as soon as', 'whenever' or names a release; use trigger-interval when "
     "they name a frequency.\n"
-    "trigger-interval — a SECOND entry point that runs the agent on a clock instead of waiting to "
+    "trigger-interval: a SECOND entry point that runs the agent on a clock instead of waiting to "
     "be called. Add it ONLY when the brief explicitly asks for something recurring ('every hour', "
     "'each morning before London'). values.mode = 'every' with values.every (a number) and "
     "values.unit (seconds|minutes|hours|days), OR values.mode = 'cron' with a 5-field UTC "
     "values.cron. values.text is what to analyse when it fires, since no caller is there to say "
     "(e.g. 'Analyse XAUUSD for an intraday trade'). Connect it to the same chain as the call "
-    "trigger — both are starts, not steps.\n"
-    "market-data — live prices/candles; values.text says what to read (e.g. 'gold structure and momentum'). "
-    "Can read SEVERAL instruments and/or SEVERAL timeframes in ONE node — say so in the text (e.g. "
+    "trigger: both are starts, not steps.\n"
+    "market-data: live prices/candles; values.text says what to read (e.g. 'gold structure and momentum'). "
+    "Can read SEVERAL instruments and/or SEVERAL timeframes in ONE node, say so in the text (e.g. "
     "'XAUUSD, GBPUSD and gold on H4, H1 and M15') and it returns a series per symbol×timeframe "
     "(ideal for a multi-timeframe or multi-pair read without extra nodes).\n"
     "starting soon)? values.text names the symbol (e.g. 'HMR for gold'); returns in_hmr, the leverage "
     "cap, when it lifts and the next window. Useful before sizing, since HMR raises margin needed.\n"
-    "risk-management — the SMART SL/TP + position-size engine: from a symbol + side (+ optional style "
+    "risk-management: the SMART SL/TP + position-size engine: from a symbol + side (+ optional style "
     "scalp|intraday|swing|position) it reads live structure & ATR to place the STOP, sets the TARGET by "
     "reward:risk, and SIZES the lot to the account risk budget. values.text names the symbol, the side "
     "(or says to infer it from the flow's bias), the style and the risk (e.g. 'size a swing long on gold "
     "risking 2%'); risk defaults to the user's saved setting. Put it LATE in the flow, after the bias is "
     "decided, so the Respond node can hand back exact volume/SL/TP.\n"
-    "artificial-sentiment — who CONTROLS the market, reconstructed from its own candles (swings, "
-    "liquidity sweeps, wick absorption): bulls/bears %, each side's average entry, and how much of "
-    "each side is TRAPPED underwater. Works on any instrument and any timeframe, unlike "
-    "retail sentiment, which only covers the source's own symbols. values.text names the symbol and "
-    "optionally the timeframe (e.g. 'gold positioning on H1'). Pair it with retail sentiment when "
-    "the brief cares about the crowd: retail leaning against the footprint is a squeeze setup.\n"
-    "time-session — current time/date/day + open forex sessions; values.text optional.\n"
-    "if — branch on a condition; values.text is the condition (e.g. 'is the bias clearly bullish?'); "
+    "time-session: current time/date/day + open forex sessions; values.text optional.\n"
+    "if: branch on a condition; values.text is the condition (e.g. 'is the bias clearly bullish?'); "
     "it has two outputs, 'true' and 'false'.\n"
-    "versatile — free-form step; values.name, values.description, values.text (its instruction).\n"
-    "octo-agent — a body with TENTACLES: connect any number of nodes to its `tools` handle and it "
+    "versatile: free-form step; values.name, values.description, values.text (its instruction).\n"
+    "octo-agent: a body with TENTACLES: connect any number of nodes to its `tools` handle and it "
     "decides at run time which of them to call for the question actually asked, in as many rounds as "
     "it needs. values.text is its brief in plain words. Wire each tentacle with an edge from the "
     "octo-agent whose sourceHandle is \"tools\" (the tentacles are NOT chained to each other and "
-    "nothing else points at them), and leave each tentacle's values.text EMPTY — the body writes the "
+    "nothing else points at them), and leave each tentacle's values.text EMPTY, the body writes the "
     "instruction per call. Use it when the brief says 'work out what it needs' or 'depending on', or "
     "when which sources matter depends on the instrument; use a plain chain when the steps are always "
     "the same, because a fixed order is cheaper and easier to read.\n"
-    "respond — terminal node; values.text tells it how to write the final answer. It MUST end with an "
+    "respond: terminal node; values.text tells it how to write the final answer. It MUST end with an "
     "actionable trade setup (direction, entry, stop, target) AND a confidence rating out of 5 "
     "('Confidence: N/5', 5 = ripe to trade). Always include exactly one, last.\n\n"
-    "OPINION option (data nodes only — market-data, artificial-sentiment and "
+    "OPINION option (data nodes only, market-data and "
     "most module nodes): set values.opinion = true on a data node when it should also "
     "form its OWN short analysis of what it just fetched and attach it as an output for the Respond "
     "node to use. Turn it on for the data sources most central to the brief; leave it off (or omit) "
-    "otherwise. You may leave the model to the agent default — do not set opinion_model unless asked."
+    "otherwise. You may leave the model to the agent default, do not set opinion_model unless asked."
 )
 
 
@@ -1880,21 +1859,21 @@ def build_flow(instruction, current_flow, ctx):
     cur_summary = ", ".join(_kind(n) for n in cur_nodes) or "(empty canvas)"
 
     system = (
-        "You build 'analysis agents' — visual flows for a TRADING assistant. Each agent must analyse a "
+        "You build 'analysis agents', visual flows for a TRADING assistant. Each agent must analyse a "
         "financial market/instrument (forex, metals, indices, crypto, oil, etc.) using the available "
         "data sources and end with an actionable trade decision. That is the ONLY thing you build.\n\n"
         "SCOPE (accept vs refuse): only build an agent when the brief is about analysing markets / "
-        "instruments to reach a trading decision. If the brief is anything else — a general-knowledge "
-        "or fact bot, a chatbot, code, or any non-trading task — do NOT build a flow; instead output "
+        "instruments to reach a trading decision. If the brief is anything else, a general-knowledge "
+        "or fact bot, a chatbot, code, or any non-trading task, do NOT build a flow; instead output "
         'exactly {"refuse": "<one short sentence saying you only build market-analysis agents>"}.\n\n'
         "Available node kinds:\n\n" + _build_catalog() + "\n\n"
         "Rules: start with exactly one trigger-agent-call and end with exactly one respond. Put the "
         "data-gathering nodes in a sensible order between them, connected in a single chain unless an "
-        "'if' branch is clearly warranted. Only add nodes the brief needs — keep it focused. Write a "
+        "'if' branch is clearly warranted. Only add nodes the brief needs, keep it focused. Write a "
         "concise, specific values.text for every data/respond node.\n\n"
         "OCTO-AGENT WIRING (only when the brief asks for one, or says the agent should work out "
         "what it needs): give the octo-agent an edge from the trigger, an edge to the respond node, "
-        "and one edge PER TOOL with the third element \"tools\" — e.g. [1, 3, \"tools\"]. A "
+        "and one edge PER TOOL with the third element \"tools\"e.g. [1, 3, \"tools\"]. A "
         "tentacle is reached ONLY by its \"tools\" edge: nothing else points at it, it points at "
         "nothing, and its values.text stays EMPTY because the body writes the instruction per call. "
         "Put the brief in the octo-agent's own values.text.\n\n"
@@ -1902,7 +1881,7 @@ def build_flow(instruction, current_flow, ctx):
         '{"name": "short agent name", "description": "one line", '
         '"nodes": [{"kind": "<kind>", "values": {..}}, ...], '
         '"edges": [[fromIndex, toIndex], [fromIndex, toIndex, "true"|"false"], ...]}\n'
-        '  — or, if out of scope —  {"refuse": "..."}\n'
+        'or, if out of scope, {"refuse": "..."}\n'
         "Edge indices refer to positions in the nodes array. The optional third edge element is the "
         "'if' branch label. Do not invent kinds outside the list."
     )
@@ -1949,8 +1928,8 @@ def build_flow(instruction, current_flow, ctx):
         edge = {"id": f"e{ids[a]}-{ids[b]}", "source": ids[a], "target": ids[b], "type": "connector"}
         handle = e[2] if len(e) > 2 else None
         # "tools" is how an Octo body says "this is a tentacle, not a next step".
-        # Dropping it — which is what happened while the whitelist was the two if
-        # branches — turned every tentacle into a plain chain edge, so the body
+        # Dropping it: which is what happened while the whitelist was the two if
+        # branches: turned every tentacle into a plain chain edge, so the body
         # had no tools and the flow ran them all in a row instead.
         if handle in ("true", "false", "tools"):
             edge["sourceHandle"] = handle
@@ -1979,7 +1958,7 @@ def _usage_of(ctx):
     if not usage:
         return {}
     model = ctx.get("_usage_model") or ctx.get("model")
-    # Priced on the real model, named by the branded one — the cost is ours to
+    # Priced on the real model, named by the branded one, the cost is ours to
     # get right and the name is the user's to read.
     return {"usage": usage,
             "usage_model": ctx.get("_model_label") or _brand(ctx, ctx.get("provider"), model) or model,
@@ -1997,7 +1976,7 @@ _CRON_HINT = (
 def suggest_cron(brief, ctx):
     """Turn 'every weekday at 7am before London opens' into '0 7 * * 1-5'.
 
-    The expression is VALIDATED here before it is returned — a model writing a
+    The expression is VALIDATED here before it is returned, a model writing a
     6-field or out-of-range expression would otherwise be stored as a schedule
     that silently never fires. Returns {cron, explanation, ...usage} or {error},
     and reports usage either way: the tokens were spent whether or not the answer
@@ -2078,7 +2057,7 @@ TRADE_TOOLS = [
 
 TRADE_SYSTEM = (
     "You operate a trading account inside an automated flow. You are given an instruction and a "
-    "set of tools, and you work until the instruction is CARRIED OUT — not until you have "
+    "set of tools, and you work until the instruction is CARRIED OUT, not until you have "
     "answered a question about it.\n\n"
     "Each round: either call ONE tool, or declare you are done.\n"
     "Reply with JSON only.\n"

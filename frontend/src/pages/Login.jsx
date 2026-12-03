@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate, useLocation, Navigate, Link} from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
-import { useAppName, useAppConfig } from '../services/appConfig.js'
+import { useAppName, useAppConfig, instanceTrouble } from '../services/appConfig.js'
+import InstanceTrouble from './InstanceTrouble.jsx'
 import LegalLinks from '../components/LegalLinks.jsx'
 
 function GoogleIcon() {
@@ -21,7 +22,6 @@ export default function Login() {
   const location = useLocation()
   const appName = useAppName()
   const cfg = useAppConfig()
-  const [step, setStep] = useState('email')     // email → password
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -31,27 +31,26 @@ export default function Login() {
   // Render nothing rather than guess: painting a login form and pulling it away
   // a moment later is worse than a blank instant.
   if (cfg === null) return null
+  // A self-hosted box that cannot answer or read its database: a sign-in form
+  // there can only fail, and would not say why.
+  const trouble = instanceTrouble(cfg)
+  if (trouble) return <InstanceTrouble problem={trouble} />
   // A fresh Community install has no account to log in to. The form would ask
   // for a password nobody has set and hide the way forward in small print at
   // the bottom, so the first page is the one that makes the account.
   if (cfg.setup) return <Navigate to="/signup" replace />
-  // Google sign-in is a hosted-service arrangement — it needs an OAuth client
+  // Google sign-in is a hosted-service arrangement, it needs an OAuth client
   // registered against a known domain. A self-hosted box has no such client and
   // never will, so offering the button there is offering something that cannot
   // work.
   const community = cfg.edition === 'community'
   const from = location.state?.from?.pathname || '/dashboard'
 
-  function continueEmail(e) {
-    e.preventDefault()
-    setError('')
-    if (!email.trim()) { setError('Enter your email address.'); return }
-    setStep('password')
-  }
-
   async function signIn(e) {
     e.preventDefault()
     setError('')
+    if (!email.trim()) { setError('Enter your email address.'); return }
+    if (!password) { setError('Enter your password.'); return }
     setLoading(true)
     try {
       await login(email.trim(), password)
@@ -64,12 +63,12 @@ export default function Login() {
   }
 
   function google() {
-    setError('Google sign-in isn’t set up yet — continue with your email.')
+    setError('Google sign-in isn’t set up yet, continue with your email.')
   }
 
   return (
     <div className="auth-wrap">
-      <div className="auth-topbrand">{appName}</div>
+      <Link className="auth-topbrand" to="/">{appName}</Link>
 
       <div className="auth-card">
         <div className="auth-head">
@@ -79,55 +78,49 @@ export default function Login() {
 
         {error && <div className="alert alert--danger">{error}</div>}
 
-        {step === 'email' ? (
-          <form className="auth-form" onSubmit={continueEmail}>
-            {!community && (
-              <>
-                <button type="button" className="auth-oauth" onClick={google}>
-                  <GoogleIcon /> Continue with Google
-                </button>
-                <div className="auth-or"><span>OR</span></div>
-              </>
-            )}
+        {/* Both on one page. Two steps cost an extra press, and a password manager
+            cannot fill a field that is not there yet. */}
+        <form className="auth-form" onSubmit={signIn}>
+          {!community && (
+            <>
+              <button type="button" className="auth-oauth" onClick={google}>
+                <GoogleIcon /> Continue with Google
+              </button>
+              <div className="auth-or"><span>OR</span></div>
+            </>
+          )}
 
-            <input
-              className="auth-input"
-              type="email"
-              autoComplete="email"
-              placeholder="Email address"
-              value={email}
-              autoFocus
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <button className="auth-continue" type="submit">Continue</button>
-            {/* Community is single-user: registration closes for good once the
-                one account exists, so this link could only ever land on a
-                refusal. It is the right link on the hosted service. */}
-            {!community && (
-              <p className="auth-alt">New here?{' '}
-                <button type="button" className="auth-link" onClick={() => navigate('/signup')}>Create an account</button>
-              </p>
-            )}
-          </form>
-        ) : (
-          <form className="auth-form" onSubmit={signIn}>
-            <button type="button" className="auth-back" onClick={() => { setStep('email'); setError('') }}>
-              ‹ {email}
-            </button>
-            <input
-              className="auth-input"
-              type="password"
-              autoComplete="current-password"
-              placeholder="Password"
-              value={password}
-              autoFocus
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <button className="auth-continue" type="submit" disabled={loading}>
-              {loading ? 'Signing in…' : 'Continue'}
-            </button>
-          </form>
-        )}
+          <input
+            className="auth-input"
+            type="email"
+            autoComplete="email"
+            placeholder="Email address"
+            aria-label="Email address"
+            value={email}
+            autoFocus
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <input
+            className="auth-input"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Password"
+            aria-label="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button className="auth-continue" type="submit" disabled={loading}>
+            {loading ? 'Logging in…' : 'Log in'}
+          </button>
+          {/* Community is single-user: registration closes for good once the
+              one account exists, so this link could only ever land on a
+              refusal. It is the right link on the hosted service. */}
+          {!community && (
+            <p className="auth-alt">New here?{' '}
+              <button type="button" className="auth-link" onClick={() => navigate('/signup')}>Create an account</button>
+            </p>
+          )}
+        </form>
 
         <LegalLinks />
       </div>

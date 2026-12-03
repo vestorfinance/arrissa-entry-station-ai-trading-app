@@ -1,4 +1,4 @@
-// How a "Trigger on Intervals" node reads, in one place — the canvas node and the
+// How a "Trigger on Intervals" node reads, in one place, the canvas node and the
 // settings panel must never describe the same schedule differently.
 //
 // The authority on whether a schedule is VALID is the server (backend/
@@ -7,7 +7,7 @@
 
 export const UNITS = ['seconds', 'minutes', 'hours', 'days']
 
-// Anything under this is run at this — the server floors it, so the UI says so
+// Anything under this is run at this, the server floors it, so the UI says so
 // before the user wonders why "every 5 seconds" fires every thirty.
 export const MIN_INTERVAL_S = 30
 
@@ -35,6 +35,6 @@ export function scheduleLabel(values = {}) {
 export function floorNote(values = {}) {
   const s = intervalSeconds(values)
   return s > 0 && s < MIN_INTERVAL_S
-    ? `Runs every ${MIN_INTERVAL_S}s — the shortest interval allowed, since every run is a real model call.`
+    ? `Runs every ${MIN_INTERVAL_S}s: the shortest interval allowed, since every run is a real model call.`
     : ''
 }

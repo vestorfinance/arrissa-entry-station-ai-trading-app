@@ -2,7 +2,7 @@
 Market data: OHLC candles and live prices straight off the Exness session the
 trading engine already holds open.
 
-This one deliberately does NOT cache into Postgres — candles are always
+This one deliberately does NOT cache into Postgres, candles are always
 available from the source, are large, and go stale the moment they're stored.
 Every read hits Exness live through the shared authenticated session.
 """
@@ -38,7 +38,7 @@ def resolve_timeframe(value) -> tuple:
             if m == minutes:
                 return n, m
     raise ValueError(
-        f"unsupported timeframe '{value}' — use one of {', '.join(TIMEFRAMES)} "
+        f"unsupported timeframe '{value}', use one of {', '.join(TIMEFRAMES)} "
         "(or the equivalent minutes: " + ", ".join(str(m) for m in TIMEFRAMES.values()) + ")")
 
 
@@ -47,7 +47,7 @@ def _resolve_on(symbol: str, account) -> str:
     t = trading_api.trader(account)
     resolved = agent._resolve_symbol(t, symbol)
     if not any(i["symbol"].upper() == str(resolved).upper() for i in t.instruments()):
-        raise ValueError(f"unknown instrument '{symbol}' — not tradable on this account")
+        raise ValueError(f"unknown instrument '{symbol}', not tradable on this account")
     return next(i["symbol"] for i in t.instruments()
                 if i["symbol"].upper() == str(resolved).upper())
 
@@ -82,7 +82,7 @@ def _parse_end(value):
     try:
         dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
-        raise ValueError(f"can't read end='{value}' — use ISO (2026-07-24T12:00:00Z) or epoch ms")
+        raise ValueError(f"can't read end='{value}'use ISO (2026-07-24T12:00:00Z) or epoch ms")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return int(dt.timestamp() * 1000)
@@ -95,7 +95,7 @@ def _iso(ms):
 # ── reading market data through whatever account still works ──────────────────
 #  Prices are the same for every account on a login. The account is only the
 #  ROUTE to the gateway, so one refused account should never cost the caller its
-#  candles — an assistant asking for a BTCUSD chart wants BTCUSD, not a lecture
+#  candles: an assistant asking for a BTCUSD chart wants BTCUSD, not a lecture
 #  about which account was active at the time.
 #
 #  A refusal is remembered briefly so the next call does not walk into the same
@@ -147,7 +147,7 @@ def _login_accounts():
 
     Only reached when the shortlist has run out. It used to ask the active
     broker alone, so a user whose Exness accounts were all refused never fell
-    through to the TradeLocker account sitting right there and working — price
+    through to the TradeLocker account sitting right there and working, price
     data is price data, and gold is gold whoever quotes it.
 
     Order matters: the active broker first, because it is the one they chose."""
@@ -158,8 +158,8 @@ def _login_accounts():
     out, seen = [], set()
     for name in names:
         p = brokers.get(name)
-        # The user matters: a broker that keeps its accounts in OUR database — as
-        # TradeLocker does — cannot answer without knowing whose they are, and
+        # The user matters: a broker that keeps its accounts in OUR database, as
+        # TradeLocker does: cannot answer without knowing whose they are, and
         # silently returned nothing when it was not told.
         fn = getattr(p, "login_accounts", None) if p else None
         if not fn:
@@ -181,7 +181,7 @@ def _read(run, account=None, retry_on=None):
     A REFUSAL moves on to the next account; a bad timeframe is the caller's
     error and is raised, because trying it on five accounts would fail five
     times and say nothing new. `retry_on` widens that for a caller who knows
-    another kind of failure is also worth another account — symbol resolution
+    another kind of failure is also worth another account, symbol resolution
     passes "not tradable on this account", which is the whole point: a broker
     that does not carry gold is not a verdict on gold.""" 
     import time as _t
@@ -200,7 +200,7 @@ def _read(run, account=None, retry_on=None):
             tried.append(acct)
             last = e
 
-    # The shortlist is exhausted. Ask the login what else it has — a user whose
+    # The shortlist is exhausted. Ask the login what else it has, a user whose
     # three chosen accounts are all refused usually owns others that are not.
     for acct in _login_accounts():
         if acct in seen_tried or now - _REFUSED.get(acct, 0) < _REFUSED_TTL_S:
@@ -235,7 +235,7 @@ def candles(symbol, timeframe="M15", count=100, price="bid", end=None, account=N
     """The last `count` candles for `symbol` on `timeframe`, oldest first.
 
     `price` selects the bid or ask series; `end` walks back from a past moment
-    instead of from now. `account` names WHICH account to read them through —
+    instead of from now. `account` names WHICH account to read them through,
     without it the caller's active account is used, which is wrong the moment a
     caller asks about a different one, and fails in that account's name.""" 
     tf_name, tf_minutes = resolve_timeframe(timeframe)
@@ -264,7 +264,7 @@ def candles(symbol, timeframe="M15", count=100, price="bid", end=None, account=N
         "timeframe_minutes": tf_minutes,
         "price": side,
         # Which account actually served it. Prices are identical across accounts,
-        # so this is provenance, not a caveat — but a silent substitution should
+        # so this is provenance, not a caveat, but a silent substitution should
         # still be visible to anyone who looks.
         "account": served_by,
         "count": len(out),
@@ -292,7 +292,7 @@ def _split_csv(value) -> list:
 
 
 def candles_multi(symbols, timeframes, count=100, price="bid", end=None, account=None) -> dict:
-    """Candles for SEVERAL symbols and/or SEVERAL timeframes in one call — the
+    """Candles for SEVERAL symbols and/or SEVERAL timeframes in one call, the
     cartesian product. `symbols`/`timeframes` may be comma-separated strings
     ('XAUUSD,GBPUSD,gold' / 'H4,H1,M15') or lists.
 

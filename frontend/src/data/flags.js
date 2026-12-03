@@ -1,9 +1,9 @@
-// One place that answers "what picture goes with this?" — for a country, a
+// One place that answers "what picture goes with this?", for a country, a
 // currency, or a whole instrument.
 //
 // Served from our own /flags, not a CDN. A CDN would make every flag in the app
 // depend on somebody else's repository staying up, and would fail outright on a
-// self-hosted box behind a firewall — which is most of the Community edition.
+// self-hosted box behind a firewall, which is most of the Community edition.
 //
 // Assets that are not countries (gold, oil, the indices, crypto) get a mark
 // drawn in the same circular style, so a row of instruments reads as one set
@@ -104,19 +104,62 @@ const KNOWN = [
 ].sort((a, b) => b.length - a.length)
 const KNOWN_SET = new Set(KNOWN)
 
-/** The instrument a piece of text is about, or null.
- *
- * Word-bounded and case-insensitive, so "gold" in prose does not match but
- * "XAUUSD" does — the point is to flag a chat that IS about an instrument, not
- * to guess at every mention of a market. */
+// What people call them. Only names that can mean nothing else on a trading desk:
+// "euro" or "cable" in a title may be about anything.
+const NAMES = { GOLD: 'XAUUSD', SILVER: 'XAGUSD', BITCOIN: 'BTCUSD', ETHEREUM: 'ETHUSD',
+                NASDAQ: 'USTEC', OIL: 'USOIL' }
+
+/** The instrument a title is about, or null: a ticker or a common name, word-bounded and
+ * case-insensitive, so "Check gold after payrolls" and "trading bitcoin today" count. */
 export function detectSymbol(text) {
   const up = String(text || '').toUpperCase()
   if (!up) return null
   for (const m of up.matchAll(/[A-Z0-9]{3,10}/g)) {
     const t = m[0]
     if (KNOWN_SET.has(t)) return t
+    if (NAMES[t]) return NAMES[t]
     // a broker suffix on the end (EURUSDM, XAUUSD.R already stripped by the regex)
     if (t.length >= 7 && KNOWN_SET.has(t.slice(0, -1))) return t.slice(0, -1)
   }
   return null
+}
+
+// A ticker inside running text: capitals as a broker writes it, with its suffix if any.
+// Case-sensitive on purpose: in a sentence "gold" is a word, and an icon on every mention
+// of a market would make a paragraph hard to read. XAUUSD is plainly the instrument.
+const TICKER = /\b([A-Z][A-Z0-9]{2,9})([mzc]?)\b/g
+
+/** Text split into plain strings and {symbol, text} pieces, for drawing icons inline. */
+export function splitInstruments(text) {
+  const str = String(text ?? '')
+  const out = []
+  let at = 0
+  for (const m of str.matchAll(TICKER)) {
+    if (!KNOWN_SET.has(m[1])) continue
+    if (m.index > at) out.push(str.slice(at, m.index))
+    out.push({ symbol: m[1], text: m[0] })
+    at = m.index + m[0].length
+  }
+  if (at < str.length) out.push(str.slice(at))
+  return out
+}
+
+/** The same for finished HTML: an icon before each ticker in its text, never inside code
+ * or a link. Runs AFTER sanitising; what it adds is only our own markup, for a symbol
+ * already matched against the known list. */
+export function flagsInHtml(html) {
+  let skip = 0
+  return String(html || '').split(/(<[^>]+>)/).map((part) => {
+    if (part.startsWith('<')) {
+      const tag = /^<(\/?)(code|pre|a)\b/i.exec(part)
+      if (tag) skip += tag[1] ? -1 : 1
+      return part
+    }
+    if (skip > 0 || !part) return part
+    return part.replace(TICKER, (whole, sym) => {
+      if (!KNOWN_SET.has(sym)) return whole
+      const imgs = flagsFor(sym).map((m) => `<img class="inst-flag" src="${m.src}" alt="" loading="lazy">`).join('')
+      return `<span class="inst-flags inst-flags--sm inst-flags--inline" title="${sym}">${imgs}</span>${whole}`
+    })
+  }).join('')
 }

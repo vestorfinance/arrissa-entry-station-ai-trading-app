@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { alertDialog } from '../components/AppDialog.jsx'
 import { useParams, useNavigate } from 'react-router-dom'
 import ReactFlow, {
   Background, BackgroundVariant, Controls, MarkerType,
@@ -20,15 +21,15 @@ import * as moduleBus from '../services/moduleBus.js'
 import * as store from '../services/agents.js'
 import { backdrop } from '../services/backdrop.js'
 import * as api from '../services/api.js'
+import Loader from '../components/Loader.jsx'
 
-// Core node types. A module's node type is not listed here — it cannot be, the
-// bundle predates the module — so `nodeTypesFor` adds each one as an ActionNode,
+// Core node types. A module's node type is not listed here, it cannot be, the
+// bundle predates the module, so `nodeTypesFor` adds each one as an ActionNode,
 // which is what every data node already is.
 const BASE_NODE_TYPES = {
   trigger: TriggerNode,
   triggerInterval: TriggerNode,   // same entry-point shape, a clock instead of a caller
   octoAgent: OctoNode,            // a body with a second, downward handle for its tentacles
-  artificialSentiment: ActionNode,
   marketData: ActionNode,
   riskManagement: ActionNode,
   timeSession: ActionNode,
@@ -39,7 +40,7 @@ const BASE_NODE_TYPES = {
 }
 
 // The fallbacks go FIRST and the core map LAST, because the last spread wins.
-// The other way round — which is how this was written — every core type was
+// The other way round, which is how this was written, every core type was
 // silently replaced by ActionNode the moment it also appeared in the palette,
 // so a node with its own component (the Octo body, the triggers) rendered as a
 // plain action node with none of its handles.
@@ -49,7 +50,7 @@ const nodeTypesFor = (palette) => ({
 })
 const edgeTypes = { connector: DeletableEdge }
 
-// LLM cost: DeepSeek runs cost fractions of a cent — show enough precision.
+// LLM cost: DeepSeek runs cost fractions of a cent, show enough precision.
 function fmtCost(c) {
   if (c === null || c === undefined) return null
   const n = Number(c)
@@ -57,7 +58,7 @@ function fmtCost(c) {
   if (n < 0.01) return '$' + n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')
   return '$' + n.toFixed(4)
 }
-// "in 12m" / "in 3h" / "overdue" — how long until a scheduled agent next runs.
+// "in 12m" / "in 3h" / "overdue", how long until a scheduled agent next runs.
 function untilText(iso) {
   if (!iso) return null
   const ms = new Date(iso).getTime() - Date.now()
@@ -103,7 +104,7 @@ export default function AnalysisAgentFlow() {
   const nodeTypes = useMemo(() => nodeTypesFor(palette), [palette])
   const [agent, setAgent] = useState(null)
   const [admin, setAdmin] = useState(false)
-  // The operator of this instance — a Community owner or a cloud admin.
+  // The operator of this instance, a Community owner or a cloud admin.
   // Distinct from `admin`, which is a cloud console flag and false by
   // design in Community; the usage numbers belong to whoever pays the
   // model bills, and on Community that is the person at the keyboard.
@@ -115,8 +116,8 @@ export default function AnalysisAgentFlow() {
   // The agent and the module palette load in parallel and the agent usually
   // wins, so `paletteItem('news')` found nothing at load time and the node kept
   // whatever the saved flow held. Label and sub survived that because they are
-  // saved WITH the flow; anything that exists only in the palette — the args,
-  // the API documentation — silently did not, and a module node ended up with no
+  // saved WITH the flow; anything that exists only in the palette, the args,
+  // the API documentation: silently did not, and a module node ended up with no
   // documented parameters and no error to explain why.
   //
   // Its own effect rather than a line inside the fetch, so it also runs when a
@@ -143,7 +144,7 @@ export default function AnalysisAgentFlow() {
   const [testOpen, setTestOpen] = useState(false)
   const [testReq, setTestReq] = useState('')
   // Values for whatever the Trigger declares. Without these a test of an agent
-  // that requires a symbol is refused before it reaches a node — a correct
+  // that requires a symbol is refused before it reaches a node, a correct
   // refusal and a useless way to try a flow out.
   const [testVars, setTestVars] = useState({})
   const [testBusy, setTestBusy] = useState(false)
@@ -157,7 +158,7 @@ export default function AnalysisAgentFlow() {
   const [sched, setSched] = useState(null)           // live state of an interval trigger
   const seq = useRef(0)
 
-  // A real flow talks to a model once per node and again to plan — 90 seconds is
+  // A real flow talks to a model once per node and again to plan, 90 seconds is
   // an ordinary run, not a stuck one. Without a clock ticking, "Running…" is
   // indistinguishable from a hang, which is exactly how it was read.
   async function runTest() {
@@ -167,7 +168,7 @@ export default function AnalysisAgentFlow() {
     try {
       // Each event either opens a new line or completes the one it belongs to,
       // so the panel reads as a list of things done rather than a scroll of
-      // noise — and the line still running is the one without a duration.
+      // noise: and the line still running is the one without a duration.
       setTestRes(await api.testRunAnalysisAgentStream(agent.id, { request: testReq, variables: testVars }, (ev) => {
         if (ev.type !== 'node' && ev.type !== 'tool') return
         setProgress((prev) => {
@@ -191,12 +192,12 @@ export default function AnalysisAgentFlow() {
       clearInterval(tick)
       setTestBusy(false)
       // Close whatever was still in flight. A run that dies mid-node leaves that
-      // line open, and an open line spins for ever — so the failure looked like
+      // line open, and an open line spins for ever, so the failure looked like
       // a hang, and the one useful fact, WHICH node it died on, was the thing
       // being hidden.
       setProgress((prev) => prev.map((p) => (p.done ? p : {
         ...p, done: true, failed: true, ms: 0,
-        detail: p.detail || 'stopped here — the run ended before this step finished',
+        detail: p.detail || 'stopped here: the run ended before this step finished',
       })))
     }
   }
@@ -233,7 +234,7 @@ export default function AnalysisAgentFlow() {
     return () => { cancelled = true }
   }, [id, navigate, setNodes, setEdges])
 
-  // Same model list the chat uses — whatever is enabled in Settings.
+  // Same model list the chat uses, whatever is enabled in Settings.
   // `models`, not `selected`: /api/ai/config has never returned a `selected`
   // key, so every node's model picker was permanently empty and said there were
   // none to add. Filtered to available, exactly as the chat composer does.
@@ -254,7 +255,7 @@ export default function AnalysisAgentFlow() {
       .catch(() => {})
   }, [])
 
-  // The user's other agents — offered by the "Call another agent" node (never itself).
+  // The user's other agents, offered by the "Call another agent" node (never itself).
   useEffect(() => {
     store.listAgents()
       .then((list) => setAgents((list || []).filter((a) => String(a.id) !== String(id))))
@@ -329,7 +330,7 @@ export default function AnalysisAgentFlow() {
     try {
       const updated = await store.setPublic(agent.id, !agent.public)
       setAgent((a) => ({ ...a, public: updated.public }))
-    } catch (e) { alert(e.message) }
+    } catch (e) { alertDialog({ title: 'That did not work', message: e.message }) }
   }
 
   async function toggleStatus() {
@@ -380,7 +381,7 @@ export default function AnalysisAgentFlow() {
     if (item.configurable) setSelectedId(id)
   }, [setNodes])
 
-  // Deleting a node is confirmed first — it takes its connectors with it.
+  // Deleting a node is confirmed first, it takes its connectors with it.
   const deleteNode = useCallback((nodeId) => {
     setNodes((ns) => ns.filter((n) => n.id !== nodeId))
     setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId))
@@ -388,7 +389,7 @@ export default function AnalysisAgentFlow() {
     setConfirmId(null)
   }, [setNodes, setEdges])
 
-  // Duplicate drops a copy — same settings, offset a little — next to the original.
+  // Duplicate drops a copy, same settings, offset a little, next to the original.
   const duplicateNode = useCallback((nodeId) => {
     setNodes((ns) => {
       const src = ns.find((n) => n.id === nodeId)
@@ -482,7 +483,7 @@ export default function AnalysisAgentFlow() {
                     title={[
                       sched.label && `Schedule: ${sched.label}`,
                       sched.error && `Not running: ${sched.error}`,
-                      !sched.running && !sched.error && 'Only active agents run — activate it to start the schedule.',
+                      !sched.running && !sched.error && 'Only active agents run, activate it to start the schedule.',
                       sched.last_run_at && `Last run ${new Date(sched.last_run_at).toLocaleString()} · ${sched.last_status}`,
                       sched.last_error && `Last error: ${sched.last_error}`,
                       sched.runs ? `${sched.runs} run(s) so far` : null,
@@ -505,7 +506,7 @@ export default function AnalysisAgentFlow() {
             <button className={'pill ' + (agent.status === 'active' ? 'pill--ok' : 'pill--muted')}
                     onClick={toggleStatus} style={{ cursor: 'pointer', border: 'none' }}
                     title={agent.status === 'active'
-                      ? 'Active — callable by the chat agent. Click to pause.'
+                      ? 'Active: callable by the chat agent. Click to pause.'
                       : 'Click to activate so the chat agent can call it.'}>
               {agent.status}
             </button>
@@ -513,13 +514,13 @@ export default function AnalysisAgentFlow() {
               <button className={'pill pill--switch ' + (agent.public ? 'pill--ok' : 'pill--muted')}
                       onClick={togglePublic} style={{ cursor: 'pointer', border: 'none' }}
                       title={agent.public
-                        ? 'Public — every user can run this agent. Click to make it private.'
-                        : 'Private — only you can run it. Click to make it public.'}>
+                        ? 'Public: every user can run this agent. Click to make it private.'
+                        : 'Private: only you can run it. Click to make it public.'}>
                 {agent.public ? <Globe size={13} strokeWidth={2} /> : <Lock size={13} strokeWidth={2} />}
                 {agent.public ? 'Public' : 'Private'}
               </button>
             ) : agent.public ? (
-              <span className="pill pill--ok pill--switch" title="Public — you can run it, only its owner edits it">
+              <span className="pill pill--ok pill--switch" title="Public: you can run it, only its owner edits it">
                 <Globe size={13} strokeWidth={2} /> Public
               </span>
             ) : null}
@@ -591,7 +592,7 @@ export default function AnalysisAgentFlow() {
 
           {selected && (
             <NodeSettings node={selected} models={models} agents={agents} defaultModel={defaultModel} onChange={setValues}
-                          /* Declared on the TRIGGER, needed by every other node — so it is
+                          /* Declared on the TRIGGER, needed by every other node, so it is
                              passed down rather than each node hunting the canvas for it. */
                           variables={declaredVars}
                           onDelete={setConfirmId} onClose={() => setSelectedId(null)} />
@@ -614,7 +615,7 @@ export default function AnalysisAgentFlow() {
               <p className="card-sub" style={{ marginBottom: 12 }}>
                 Runs the flow once from the Trigger, exactly as the chat agent would call it. Uses the
                 model selected in your chat interface for the reasoning nodes. Every node consults the
-                model, so a flow with several of them takes a minute or two — the timer shows it is
+                model, so a flow with several of them takes a minute or two, the timer shows it is
                 still going.
               </p>
               {declaredVars.length > 0 && (
@@ -649,14 +650,14 @@ export default function AnalysisAgentFlow() {
 
               {/* What is happening, while it happens. A two-minute run used to
                   show a spinner and nothing else, so a flow that was working and
-                  one that was wedged looked identical — and when it did fail,
+                  one that was wedged looked identical, and when it did fail,
                   the failure arrived with no indication of where. Each line
                   opens when a node starts and closes with its duration; the one
                   without a duration is the one running now. */}
               {progress.length > 0 && (
                 <div className="response" style={{ marginTop: 12 }}>
                   <div className="field-label" style={{ marginBottom: 8 }}>
-                    {testBusy ? `Running — step ${progress.length}` : `Ran ${progress.length} step(s)`}
+                    {testBusy ? `Running: step ${progress.length}` : `Ran ${progress.length} step(s)`}
                   </div>
                   <div style={{ display: 'grid', gap: 4 }}>
                     {progress.map((p) => (
@@ -707,11 +708,11 @@ export default function AnalysisAgentFlow() {
               {testRes && (
                 <div className="response" style={{ marginTop: 12 }}>
                   {testRes.error && <div className="alert alert--danger">{testRes.error}</div>}
-                  {testRes.llm_error && <div className="alert alert--danger">AI model error — {testRes.llm_error}. Every node fell back to defaults, so the analysis is incomplete.</div>}
+                  {testRes.llm_error && <div className="alert alert--danger">AI model error: {testRes.llm_error}. Every node fell back to defaults, so the analysis is incomplete.</div>}
                   {operator && testRes.used_model && <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>model: {testRes.used_model}</div>}
                   {/* Token counts, call counts and cost are operator numbers, not
-                      product. They say how the sausage is made — how many calls a
-                      run takes, what it costs us — and a user reading them starts
+                      product. They say how the sausage is made, how many calls a
+                      run takes, what it costs us, and a user reading them starts
                       optimising against our margins instead of their trading. */}
                   {operator && testRes.usage && (
                     <div className="usage-pill">{usageLine({ tin: testRes.usage.in, tout: testRes.usage.out, cache: testRes.usage.cache_hit, calls: testRes.usage.calls, cost: testRes.cost_usd, model: testRes.usage_model })}</div>
@@ -754,8 +755,8 @@ export default function AnalysisAgentFlow() {
             <div className="modal-scroll">
               {!activeRun && (
                 <div className="run-list">
-                  {runs === null && <p className="muted">Loading…</p>}
-                  {runs && runs.length === 0 && <p className="muted">No runs yet. Test the agent or let the chat call it — every execution is recorded here.</p>}
+                  {runs === null && <Loader compact />}
+                  {runs && runs.length === 0 && <p className="muted">No runs yet. Test the agent or let the chat call it, every execution is recorded here.</p>}
                   {(runs || []).map((r) => (
                     <button key={r.id} className="run-row" onClick={() => pickRun(r.id)}>
                       <span className={`pill ${r.status === 'error' ? 'pill--warn' : 'pill--ok'}`}>{r.status}</span>
@@ -775,9 +776,9 @@ export default function AnalysisAgentFlow() {
 
               {activeRun && (
                 <div className="response">
-                  {runBusy && <p className="muted">Loading…</p>}
+                  {runBusy && <Loader compact />}
                   {activeRun.error && <div className="alert alert--danger">{activeRun.error}</div>}
-                  {activeRun.llm_error && <div className="alert alert--danger">AI model error — {activeRun.llm_error}</div>}
+                  {activeRun.llm_error && <div className="alert alert--danger">AI model error: {activeRun.llm_error}</div>}
                   {operator && (activeRun.tokens_in != null || activeRun.tokens_out != null) && (
                     <div className="usage-pill">{usageLine({ tin: activeRun.tokens_in, tout: activeRun.tokens_out, cache: activeRun.tokens_cache_hit, calls: activeRun.llm_calls, cost: activeRun.cost_usd, model: activeRun.usage_model })}</div>
                   )}

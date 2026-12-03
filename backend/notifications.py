@@ -14,7 +14,7 @@ broker with no account behind it, a version newer than the one installed.
 
 Nothing here is hard-coded per module. The kinds come from `connections.types()`,
 which already merges what each installed module declares and hides what is not
-loaded — so a module published next year appears in this list without core
+loaded: so a module published next year appears in this list without core
 learning anything about it. What a broker calls its sign-up page is likewise
 declared by the kind, because core does not know what an Exness is.
 
@@ -28,7 +28,7 @@ def _connection_gaps(user_id) -> list:
     """Kinds this instance offers that this user has not connected.
 
     Only what an installed module actually needs. Every AI provider being
-    unconnected is not a problem — the app ships its own keys — but a module
+    unconnected is not a problem, the app ships its own keys, but a module
     whose entire job is reading one service, with that service unconnected, is
     installed and inert."""
     import connections
@@ -45,8 +45,8 @@ def _connection_gaps(user_id) -> list:
         if kind in mine:
             continue
         # A `managed_by` kind is NOT a row in the connections table. A broker
-        # login is deliberately not stored there — the password is used once for
-        # a session and thrown away — so asking that table whether Exness is
+        # login is deliberately not stored there, the password is used once for
+        # a session and thrown away, so asking that table whether Exness is
         # connected returns "no" for an account that is connected and trading.
         # The broker seam is the only thing that knows.
         if t.get("managed_by"):
@@ -197,7 +197,7 @@ def _ai_gap(user_id) -> list:
         "id": "ai:none",
         "kind": "config", "severity": "blocked",
         "title": "No AI model is configured",
-        "body": "Arrissa and every analysis agent need a model to call. Connect a "
+        "body": "Hexapus and every analysis agent need a model to call. Connect a "
                 "provider and pick a model.",
         "action": "Connect a provider", "to": "/connections",
     }]
@@ -249,7 +249,7 @@ def _mail_gap() -> list:
         pass
     try:
         import mailer
-        mailer._smtp()               # noqa: SLF001 — raises when unconfigured
+        mailer._smtp()               # noqa: SLF001: raises when unconfigured
         return []
     except RuntimeError:
         pass                         # unconfigured: that is the whole point

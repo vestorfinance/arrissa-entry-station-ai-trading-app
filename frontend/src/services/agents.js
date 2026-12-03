@@ -1,4 +1,4 @@
-// Analysis-agent store — now backed by the API so the main chat agent (server
+// Analysis-agent store: now backed by the API so the main chat agent (server
 // side) can load each agent and expose it as a tool. All calls are async.
 import * as api from './api.js'
 

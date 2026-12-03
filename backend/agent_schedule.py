@@ -1,14 +1,14 @@
 """
-Scheduled analysis agents — the "Trigger on Intervals" node.
+Scheduled analysis agents: the "Trigger on Intervals" node.
 
 An agent normally waits to be called. A flow carrying a `trigger-interval` node
 runs itself instead, either on a plain interval ("every 15 minutes") or on a cron
-expression ("0 7 * * 1-5" — 07:00 UTC on weekdays).
+expression ("0 7 * * 1-5", 07:00 UTC on weekdays).
 
 How it works:
   · The SCHEDULE LIVES IN THE FLOW, not in a separate table the user has to keep
     in step with it. This module reads the node's values; `analysis_schedules`
-    holds only what the flow cannot know — when it last ran and what happened.
+    holds only what the flow cannot know, when it last ran and what happened.
   · One thread ticks every TICK_S. Any agent that is ACTIVE, has the node, and is
     due gets run through the ordinary engine (`analysis_agent.run_flow`), so a
     scheduled run is the same run a call would make, saved to the same history
@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))   # engine modules live at
 import db
 
 TICK_S = 20             # how often the loop looks for due agents
-MIN_INTERVAL_S = 30     # floor on "every N seconds" — a model call is real money
+MIN_INTERVAL_S = 30     # floor on "every N seconds", a model call is real money
 BOOT_DELAY_S = 100      # let the app finish starting before the first tick
 MAX_PER_TICK = 8        # agents run per tick, so one slow flow can't stall the rest
 
@@ -47,7 +47,7 @@ def _utc(dt):
     """Any timestamp, read in UTC. Postgres hands back TIMESTAMPTZ in whatever the
     session's TimeZone happens to be, and a cron expression that compared .hour
     against a local-time reading would fire at the wrong hour on any box not set
-    to UTC — which is exactly the bug nobody notices until the clocks change."""
+    to UTC: which is exactly the bug nobody notices until the clocks change."""
     if dt is None:
         return None
     if dt.tzinfo is None:
@@ -83,7 +83,7 @@ def _field_num(token, idx):
 
 def _field_values(field, idx):
     """The set of values a single cron field matches. Raises ValueError if it
-    isn't a field at all — which is what makes an AI-written expression checkable
+    isn't a field at all, which is what makes an AI-written expression checkable
     before we ever store it."""
     lo, hi = _FIELD_RANGE[idx]
     out = set()
@@ -114,7 +114,7 @@ def _field_values(field, idx):
 
 
 def normalise_cron(expr):
-    """The expression as five fields — @daily and friends expanded, so everything
+    """The expression as five fields, @daily and friends expanded, so everything
     downstream can index the fields without checking which form it was written in."""
     e = " ".join((expr or "").strip().lower().split())
     return _SHORTHAND.get(e, e)
@@ -125,7 +125,7 @@ def parse_cron(expr):
     a sentence a human can act on."""
     fields = normalise_cron(expr).split()
     if len(fields) != 5:
-        raise ValueError(f"a cron expression has 5 fields (minute hour day month weekday) — got {len(fields)}")
+        raise ValueError(f"a cron expression has 5 fields (minute hour day month weekday), got {len(fields)}")
     return [_field_values(f, i) for i, f in enumerate(fields)]
 
 
@@ -166,7 +166,7 @@ def describe_cron(expr):
     try:
         parse_cron(expr)
     except ValueError as e:
-        return f"invalid — {e}"
+        return f"invalid: {e}"
     e = _SHORTHAND.get((expr or "").strip().lower(), (expr or "").strip())
     m, h, dom, mon, dow = e.split()
     when = "every minute" if m == "*" else (f"at minute {m}" if h == "*" else f"at {h}:{m.zfill(2)} UTC")
@@ -227,7 +227,7 @@ def read_schedule(flow):
     n = int(every) if every == int(every) else every
     label = f"every {n} {unit if n != 1 else unit[:-1]}"
     if floored != seconds:
-        label += f" (floored to {MIN_INTERVAL_S}s — a model call is real money)"
+        label += f" (floored to {MIN_INTERVAL_S}s: a model call is real money)"
     return {"mode": "every", "seconds": floored, "label": label, "request": request, "error": None}
 
 
@@ -283,9 +283,9 @@ def status(agent_id, flow):
 def _due_agents(now):
     """Active agents carrying an interval trigger, with their stored state. The
     flow is JSONB and the node is nested inside an array, so the filtering is done
-    here rather than in SQL — there are tens of agents, not millions.
+    here rather than in SQL, there are tens of agents, not millions.
 
-    An INTERVAL is relative — "every 15 minutes" from WHEN? — so the first sight
+    An INTERVAL is relative, "every 15 minutes" from WHEN? so the first sight
     of one writes down its anchor and waits. Computing it fresh each tick would
     put the first run 15 minutes after every tick, which is 15 minutes after
     forever: the agent would never run at all. A CRON expression needs no anchor;
@@ -331,7 +331,7 @@ def run_agent_now(row, sched, now=None):
     agent_id, user_id = row["id"], row["user_id"]
     request = sched.get("request") or row.get("description") or f"Run {row['name']}."
 
-    # Metered like every other run — so a lapsed or empty account is skipped
+    # Metered like every other run, so a lapsed or empty account is skipped
     # rather than run into a negative balance.
     state = billing.get_state(user_id)
     if not state["active"] or state["credits"] <= 0:
@@ -373,7 +373,7 @@ def _finish(agent_id, user_id, sched, ran_at, status_txt, error=None):
     nxt = next_run_for(sched, ran_at)
     with db.connect() as conn:
         row = _state(conn, agent_id)
-        # A skipped tick is not a run — it must still move the clock forward (or it
+        # A skipped tick is not a run, it must still move the clock forward (or it
         # retries every 20 seconds forever) without pretending the agent ran.
         runs = ((row and row["runs"]) or 0) + (0 if status_txt == "skipped" else 1)
         _upsert(conn, agent_id, user_id, spec=sched.get("label") or "", last_run_at=ran_at,

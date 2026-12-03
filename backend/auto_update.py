@@ -6,7 +6,7 @@ endpoint does the work. What was missing was anything that RUNS it: an instance
 sat on a fix until somebody opened the store and happened to notice the badge.
 
 Entitlement is not re-decided here. A lapsed subscription is refused by
-`store.can_update`, exactly as it is refused when the button is pressed — one
+`store.can_update`, exactly as it is refused when the button is pressed, one
 rule, in one place, so the automatic path and the manual one can never disagree
 about what somebody is owed. What lapses is the supply of NEW versions; what is
 installed keeps running, which is the same promise the store page makes.
@@ -18,7 +18,7 @@ Applying an update means restarting, and that is not squeamishness: modules load
 at import time, so a downloaded module is inert until the process comes back.
 Both supervisors we ship under restart it (`Restart=always`, and compose's
 `unless-stopped`), so exiting IS the way to apply it. It waits for the instance
-to be idle first — a restart in the middle of somebody's analysis loses the run.
+to be idle first, a restart in the middle of somebody's analysis loses the run.
 """
 import os
 import threading
@@ -62,7 +62,7 @@ def _idle() -> bool:
 
 def enabled() -> bool:
     """On unless someone turned it off. Off by default would mean the instances
-    that most need a fix — the unattended ones — are the ones that never get it.
+    that most need a fix, the unattended ones, are the ones that never get it.
 
     The environment wins over the database so an operator who wants nothing
     touching their box can say so once, in the file they already keep."""
@@ -110,7 +110,7 @@ def install_owned(log=print) -> list:
     store knows what this instance owns; owning it and not having it is not a
     state worth preserving.
 
-    Only what is OWNED and DELIVERABLE — a module with no build behind it is
+    Only what is OWNED and DELIVERABLE, a module with no build behind it is
     skipped rather than failed on, and nothing here decides entitlement, which
     is `store.owns` upstream in the catalogue view."""
     import catalog
@@ -134,7 +134,7 @@ def install_owned(log=print) -> list:
             got.append(m["id"])
             log(f"[auto-update] installed purchased module: {m['id']} {res.get('version')}")
         except Exception as e:
-            # One that will not install must not stop the others — somebody who
+            # One that will not install must not stop the others, somebody who
             # bought three modules should get the two that work.
             log(f"[auto-update] could not install {m['id']}: {e}")
     return got
@@ -164,7 +164,7 @@ def run_once(log=print) -> dict:
         if not m.get("update_available"):
             continue
         if not m.get("can_update"):
-            # Not an error and not worth a warning every six hours — it is the
+            # Not an error and not worth a warning every six hours, it is the
             # subscription doing what a subscription does.
             refused.append({"id": m["id"], "why": m.get("update_blocked") or "not entitled"})
             continue
@@ -191,12 +191,12 @@ def apply_when_idle(log=print) -> None:
     """Restart, so the code that was just downloaded is the code that is running.
 
     Waits for the instance to go quiet. If it never does, the update stays on
-    disk and the next tick tries again — six hours late is better than dropping
+    disk and the next tick tries again, six hours late is better than dropping
     the request somebody is waiting on."""
     waited = 0
     while not _idle():
         if _stop.wait(15) or waited >= IDLE_WAIT:
-            log("[auto-update] still busy — the update is on disk and applies on the next restart")
+            log("[auto-update] still busy: the update is on disk and applies on the next restart")
             return
         waited += 15
     log("[auto-update] restarting to apply the update")

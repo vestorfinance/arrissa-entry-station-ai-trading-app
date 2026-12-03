@@ -1,5 +1,5 @@
 """
-Paystack payments — keys, environment (test/live), the Plan API and transaction
+Paystack payments: keys, environment (test/live), the Plan API and transaction
 verification.
 
 Keys live in admin_settings (secrets Fernet-encrypted, public keys plaintext since
@@ -113,8 +113,8 @@ def initialize(email, amount_zar, reference, callback_url, metadata=None, mode=N
     With `plan`, Paystack creates a SUBSCRIPTION rather than taking a single
     payment, and charges again each period without anyone being asked.
 
-    The amount is still sent. Dropping it — on the reasoning that the plan
-    already carries one — is refused outright with "Invalid Amount Sent": the
+    The amount is still sent. Dropping it: on the reasoning that the plan
+    already carries one: is refused outright with "Invalid Amount Sent": the
     field is required whether or not a plan is attached, and Paystack takes the
     plan's amount for the subscription regardless. The two agree here because
     both are derived from the same price."""
@@ -154,7 +154,7 @@ def customer_subscriptions_by_code(subscription_code, mode=None) -> dict:
     """One subscription, fetched for its email_token.
 
     Disabling needs the code AND a token Paystack issues per subscription, and
-    the token is not on anything we stored — so it is read back at the moment it
+    the token is not on anything we stored, so it is read back at the moment it
     is needed rather than kept."""
     r = requests.get(f"{BASE}/subscription/{subscription_code}", headers=_headers(mode),
                      timeout=30)
@@ -208,7 +208,7 @@ def sync_store_plans(mode):
     them, and charges them, at the moment it matters.
 
     Paystack cannot delete a plan, so an existing one is updated rather than
-    replaced — its plan_code is what any live subscription is attached to, and
+    replaced: its plan_code is what any live subscription is attached to, and
     minting a new code would strand every subscriber on the old price.
     """
     import store
@@ -224,7 +224,7 @@ def sync_store_plans(mode):
         title = f"EntryStation {name} (yearly)"
         existing = plan_code(mode, f"module:{pid}", "annual")
         if existing:
-            # The amount can move — a bundle derives its price from what it
+            # The amount can move, a bundle derives its price from what it
             # contains, so publishing a module changes it. Push it to Paystack
             # rather than letting the plan quote last year's number.
             try:

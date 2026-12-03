@@ -1,4 +1,4 @@
-"""Market news — impact-scored headlines, as a module."""
+"""Market news: impact-scored headlines, as a module."""
 import sys
 from pathlib import Path
 
@@ -24,7 +24,7 @@ def news_query(api_key: str = Query(...), symbol: str = Query(None), impact: str
                minutes: int = Query(0), hours: int = Query(0), days: int = Query(0),
                since: str = Query(None), until: str = Query(None), full: bool = Query(False),
                limit: int = Query(50), order: str = Query("desc")):
-    """Impact-scored market news, read from the database — this never fetches."""
+    """Impact-scored market news, read from the database, this never fetches."""
     _api_user(api_key)
     res = news.query(symbol=symbol, impact=impact, min_score=min_score, source=source,
                      category=category, q=q, range=range, minutes=minutes, hours=hours,
@@ -60,7 +60,7 @@ def news_impact(api_key: str = Query(...), symbol: str = Query(None),
     """How heavy the news is over a period, and how that compares with the period
     immediately before it.
 
-    Counting articles cannot answer "is today busier than yesterday" — ten filler
+    Counting articles cannot answer "is today busier than yesterday", ten filler
     pieces are not louder than one central-bank decision. The headline number is
     the SUM of impact scores, with the count and the average beside it so a spike
     from one huge story is distinguishable from a spike from fifty small ones.
@@ -107,7 +107,7 @@ IMPACT_SCHEMA = {
         "q": {"type": "string", "description": "Text search over title, description and body."},
         "compare": {"type": "boolean",
                     "description": "Compare with the preceding window of the same length "
-                                   "(default true) — this is what answers 'busier than yesterday'."},
+                                   "(default true), this is what answers 'busier than yesterday'."},
     },
     "required": [],
 }
@@ -139,8 +139,8 @@ def _node(text, context, ctx, nv):
                     "Fields: symbol (optional, or 'any' for every instrument); impact (high|medium|low); min_score (0-100); "
                     "hours (int); days (int); range (today|yesterday|this_week); q (text search); "
                     "limit. ALSO: measure (true when the ask is about how HEAVY or BUSY the news "
-                    "is, or a comparison with an earlier period — 'more news than yesterday', "
-                    "'is today quiet' — rather than for the headlines themselves). ALSO: latest "
+                    "is, or a comparison with an earlier period, 'more news than yesterday', "
+                    "'is today quiet', rather than for the headlines themselves). ALSO: latest "
                     "(true for ONLY the most recent story, and anything published at the same "
                     "moment; combine with symbol for the latest story about that instrument).",
                     text, context, {"hours": 12})
@@ -169,7 +169,7 @@ def _node(text, context, ctx, nv):
     return _tool(p)
 
 
-CATALOG = ("news — impact-scored headlines, AND how heavy the news is over a period versus the "
+CATALOG = ("news: impact-scored headlines, AND how heavy the news is over a period versus the "
            "period before it; values.text (e.g. 'high-impact gold news, last 12h', or 'is there "
            "more news today than yesterday' for the comparison).\n")
 
@@ -178,7 +178,7 @@ def register(registry, module_id):
     registry.routes(router, module=module_id)
     registry.tool("news_impact",
                   "How HEAVY the news is over a period, and how that compares with the period "
-                  "before it — the answer to 'is there more news today than yesterday', 'is it "
+                  "before it: the answer to 'is there more news today than yesterday', 'is it "
                   "quiet', 'did the flow pick up'. Returns the SUM of impact scores (volume and "
                   "severity in one number), the counts by level, the busiest instruments, and a "
                   "change against the preceding window of the same length with a plain "
@@ -187,7 +187,7 @@ def register(registry, module_id):
                   IMPACT_SCHEMA, _impact_tool, module=module_id)
     registry.tool("news",
                   "Market news, impact-scored, with the instruments each article concerns. Filter "
-                  "by symbol, impact, score or a time window. Reads the stored feed — it never "
+                  "by symbol, impact, score or a time window. Reads the stored feed, it never "
                   "blocks on a fetch.",
                   TOOL_SCHEMA, _tool, module=module_id)
     registry.node("news", "news", _node,

@@ -1,5 +1,5 @@
 """
-Per-user broker session binding — the isolation layer, so every call in a request
+Per-user broker session binding, the isolation layer, so every call in a request
 acts on THAT user's own broker session and never on another user's.
 
 Core does not know how any broker stores a session. It knows only that a broker
@@ -36,7 +36,11 @@ def _active_account_for(user_id):
         ).fetchone()
     if not row or not row["active_account"]:
         return (None, None)
-    return (row.get("active_broker") or brokers.default_broker() or "exness",
+    # `active_broker` is NOT NULL, so the fallback is for rows written before
+    # it existed. It used to end in the literal "exness"; naming a broker that
+    # may not be installed only moves the failure somewhere less obvious, so an
+    # unresolvable broker is now None and the caller says so properly.
+    return (row.get("active_broker") or brokers.default_broker(),
             row["active_account"])
 
 
@@ -69,7 +73,7 @@ def reset(tokens):
 
 @contextlib.contextmanager
 def as_user(user_id):
-    """`with as_user(uid):` — every broker call inside runs on that user's session
+    """`with as_user(uid):`, every broker call inside runs on that user's session
     and defaults to that user's active account."""
     tokens = bind(user_id)
     try:

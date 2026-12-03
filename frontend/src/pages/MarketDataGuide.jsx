@@ -1,3 +1,4 @@
+import InstrumentFlag from '../components/InstrumentFlag.jsx'
 import { useEffect, useState } from 'react'
 import { KeyRound, CandlestickChart, Activity } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -9,13 +10,13 @@ const R = 'required'
 const O = 'optional'
 
 // Replay. Every read below accepts these: the API answers as of that UTC moment,
-// hiding anything published later. A scheduled release still shows — it WAS known
-// — but its actual is blanked until the moment it printed.
+// hiding anything published later. A scheduled release still shows, it WAS known
+// but its actual is blanked until the moment it printed.
 const PRETEND = [
   { name: 'pretend_date', example: '', level: O,
-    desc: 'Answer as if the request were made on this UTC date — e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome.' },
+    desc: 'Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome.' },
   { name: 'pretend_time', example: '', level: O,
-    desc: 'UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight — not the whole day.' },
+    desc: 'UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day.' },
 ]
 
 
@@ -26,17 +27,17 @@ const ENDPOINTS = [
     id: 'candles',
     path: '/api/v1/market/candles',
     title: 'Get candles',
-    desc: "OHLC price history straight off the live Exness session, oldest first. Nothing is cached — every call is live, so there is no staleness to worry about. Symbols are forgiving: gold, nasdaq, btc and cable all resolve against the account's own instrument list.",
+    desc: "OHLC price history straight off the live Exness session, oldest first. Nothing is cached: every call is live, so there is no staleness to worry about. Symbols are forgiving: gold, nasdaq, btc and cable all resolve against the account's own instrument list.",
     params: [
-      { name: 'symbol', example: 'gold', level: R, desc: 'Instrument — a real symbol (XAUUSD) or a nickname (gold, nasdaq, cable).' },
-      { name: 'timeframe', example: 'M15', level: O, desc: `One of ${TFS.join(', ')} — or the equivalent in minutes (15, 240…), or 1h / 4h / daily. Default M15.` },
+      { name: 'symbol', example: 'gold', level: R, desc: 'Instrument: a real symbol (XAUUSD) or a nickname (gold, nasdaq, cable).' },
+      { name: 'timeframe', example: 'M15', level: O, desc: `One of ${TFS.join(', ')}, or the equivalent in minutes (15, 240…), or 1h / 4h / daily. Default M15.` },
       { name: 'count', example: '100', level: O, desc: 'How many candles back (default 100, max 5000).' },
       { name: 'price', example: '', level: O, desc: 'bid (default) or ask series.' },
-      { name: 'end', example: '', level: O, desc: 'Walk back from a past moment instead of now — ISO (2026-07-20T00:00:00Z) or epoch ms.' },
+      { name: 'end', example: '', level: O, desc: 'Walk back from a past moment instead of now, ISO (2026-07-20T00:00:00Z) or epoch ms.' },
           ...PRETEND,
     ],
       examples: [
-        { label: 'Point in time — as of 25 Aug 2026, 13:12 UTC',
+        { label: 'Point in time: as of 25 Aug 2026, 13:12 UTC',
           hint: 'Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked.',
           params: { pretend_date: '2026-08-25', pretend_time: '13:12' } },
       ],
@@ -45,7 +46,7 @@ const ENDPOINTS = [
     id: 'chart',
     path: '/api/v1/market/chart',
     title: 'Chart payload',
-    desc: "Candles plus the account's own trades on that instrument — entry, stop and target, each flagged in_range when it falls inside the candles' price band. This is what the chat renders as a live chart; ask it “show me a chart of gold” and it draws this, updating from the tick stream.",
+    desc: "Candles plus the account's own trades on that instrument, entry, stop and target, each flagged in_range when it falls inside the candles' price band. This is what the chat renders as a live chart; ask it “show me a chart of gold” and it draws this, updating from the tick stream.",
     params: [
       { name: 'symbol', example: 'gold', level: R, desc: 'Instrument or nickname.' },
       { name: 'timeframe', example: 'M15', level: O, desc: 'Default M15.' },
@@ -54,7 +55,7 @@ const ENDPOINTS = [
           ...PRETEND,
     ],
       examples: [
-        { label: 'Point in time — as of 25 Aug 2026, 13:12 UTC',
+        { label: 'Point in time: as of 25 Aug 2026, 13:12 UTC',
           hint: 'Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked.',
           params: { pretend_date: '2026-08-25', pretend_time: '13:12' } },
       ],
@@ -89,11 +90,11 @@ export default function MarketDataGuide() {
       <div className="guide">
         <div className="guide-intro card">
           <div className="card-body">
-            <h2 className="card-title">Analysis — Market data</h2>
+            <h2 className="card-title">Analysis: Market data</h2>
             <p className="card-sub">
               OHLC candles and live quotes read directly from the Exness session the trading engine
               already holds open. Unlike the other analysis sources there is no fetcher and no
-              database behind this — candles are always available at source, so every call goes
+              database behind this: candles are always available at source, so every call goes
               live. Ask for an instrument, a timeframe and a count.
             </p>
             {loaded && !apiKey && (
@@ -195,7 +196,7 @@ function CandleExplorer({ apiKey, base }) {
           <>
             <div className="sym-section-title" style={{ marginTop: 6 }}>
               <Activity size={13} strokeWidth={1.75} style={{ verticalAlign: '-2px', marginRight: 6 }} />
-              {data.symbol} · {data.timeframe} · {data.count} candles · {data.from?.slice(0, 16).replace('T', ' ')}
+              <InstrumentFlag symbol={data.symbol} size="sm" /> {data.symbol} · {data.timeframe} · {data.count} candles · {data.from?.slice(0, 16).replace('T', ' ')}
               {' → '}{data.to?.slice(0, 16).replace('T', ' ')}
             </div>
             <Sparkline candles={data.candles} />
@@ -208,7 +209,7 @@ function CandleExplorer({ apiKey, base }) {
                   <span className="candle-time">{c.time.slice(0, 16).replace('T', ' ')}</span>
                   <span>{c.open}</span><span>{c.high}</span><span>{c.low}</span>
                   <span className={c.close >= c.open ? 'candle-up' : 'candle-down'}>{c.close}</span>
-                  <span className="muted">{c.volume ?? '—'}</span>
+                  <span className="muted">{c.volume ?? '-'}</span>
                 </div>
               ))}
             </div>
@@ -224,7 +225,7 @@ function CandleExplorer({ apiKey, base }) {
   )
 }
 
-// Closing prices as a plain SVG path — no chart library, no external requests.
+// Closing prices as a plain SVG path, no chart library, no external requests.
 function Sparkline({ candles }) {
   if (!candles || candles.length < 2) return null
   const closes = candles.map((c) => c.close)

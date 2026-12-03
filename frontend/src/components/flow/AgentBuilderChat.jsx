@@ -17,7 +17,7 @@ export default function AgentBuilderChat({ agentId, onBuilt }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [msgs, setMsgs] = useState([
-    { role: 'ai', text: 'Ask AI to build your agent. Describe what it should watch and decide — '
+    { role: 'ai', text: 'Ask AI to build your agent. Describe what it should watch and decide, '
       + 'e.g. "analyse gold using price, news and sentiment, then give a trade".' },
   ])
   const bodyRef = useRef(null)
@@ -41,7 +41,7 @@ export default function AgentBuilderChat({ agentId, onBuilt }) {
       onBuilt?.(res)
       const n = (res.flow?.nodes || []).length
       setMsgs((m) => [...m, { role: 'ai', text:
-        `Built your agent — ${n} node${n === 1 ? '' : 's'} on the canvas${res.name ? ` ("${res.name}")` : ''}. `
+        `Built your agent: ${n} node${n === 1 ? '' : 's'} on the canvas${res.name ? ` ("${res.name}")` : ''}. `
         + 'Tell me what to change and I\'ll rebuild it.' }])
     } catch (e) {
       setMsgs((m) => [...m, { role: 'ai', text: 'Could not build that: ' + (e.message || 'error') }])

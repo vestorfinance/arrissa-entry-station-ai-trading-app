@@ -3,8 +3,8 @@ TradeLocker broker adapter.
 
 Public surface:
   - dev-key management (app-level partner key, stored on admin_settings)
-  - login()            — connect a user's TradeLocker account (returns tokens+accounts)
-  - TradeLockerTrader  — the canonical Trader adapter (native TL ⇄ canonical shape)
+  - login(), connect a user's TradeLocker account (returns tokens+accounts)
+  - TradeLockerTrader: the canonical Trader adapter (native TL ⇄ canonical shape)
 
 The adapter is the ONLY place that knows TradeLocker's native wire format; the
 rest of the app speaks the canonical trading shape (see broker_base.TraderBase).

@@ -1,23 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import * as Icons from 'lucide-react'
+import { confirmDialog } from '../components/AppDialog.jsx'
+import { moduleIcon } from '../services/sections.js'
 import { Puzzle, Upload, Trash2, Power, PowerOff, RefreshCw, Check, KeyRound,
          ShoppingCart, Download, ExternalLink, AlertTriangle, Search, X,
          Sparkles, ArrowUpCircle, Lock, Copy} from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import * as api from '../services/api.js'
 import * as moduleBus from '../services/moduleBus.js'
+import Loader from '../components/Loader.jsx'
 
 // The Modules page is a shop window and a control panel at once, and the two
 // jobs pull in opposite directions: a shop wants to show you what you do not
 // have, a control panel wants to show you what is running. So each module gets
-// ONE card whose primary button says the single next thing that makes sense —
-// Buy, Install, Activate, Deactivate — and nothing else competes with it.
+// ONE card whose primary button says the single next thing that makes sense,
+// Buy, Install, Activate, Deactivate, and nothing else competes with it.
 
 const GROUPS = [
   { key: 'broker',   label: 'Brokers',  blurb: 'Where your trades actually go. You need at least one.' },
   { key: 'trading',  label: 'Trading',  blurb: 'Things that act on an account.' },
   { key: 'analysis', label: 'Analysis', blurb: 'Data your agents and the assistant can read.' },
-  { key: 'connect',  label: 'Connections', blurb: 'Ways in and out — messaging, notifications, other apps.' },
+  { key: 'connect',  label: 'Connections', blurb: 'Ways in and out, messaging, notifications, other apps.' },
   { key: 'other',    label: 'Installed from a file', blurb: 'Not listed in the store.' },
 ]
 const KNOWN = new Set(GROUPS.map((g) => g.key))
@@ -31,7 +33,7 @@ const toneFor = (m) => m.tone || TONES[
   [...String(m.id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length]
 
 // What a module costs, in three words or fewer. A module with no price is not
-// free — it is bundled, and saying which parent it comes with is the whole
+// free: it is bundled, and saying which parent it comes with is the whole
 // answer to "why can I not buy this on its own".
 const PER = { yearly: '/yr', monthly: '/mo', once: '' }
 
@@ -39,16 +41,16 @@ const priceLabel = (m, nameOf, billing) =>
   m.included_with ? `With ${nameOf(m.included_with)}`
     : m.price_usd === 0 ? 'Free'
     : m.price_usd ? `$${m.price_usd}${PER[billing] ?? '/yr'}`
-    : '—' 
+    : '-' 
 
 // The buyer should never have to type where they are. This instance already
-// knows: it is the host serving this page. Carrying it to the checkout — with
-// the operator's email — means Buy lands on a form that is already filled in,
+// knows: it is the host serving this page. Carrying it to the checkout, with
+// the operator's email: means Buy lands on a form that is already filled in,
 // and the licence binds to the box that asked for it rather than to whatever
 // the buyer typed from memory.
 // The operator's email, held at module scope because BOTH the all-access link
 // (in Modules) and each card's Buy button (in ModuleCard, a different component)
-// need it. Threading a prop through for a prefill is not worth the wiring — and
+// need it. Threading a prop through for a prefill is not worth the wiring, and
 // getting that wiring wrong is exactly what broke this page: the state lived in
 // one component and was read in the other, so every card threw on render.
 let operatorEmail = ''
@@ -62,13 +64,13 @@ function buyLink(url) {
   try {
     const u = new URL(url)
     // The id, not the hostname. `localhost` is every install in the world, so a
-    // licence bound to it is bound to all of them and provable by none — which
+    // licence bound to it is bound to all of them and provable by none, which
     // is what sent people to type a key by hand. Falls back to the host only
     // until the id has loaded.
     u.searchParams.set('instance', instanceId || window.location.host)
     if (operatorEmail) u.searchParams.set('email', operatorEmail)
     // Where to come back to. The id says WHICH box owns the licence and nothing
-    // about how to reach it — different questions, and answering only the first
+    // about how to reach it, different questions, and answering only the first
     // is what left a local buyer on a page of raw JSON with nowhere to go.
     u.searchParams.set('return_url', window.location.origin)
     return u.toString()
@@ -107,7 +109,7 @@ export default function Modules() {
       const d = await api.claimEntitlements()
       // Bought and installed are one state now, so the page has to show the new
       // cards immediately rather than the ones it loaded a second ago.
-      // Repaint whenever anything moved — a module installed, or a licence that
+      // Repaint whenever anything moved, a module installed, or a licence that
       // now covers more than it did. "Owned" changes the card even when there
       // was nothing left to download.
       if (d.installed?.length || d.applied) {
@@ -115,8 +117,8 @@ export default function Modules() {
         if (d.installed?.length) moduleBus.changed()
       }
       setData(d)
-      if (d.installed?.length) setNote(`Purchase applied — ${d.installed.join(', ')} installed and ready.`)
-      else if (d.applied) setNote(`Purchase found and applied${d.claimed?.length ? ` — ${d.claimed.join(', ')}` : ''}. `
+      if (d.installed?.length) setNote(`Purchase applied: ${d.installed.join(', ')} installed and ready.`)
+      else if (d.applied) setNote(`Purchase found and applied${d.claimed?.length ? `, ${d.claimed.join(', ')}` : ''}. `
                              + 'Click Install on what you have bought.')
       else if (loud) setNote(d.reason || 'Nothing new to collect for this instance.')
       return d
@@ -160,30 +162,31 @@ export default function Modules() {
       const d = await claim(false)
       if (dead || d?.applied) return
       // The key on the URL is the fallback, for a box the store cannot reach
-      // back to — behind NAT, on a private name, or simply down at that moment.
+      // back to: behind NAT, on a private name, or simply down at that moment.
       // It is only ever a fallback now, which is the point: the entitlement is
       // the mechanism and the key is the spare.
       if (!fromUrl) return
       try {
         await api.setModuleLicence(fromUrl)
         // The key is only half of it. Somebody who has just paid should not
-        // then be told to press Install — the purchase already said that.
+        // then be told to press Install, the purchase already said that.
         const got = await claim(false)
         setData(await api.moduleCatalog())
         moduleBus.changed()
         setNote(got?.installed?.length
-          ? `Payment received — ${got.installed.join(', ')} installed and ready.`
-          : `Payment received — licence applied${bought ? ` for ${bought}` : ''}.`)
+          ? `Payment received: ${got.installed.join(', ')} installed and ready.`
+          : `Payment received: licence applied${bought ? ` for ${bought}` : ''}.`)
       } catch (e) {
         setErr(`Paid, but the key could not be applied here: ${e.message}. `
-               + `Your key is ${fromUrl} — enter it under Licence.`)
+               + `Your key is ${fromUrl}, enter it under Licence.`)
       }
     })()
     return () => { dead = true }
   }, [claim])
 
   async function act(id, fn, confirmText) {
-    if (confirmText && !window.confirm(confirmText)) return
+    if (confirmText && !await confirmDialog({ title: 'Are you sure?', message: confirmText,
+                                              confirm: 'Continue', danger: true })) return
     setBusy(id); setErr(null); setNote(null)
     try {
       const res = await fn()
@@ -197,7 +200,7 @@ export default function Modules() {
     setBusy('install'); setErr(null); setNote(null)
     try {
       const res = await api.installModule(file)
-      setNote(`${res.name} ${res.version} — ${res.note}`)
+      setNote(`${res.name} ${res.version}, ${res.note}`)
       load(); moduleBus.changed()
     } catch (e) { setErr(e.message) } finally { setBusy(null) }
   }
@@ -206,7 +209,7 @@ export default function Modules() {
   const running = mods.filter((m) => m.installed && m.enabled).length
 
   // Search what a person would actually type: the name, the id, or a word from
-  // the blurb. Not the group — that is what the headings are for.
+  // the blurb. Not the group: that is what the headings are for.
   // A bundled module names its parent, which may be a MODULE (hmr → exness) or
   // a BUNDLE (news → market-data). Both have names; neither should surface as a
   // slug on a card.
@@ -241,7 +244,7 @@ export default function Modules() {
         {/* Whether an entitled update arrives on its own. The cards say
             "v1.0.2 available" either way; this is the difference between a
             button somebody has to come here and find, and a fix that lands
-            while nobody is looking. Self-hosted only — the hosted service is
+            while nobody is looking. Self-hosted only: the hosted service is
             deployed, not updated from its own store. */}
         {upd && (
           <div className="mod-auto">
@@ -258,7 +261,7 @@ export default function Modules() {
             </label>
             {/* Everything eligible, now. The per-module buttons are still
                 there and still right for taking one; this is for the case the
-                page usually presents — several at once, all entitled, and no
+                page usually presents: several at once, all entitled, and no
                 reason to press them one at a time. */}
             {upd.count > 0 && upd.modules?.some((m) => m.can_update) && (
               <button className="btn btn--primary btn--sm" disabled={busy === '*'}
@@ -267,7 +270,7 @@ export default function Modules() {
                         const n = (r.took || []).length
                         setNote(n
                           ? `${n} module${n === 1 ? '' : 's'} updated`
-                            + (r.restarting ? ' — restarting to apply, reload in a moment.' : '.')
+                            + (r.restarting ? 'restarting to apply, reload in a moment.' : '.')
                           : 'Nothing to update.')
                         return r
                       })}>
@@ -281,7 +284,7 @@ export default function Modules() {
                   + 'and only while the instance is idle.'
                 : 'Updates wait for you to press the button on each module.'}
               {upd.blocked > 0 && (
-                <> {upd.blocked} update{upd.blocked === 1 ? '' : 's'} held back — the subscription lapsed.</>
+                <> {upd.blocked} update{upd.blocked === 1 ? '' : 's'} held back: the subscription lapsed.</>
               )}
             </span>
           </div>
@@ -291,7 +294,7 @@ export default function Modules() {
         {note && <div className="alert alert--ok"><Check size={14} strokeWidth={2} /> {note}</div>}
         {data?.error && (
           <div className="alert">
-            <AlertTriangle size={14} strokeWidth={2} /> {data.error} — prices and one-click install
+            <AlertTriangle size={14} strokeWidth={2} /> {data.error}, prices and one-click install
             are unavailable, but everything already installed still works.
           </div>
         )}
@@ -311,7 +314,7 @@ export default function Modules() {
                 {busy === 'install' ? 'Installing…' : 'Install a module'}
               </span>
               <span className="mod-install-sub">
-                Drop a <code>.zip</code> here or choose a file — signature-checked before anything
+                Drop a <code>.zip</code> here or choose a file, signature-checked before anything
                 is written.
               </span>
             </div>
@@ -348,13 +351,13 @@ export default function Modules() {
                       try {
                         const d = await api.setModuleLicence(licence.trim())
                         setData(d); setShowLicence(false); setLicence('')
-                        setNote(d.has_licence ? 'Licence saved — what it covers is unlocked below.'
+                        setNote(d.has_licence ? 'Licence saved: what it covers is unlocked below.'
                                               : 'Licence cleared.')
                       } catch (e2) { setErr(e2.message) } finally { setBusy(null) }
                     }}>
                 <label className="field">
                   <span className="field-label">
-                    Licence key from entrystation.com — only needed if this instance cannot be
+                    Licence key from entrystation.com, only needed if this instance cannot be
                     reached from the store, or you are moving it to a new server
                   </span>
                   <input className="input" value={licence} placeholder="ES-XXXXX-XXXXX-XXXXX-XXXXX"
@@ -369,7 +372,7 @@ export default function Modules() {
         </section>
 
         {/* Everything, for less than the parts. Only worth showing to someone
-            who does not already own it — an offer to buy what you have is an
+            who does not already own it, an offer to buy what you have is an
             advert, not an offer. The numbers come from the catalogue, so a
             price change anywhere cannot leave this quoting a stale saving. */}
         {(() => {
@@ -382,7 +385,7 @@ export default function Modules() {
               <span className="mod-allaccess-icon"><Sparkles size={20} strokeWidth={1.8} /></span>
               <span className="mod-allaccess-main">
                 <span className="mod-allaccess-title">
-                  {all.name} — every paid module, {all.discount_pct}% off
+                  {all.name}, every paid module, {all.discount_pct}% off
                 </span>
                 <span className="mod-allaccess-sub">
                   {all.tagline} Bought separately that is ${all.full_price_usd}
@@ -400,7 +403,7 @@ export default function Modules() {
           )
         })()}
 
-        {!data && <p className="muted">Reading the catalogue…</p>}
+        {!data && <Loader label="Reading the catalogue" />}
 
         {data && q && shown.length === 0 && (
           <p className="muted" style={{ textAlign: 'center', padding: '18px 0' }}>
@@ -444,7 +447,7 @@ export default function Modules() {
 }
 
 function ModuleCard({ m, busy, act, nameOf, billing }) {
-  const Icon = Icons[m.icon] || Puzzle
+  const Icon = moduleIcon(m.icon)
   const installed = m.installed
   const on = installed && m.enabled
   const failed = ['failed', 'unmet', 'invalid'].includes(m.status)

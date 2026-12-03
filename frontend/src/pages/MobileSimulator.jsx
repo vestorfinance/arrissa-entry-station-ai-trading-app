@@ -9,7 +9,7 @@ import {
   Smartphone,
 } from 'lucide-react'
 
-// Phone presets — CSS pixel viewports, portrait. The frame is scaled to fit the
+// Phone presets: CSS pixel viewports, portrait. The frame is scaled to fit the
 // window with a transform, which leaves the iframe's own layout viewport at the
 // exact size below, so media queries / window.innerWidth inside stay mobile.
 const DEVICES = [
@@ -92,7 +92,7 @@ export default function MobileSimulator() {
       const loc = frameRef.current?.contentWindow?.location
       if (loc) setAddress(loc.pathname + loc.search + loc.hash)
     } catch {
-      /* cross-origin (shouldn't happen) — leave the address as typed */
+      /* cross-origin (shouldn't happen), leave the address as typed */
     }
   }
 

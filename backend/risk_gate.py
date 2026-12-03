@@ -1,6 +1,6 @@
 """The check between pressing BUY and the order going out.
 
-The brief was "optimised for entering without asking" — so the expensive part of
+The brief was "optimised for entering without asking", so the expensive part of
 this file is the part that decides there is NOTHING to say. When a trade fits the
 trader's own rules it goes straight out: no modal, no model, no round trip. That
 is the common case and it has to feel like a button, not an interview.
@@ -8,8 +8,8 @@ is the common case and it has to feel like a button, not an interview.
 So the gate is DETERMINISTIC and the agent is an ADVISOR, not a gatekeeper. Size,
 drawdown and session are arithmetic against settings the trader wrote down; an
 LLM in that path would add latency and cost to every click and could refuse a
-trade for a reason nobody can audit. Only once something is actually wrong — or a
-materially better size exists — is a model asked to explain it, and then exactly
+trade for a reason nobody can audit. Only once something is actually wrong, or a
+materially better size exists, is a model asked to explain it, and then exactly
 once, with a concrete alternative rather than a discussion.
 
 `reason` on every issue is written for the person, not the log. It appears in the
@@ -30,7 +30,7 @@ def settings_for(user_id, account="") -> dict:
 
     Per-account overrides exist so a funded account can be governed differently
     from a demo, and a missing field on the override inherits rather than
-    resetting to nothing — half a rule is not a rule."""
+    resetting to nothing: half a rule is not a rule."""
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT * FROM risk_settings WHERE user_id = %s AND account IN ('', %s)",
@@ -50,7 +50,7 @@ def _money_at(level, vol, planned):
 
     The engine prices its plan at the size IT chose, so the number attached to a
     stop is only true for that size. Money scales linearly with lots, so the
-    trader's own volume is a ratio away — and showing the plan's figure next to a
+    trader's own volume is a ratio away, and showing the plan's figure next to a
     different lot count would be quietly wrong in the one place it matters."""
     if not isinstance(level, dict) or not planned:
         return None
@@ -65,7 +65,7 @@ def _money_at(level, vol, planned):
 
 def _level(v):
     """The engine returns sl/tp as a rich dict (price, distance, money, basis).
-    Everything downstream — the modal, the order — wants the PRICE. Passing the
+    Everything downstream: the modal, the order, wants the PRICE. Passing the
     dict through renders as an object in React and reaches place_order as a
     non-number, so it is flattened once, here, rather than at each caller."""
     if isinstance(v, dict):
@@ -102,7 +102,7 @@ def _in_hours(cfg) -> tuple:
 
 
 def _realised(trader, since) -> float:
-    """Closed P/L since `since`, in account currency. 0.0 if it cannot be read —
+    """Closed P/L since `since`, in account currency. 0.0 if it cannot be read,
     a drawdown rule must never BLOCK a trade because history was unavailable."""
     try:
         rows = trader.closed_trades(since=since.isoformat()) or []
@@ -137,7 +137,7 @@ def _drawdown_issues(trader, cfg, basis_amt) -> list:
             out.append({
                 "code": key, "severity": "block",
                 "title": f"Your {label} loss limit is already reached",
-                "reason": (f"You are down {abs(pl):,.2f} {label} — {used_pct:.1f}% of the account, "
+                "reason": (f"You are down {abs(pl):,.2f} {label}, {used_pct:.1f}% of the account, "
                            f"and your limit is {float(limit):.1f}%. This trade would be taken "
                            f"past a line you set yourself."),
             })
@@ -191,7 +191,7 @@ def check(user_id, account, symbol, side, volume, *, sl=None, tp=None) -> dict:
                     "title": f"That is {over:.1f}× your usual size",
                     "reason": (f"At {volume} lots with a {style} stop this risks about "
                                f"{abs(float((plan.get('sl') or {}).get('money') or 0)) * float(volume) / want:,.2f} "
-                               f"— your rule is {float(risk_pct):.2f}% of {basis}, which is "
+                               f"your rule is {float(risk_pct):.2f}% of {basis}, which is "
                                f"{want} lots here."),
                 })
                 suggestion = {"volume": want,
@@ -200,7 +200,7 @@ def check(user_id, account, symbol, side, volume, *, sl=None, tp=None) -> dict:
                               "reward_money": _money_at(plan.get("tp"), want, want),
                               "reason": f"{want} lots keeps this trade at your {float(risk_pct):.2f}%."}
             elif want > 0 and not sl:
-                # Not an issue — a free improvement. Offered, never enforced.
+                # Not an issue: a free improvement. Offered, never enforced.
                 suggestion = {"volume": float(volume),
                               "sl": _level(plan.get("sl")), "tp": _level(plan.get("tp")),
                               "risk_money": _money_at(plan.get("sl"), volume, want),
@@ -214,7 +214,7 @@ def check(user_id, account, symbol, side, volume, *, sl=None, tp=None) -> dict:
                                      f"The trade is not blocked, but it is unchecked."})
 
     blocking = [i for i in issues if i["severity"] == "block"]
-    # What the trade in front of them is worth either way, at THEIR size — the
+    # What the trade in front of them is worth either way, at THEIR size, the
     # question anybody actually has before pressing the button.
     outcome = None
     if plan:
@@ -229,7 +229,7 @@ def check(user_id, account, symbol, side, volume, *, sl=None, tp=None) -> dict:
 
     # Everything the browser needs to turn MONEY into a PRICE by itself.
     # Money and distance are linear in each other, so with the per-price-unit
-    # value the modal can retarget a stop as fast as somebody types — a round
+    # value the modal can retarget a stop as fast as somebody types, a round
     # trip per keystroke would make editing an amount feel broken.
     pricing = None
     try:
@@ -260,7 +260,7 @@ def check(user_id, account, symbol, side, volume, *, sl=None, tp=None) -> dict:
 
 
 def advise(user_id, ctx, message="") -> dict:
-    """One short reply from the Risk Settings agent — only ever called when the
+    """One short reply from the Risk Settings agent, only ever called when the
     deterministic gate already found something, or when the trader answers back.
 
     A model is not in the path of a good trade. It is in the path of a

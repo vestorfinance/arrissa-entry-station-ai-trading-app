@@ -7,12 +7,14 @@ import AnalysisModelPicker from '../components/AnalysisModelPicker.jsx'
 import * as store from '../services/agents.js'
 import * as api from '../services/api.js'
 import { backdrop } from '../services/backdrop.js'
+import { Skeleton } from '../components/Loader.jsx'
 
 const STATUS_TONE = { draft: 'pill--muted', active: 'pill--ok', paused: 'pill--warn' }
 
 export default function AnalysisAgents() {
   const navigate = useNavigate()
-  const [agents, setAgents] = useState([])
+  // Drawn at once from the last list seen; null only the first time ever.
+  const [agents, setAgents] = useState(() => api.peekAnalysisAgents() ?? null)
   const [admin, setAdmin] = useState(false)
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState(null)   // agent pending delete confirmation
@@ -31,7 +33,7 @@ export default function AnalysisAgents() {
     try {
       await store.setPublic(a.id, !a.public)
       setNotice({ type: 'ok', text: a.public ? `“${a.name}” is private again.`
-        : `“${a.name}” is now public — every user can run it.` })
+        : `“${a.name}” is now public, every user can run it.` })
       load()
     } catch (err) {
       setNotice({ type: 'danger', text: err.message })
@@ -123,7 +125,9 @@ export default function AnalysisAgents() {
                 {notice.text}
               </div>
             )}
-            {agents.length === 0 ? (
+            {agents === null ? (
+              <Skeleton cards />
+            ) : agents.length === 0 ? (
               <div className="agents-empty">
                 <Workflow size={26} strokeWidth={1.5} />
                 <div className="agents-empty-title">No analysis agents yet</div>
@@ -162,15 +166,15 @@ export default function AnalysisAgents() {
                               className={'pill pill--switch ' + (a.public ? 'pill--ok' : 'pill--muted')}
                               style={{ cursor: 'pointer' }}
                               title={a.public
-                                ? 'Public — every user can run this agent. Click to make it private.'
-                                : 'Private — only you can run it. Click to make it public.'}
+                                ? 'Public: every user can run this agent. Click to make it private.'
+                                : 'Private: only you can run it. Click to make it public.'}
                               onClick={(e) => togglePublic(e, a)}>
                           {a.public ? <Globe size={12} strokeWidth={2} /> : <Lock size={12} strokeWidth={2} />}
                           {a.public ? 'Public' : 'Private'}
                         </span>
                       ) : a.public ? (
                         <span className="pill pill--ok pill--switch"
-                              title="Public — you can run it, only its owner edits it">
+                              title="Public: you can run it, only its owner edits it">
                           <Globe size={12} strokeWidth={2} /> Public
                         </span>
                       ) : null}

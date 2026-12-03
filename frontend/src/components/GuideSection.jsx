@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import * as Icons from 'lucide-react'
+import { Eye, ExternalLink, Activity } from 'lucide-react'
+import { moduleIcon } from '../services/sections.js'
+import InstrumentFlag from './InstrumentFlag.jsx'
+import FlaggedText from './FlaggedText.jsx'
+import { currencyFlag } from '../data/flags.js'
 import { Link } from 'react-router-dom'
+import { backdrop } from '../services/backdrop.js'
 
 // The live parts of a module guide, drawn from DATA rather than code.
 //
@@ -8,7 +13,7 @@ import { Link } from 'react-router-dom'
 // widgets: one that loads by itself and refreshes (a live table, a latest list),
 // and one with an input that loads on submit (look up a symbol, explore by
 // filter). So those are the two, described in guide.json, and a module author
-// writes JSON instead of React — which is the only way a ZIP can add a page to
+// writes JSON instead of React, which is the only way a ZIP can add a page to
 // a bundle that was built without it.
 //
 // A section that needs something genuinely bespoke is not served by this, and
@@ -23,14 +28,14 @@ function fill(tpl, ctx) {
   if (!tpl) return ''
   return String(tpl).replace(/\{([\w.]+)\}/g, (_, p) => {
     const v = pick(ctx, p)
-    return v == null ? '—' : String(v)
+    return v == null ? '-' : String(v)
   })
 }
 
 // ── value formatting ──────────────────────────────────────────────────────────
 function format(value, col) {
   const { format: f = 'text', digits = 2, limit = 5 } = col || {}
-  if (value == null || value === '') return '—'
+  if (value == null || value === '') return '-'
   switch (f) {
     case 'code':
       return <code>{String(value)}</code>
@@ -54,13 +59,52 @@ function format(value, col) {
     }
     case 'badge':
       return <span className="pill">{String(value)}</span>
+    case 'image':
+      return <ImageCell url={String(value)} />
     default:
       return String(value)
   }
 }
 
+// A picture in a table: a thumbnail and a button, both opening it right here. The
+// address on its own was something to copy and paste, not something you could see.
+function ImageCell({ url }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return undefined
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [open])
+  return (
+    <>
+      <span className="guide-image">
+        <button type="button" className="guide-image-thumb" onClick={() => setOpen(true)} title="View">
+          <img src={url} alt="" loading="lazy" />
+        </button>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen(true)}>
+          <Eye size={14} /> View
+        </button>
+      </span>
+      {open && (
+        <div className="modal-overlay guide-image-view" {...backdrop(() => setOpen(false))}>
+          <div className="guide-image-frame">
+            <img src={url} alt="" />
+            <div className="guide-image-bar">
+              <a className="btn btn--ghost btn--sm" href={url} target="_blank" rel="noreferrer">
+                <ExternalLink size={14} /> Open full size
+              </a>
+              <button type="button" className="btn btn--primary btn--sm" onClick={() => setOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 // A column may colour itself by the sign of its own number, which is the one
-// piece of meaning worth expressing declaratively — up is up everywhere.
+// piece of meaning worth expressing declaratively, up is up everywhere.
 function toneClass(value, col) {
   if (col?.tone !== 'sign' || !Number.isFinite(+value)) return ''
   return +value > 0 ? 'stat-ok' : +value < 0 ? 'stat-bad' : ''
@@ -70,12 +114,12 @@ function toneClass(value, col) {
  * A button a guide declares.
  *
  * A guide that documents a capability should also be able to point at the place
- * you USE it — reading how the TradeLocker module works and then having to go
+ * you USE it, reading how the TradeLocker module works and then having to go
  * hunting for where to connect an account is a documentation page failing at the
  * one job it had.
  */
 export function GuideAction({ action }) {
-  const Icon = Icons[action.icon] || null
+  const Icon = action.icon ? moduleIcon(action.icon, null) : null
   const cls = 'btn ' + (action.primary === false ? 'btn--ghost' : 'btn--primary')
   const inner = (
     <>
@@ -110,7 +154,7 @@ export default function GuideSection({ section, apiKey, base }) {
   if (section.type === 'steps') {
     // Filled in, not left as placeholders. A configuration somebody has to edit
     // in two places before it works is a configuration they get wrong once and
-    // then blame the product for — and both values are already known here: the
+    // then blame the product for, and both values are already known here: the
     // address they are reading this on, and their own key.
     const fill = (t) => String(t || '')
       .replaceAll('{origin}', window.location.origin)
@@ -188,7 +232,7 @@ export default function GuideSection({ section, apiKey, base }) {
   }, [ready, call, section.status])
 
   // A section with no inputs loads itself, and keeps itself current if it asked
-  // to. One with inputs waits — firing a search the user has not typed yet is
+  // to. One with inputs waits, firing a search the user has not typed yet is
   // just a wasted call against their quota.
   useEffect(() => {
     if (manual) { loadStatus(); return }
@@ -198,7 +242,7 @@ export default function GuideSection({ section, apiKey, base }) {
     return () => clearInterval(t)
   }, [manual, load, loadStatus, section.refresh_seconds])
 
-  const Icon = Icons[section.icon] || Icons.Activity
+  const Icon = moduleIcon(section.icon, Activity)
   const rows = (() => {
     if (!data) return null
     const r = section.rows ? pick(data, section.rows) : data
@@ -208,6 +252,7 @@ export default function GuideSection({ section, apiKey, base }) {
   const st = section.status
   const healthy = st && status ? !!pick(status, st.ok || 'healthy') : null
   const statusError = st && status ? pick(status, st.error || 'last_error') : null
+  const statusNote = st && status ? pick(status, st.note || 'note') : null
 
   return (
     <section className="card">
@@ -281,9 +326,27 @@ export default function GuideSection({ section, apiKey, base }) {
         {statusError && (
           <div className="alert alert--warn" style={{ marginTop: 12 }}>Last fetch error: {statusError}</div>
         )}
+        {statusNote && !statusError && (
+          <p className="card-sub" style={{ marginTop: 12 }}>{statusNote}</p>
+        )}
       </div>
     </section>
   )
+}
+
+// The icon a table cell earns from what its column holds: an instrument, or a currency.
+function CellMark({ col, value }) {
+  if (value == null || value === '') return null
+  if (/^(symbol|instrument|pair)$/i.test(col)) {
+    return <><InstrumentFlag symbol={String(value)} size="sm" />{' '}</>
+  }
+  if (/^currency$/i.test(col)) {
+    const f = currencyFlag(value)
+    if (f) {
+      return <><span className="inst-flags inst-flags--sm" title={f.label}><img className="inst-flag" src={f.src} alt="" loading="lazy" /></span>{' '}</>
+    }
+  }
+  return null
 }
 
 function RowTable({ rows, columns }) {
@@ -300,7 +363,10 @@ function RowTable({ rows, columns }) {
                 const v = pick(r, c.key)
                 return (
                   <td key={c.key} className={[toneClass(v, c), c.muted ? 'muted' : ''].filter(Boolean).join(' ')}>
-                    {format(v, c)}
+                    <CellMark col={c.key} value={v} />
+                    {/symbols$/i.test(c.key) && v != null
+                      ? <FlaggedText>{Array.isArray(v) ? v.join(', ') : String(v)}</FlaggedText>
+                      : format(v, c)}
                   </td>
                 )
               })}
@@ -318,7 +384,7 @@ function ItemList({ rows, item }) {
       {rows.map((r, i) => (
         <div className="guide-item" key={r.id ?? r.url ?? i}>
           <div className="guide-item-head">
-            <span className="guide-item-title">{fill(item.title || '{title}', r)}</span>
+            <span className="guide-item-title"><FlaggedText>{fill(item.title || '{title}', r)}</FlaggedText></span>
             {item.badge && pick(r, item.badge.replace(/[{}]/g, '')) != null && (
               <span className="pill">{fill(item.badge, r)}</span>
             )}

@@ -1,8 +1,8 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Mail, MessageCircle } from 'lucide-react'
 import { useAppName } from '../services/appConfig.js'
 
-// Registrations are currently disabled — the signup form is kept but this screen
+// Registrations are currently disabled, the signup form is kept but this screen
 // is shown instead (see REGISTRATIONS_ENABLED in App.jsx). Flip that flag to
 // re-open registration.
 export default function InviteOnly() {
@@ -10,7 +10,7 @@ export default function InviteOnly() {
   const appName = useAppName()
   return (
     <div className="auth-wrap">
-      <div className="auth-topbrand">{appName}</div>
+      <Link className="auth-topbrand" to="/">{appName}</Link>
 
       <div className="auth-card">
         <div className="auth-head">

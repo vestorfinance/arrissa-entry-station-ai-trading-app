@@ -1,4 +1,4 @@
-// The single "active account" shared across the interface — the live panel's
+// The single "active account" shared across the interface, the live panel's
 // selected tab and the chat composer's account picker read/write this, so a change
 // in one place shows up in the other instantly, and it's remembered across reloads
 // (localStorage) and becomes the backend trading default too. Mirrors devmode.js.
@@ -27,7 +27,7 @@ export function setActiveAccount(num, { broker, persistBackend = true } = {}) {
   }
 }
 
-// React hook — re-renders when the active account changes (this tab or another).
+// React hook: re-renders when the active account changes (this tab or another).
 export function useActiveAccount() {
   const [a, setA] = useState(getActiveAccount())
   useEffect(() => {

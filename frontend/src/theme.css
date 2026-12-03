@@ -1,6 +1,6 @@
 /* ── tones ─────────────────────────────────────────────────
    The accent colours every status in the app is drawn in. They were picked as
-   pastels because the app was dark-only, and a pastel on white is a rumour —
+   pastels because the app was dark-only, and a pastel on white is a rumour,
    ok/warn/bad all landed under 2:1 against the page in light theme, which is
    why badges and labels "went too light".
    Each tone is now named by MEANING and given a value per theme: the pastel on
@@ -46,7 +46,7 @@
 
   --radius: 30px;
   --radius-sm: 12px;
-  --radius-card: 18px;   /* every card corner — one knob, not six literals */
+  --radius-card: 18px;   /* every card corner: one knob, not six literals */
   --radius-pill: 999px;
   --sidebar-w: 270px;
   --topbar-h: 64px;
@@ -55,7 +55,7 @@
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
     Arial, sans-serif;
 
-  /* the app follows the OS light/dark setting automatically (no toggle) —
+  /* the app follows the OS light/dark setting automatically (no toggle),
      this makes native controls (selects, scrollbars) match too */
   color-scheme: light dark;
 }
@@ -69,7 +69,7 @@
 
 /* DESIGN RULES
    1. Inputs + buttons + badges are PILLS (--radius-pill). Cards/rows are rounded.
-   2. NO borders/outlines anywhere — separation comes from background elevation. */
+   2. NO borders/outlines anywhere: separation comes from background elevation. */
 
 * {
   box-sizing: border-box;
@@ -77,6 +77,11 @@
   padding: 0;
   border: 0;
 }
+/* Form controls do not inherit the page's font by default: a button with no
+   font of its own drew in the browser's (the chat's suggestion chips were in
+   Arial beside everything else). Family only, so sizes and weights set on a
+   control stay; any class that names a font still wins. */
+button, input, select, textarea { font-family: inherit; }
 
 html,
 #root {
@@ -86,7 +91,7 @@ html,
    match the app background instead of showing default bands on navigation. */
 html { background: var(--bg-primary); }
 
-/* Lock the page to the viewport so Safari can't rubber-band the whole shell — the
+/* Lock the page to the viewport so Safari can't rubber-band the whole shell, the
    app scrolls inside its own panes (.app-main etc.), never the body.
    NOTE: do NOT use `position: fixed` on the body here. On iOS a fixed body is
    sized to the static layout viewport, so when Safari's toolbar shows/hides the
@@ -99,7 +104,7 @@ body {
 }
 body {
   height: 100vh;      /* fallback */
-  height: 100dvh;     /* dynamic viewport — no fixed-body toolbar mismatch */
+  height: 100dvh;     /* dynamic viewport: no fixed-body toolbar mismatch */
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font);
@@ -107,7 +112,7 @@ body {
   line-height: 1.5;
 }
 
-/* Thin, theme-aware scrollbars everywhere — no fat native (esp. Windows) bars.
+/* Thin, theme-aware scrollbars everywhere, no fat native (esp. Windows) bars.
    The track is transparent so only a subtle thumb shows. */
 * {
   scrollbar-width: thin;
@@ -118,7 +123,7 @@ body {
 *::-webkit-scrollbar-thumb { background: var(--bg-tertiary); border-radius: 8px; }
 *::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
 
-/* Fully hide the scrollbar on inner UI panels (still scrollable) — keeps the
+/* Fully hide the scrollbar on inner UI panels (still scrollable), keeps the
    interface clean; the chat-history recents especially. */
 .chat-history,
 .live-positions,
@@ -152,12 +157,12 @@ a {
 }
 /* Buttons are the page's own ink, inverted. No accent.
    ------------------------------------------------------------------
-   PRIMARY is solid: white on the dark theme, black on the light one — literally
+   PRIMARY is solid: white on the dark theme, black on the light one, literally
    black-or-white rather than a colour standing in for emphasis.
 
    SECONDARY is outlined. It cannot be a grey fill: in dark theme a #2d2d2d
    button on a #262626 surface is 1.1:1, which is not a subtle button but an
-   invisible one — that is why the old rule made it WHITE and gave primary the
+   invisible one: that is why the old rule made it WHITE and gave primary the
    accent instead. With primary taking the white, the outline is what keeps the
    two apart, and it does it without introducing a hue.
 
@@ -173,7 +178,7 @@ a {
   cursor: not-allowed;
 }
 
-/* secondary — the default */
+/* secondary: the default */
 .btn,
 :root[data-theme="dark"] .btn {
   background: transparent;
@@ -186,7 +191,7 @@ a {
   color: var(--text-primary);
 }
 
-/* primary — solid, inverted */
+/* primary: solid, inverted */
 .btn--primary,
 :root[data-theme="dark"] .btn--primary {
   background: var(--text-primary);
@@ -200,18 +205,25 @@ a {
   opacity: 0.85;
 }
 
-/* ghost — no fill and no outline, for a tertiary action beside the other two */
+/* ghost: a soft fill and no outline, for a tertiary action beside the other two. The fill is
+   mixed from the text colour over whatever is behind it, so it shows on any card. It used to be
+   transparent, which on a card is just words: nothing said it could be pressed. */
 .btn--ghost,
 :root[data-theme="dark"] .btn--ghost {
-  background: transparent;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
   color: var(--text-primary);
   box-shadow: none;
 }
 .btn--ghost:hover,
 :root[data-theme="dark"] .btn--ghost:hover {
-  background: color-mix(in srgb, var(--text-primary) 10%, var(--bg-primary));
+  background: color-mix(in srgb, var(--text-primary) 16%, transparent);
   color: var(--text-primary);
 }
+/* An icon needs no plate of its own until it is pointed at. */
+.btn--ghost.btn--icon,
+:root[data-theme="dark"] .btn--ghost.btn--icon { background: transparent; }
+.btn--ghost.btn--icon:hover,
+:root[data-theme="dark"] .btn--ghost.btn--icon:hover { background: color-mix(in srgb, var(--text-primary) 12%, transparent); }
 
 /* danger keeps its colour. It is the one button whose meaning IS the colour, and
    a delete that looks like every other button is a delete somebody presses by
@@ -396,6 +408,36 @@ a {
 .auth-alt { text-align: center; font-size: 13.5px; color: var(--text-secondary); margin: 2px 0 0; }
 
 /* invite-only screen */
+/* A self-hosted box that cannot be used yet (pages/InstanceTrouble.jsx). Wider
+   than the sign-in card: the commands are long and should read on one line. */
+.trouble-card { max-width: 640px; }
+.trouble-body { display: flex; flex-direction: column; gap: 12px; }
+.trouble-p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+.trouble-code { position: relative; }
+.trouble-code pre {
+  margin: 0; padding: 16px 18px; padding-right: 96px;
+  background: var(--input-bg); border-radius: 14px; overflow-x: auto;
+}
+.trouble-code code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; line-height: 1.65; white-space: pre; color: var(--text-primary);
+}
+.trouble-copy {
+  position: absolute; top: 10px; right: 10px;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 12px; border: 0;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 14%, var(--input-bg));
+  color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.trouble-copy:hover { background: color-mix(in srgb, var(--text-primary) 22%, var(--input-bg)); }
+.trouble-wait {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 4px 0 0; font-size: 13px; color: var(--text-secondary);
+}
+.trouble-spin { animation: spin 1.4s linear infinite; }
+.trouble-link { text-align: center; font-size: 13px; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+
 .invite-box { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 20px; }
 .invite-lead { font-size: 14px; color: var(--text-secondary); margin: 0 0 2px; }
 .invite-line {
@@ -491,7 +533,7 @@ a {
   flex: none;
   display: flex;
   flex-direction: column;
-  background: var(--bg-primary);   /* pitch black (dark) / white (light) — matches the content pane */
+  background: var(--bg-primary);   /* pitch black (dark) / white (light), matches the content pane */
   border-right: 1px solid var(--bg-tertiary);   /* desktop divider (sidebar == content bg); removed on mobile */
   padding: 10px 14px;
   transition: width 0.18s ease;
@@ -503,7 +545,7 @@ a {
   padding: 6px 8px 18px;
 }
 .brand-home { flex: 1; }
-/* Collapse control, top-right of the sidebar. Ghost until you reach for it —
+/* Collapse control, top-right of the sidebar. Ghost until you reach for it,
    it sits beside the wordmark, and a solid button there would compete with it. */
 .sidebar-toggle {
   flex: none;
@@ -589,13 +631,13 @@ button.nav-item {
   width: 100%;
   background: transparent;
   /* font-FAMILY only. `font: inherit` was fixing the browser's default button
-     face, but the shorthand resets size and weight with it — and being more
+     face, but the shorthand resets size and weight with it, and being more
      specific than .nav-item, it beat them, leaving "More…" at the inherited
      16px/400 beside 14px/500 siblings. */
   font-family: inherit;
   text-align: left;
 }
-/* keep the accent background on an ACTIVE button item (e.g. "More…") — otherwise
+/* keep the accent background on an ACTIVE button item (e.g. "More…"), otherwise
    button.nav-item's transparent bg wins over .nav-item--active and the white text
    becomes invisible on the light sidebar */
 button.nav-item.nav-item--active { background: var(--accent); color: #fff; }
@@ -656,7 +698,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
   background: var(--bg-secondary);
   border: none;
   border-radius: var(--radius-card);
-  /* hidden scrollbar — clean */
+  /* hidden scrollbar: clean */
   scrollbar-width: none;
 }
 .dd-menu::-webkit-scrollbar { width: 0; height: 0; display: none; }
@@ -679,11 +721,13 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
   white-space: nowrap;
 }
 .dd-opt-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dd-opt-check { flex: none; color: var(--accent); }
+/* --accent is a fill. At #0e00ff it cannot be read as text on a dark surface (about 1.5:1), so
+   the chosen option is the page's own ink, in bold, with its tick. */
+.dd-opt-check { flex: none; color: var(--text-primary); }
 .dd-opt:hover { background: var(--bg-tertiary); }
-.dd-opt--on { color: var(--accent); font-weight: 600; }
+.dd-opt--on { color: var(--text-primary); font-weight: 600; }
 
-/* "More…" flyout — guides + secondary pages, opens to the right of the sidebar */
+/* "More…" flyout: guides + secondary pages, opens to the right of the sidebar */
 .more-wrap { position: relative; }
 .nav-chevron-r { margin-left: auto; transition: transform 0.15s ease; }
 .nav-chevron-r.open { transform: rotate(90deg); }
@@ -701,7 +745,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
      gutter. A tall screen shows the whole list; only a screen genuinely too
      short for it scrolls. */
   max-height: calc(100vh - 20px);        /* fallback for old browsers */
-  max-height: calc(100dvh - 20px);       /* dynamic viewport — mobile chrome */
+  max-height: calc(100dvh - 20px);       /* dynamic viewport: mobile chrome */
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -713,7 +757,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
   z-index: 80;
 }
 .more-popup .nav-item { padding: 7px 12px; }
-/* A section heading, and it has to LOOK like one — sat next to the links it
+/* A section heading, and it has to LOOK like one, sat next to the links it
    introduces, an icon made it read as another row you could click. So: no icon
    (rows have icons, headings do not), smaller and dimmer than the links, and a
    rule that runs off to the right edge. */
@@ -751,7 +795,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
   border-radius: var(--radius-pill);
   padding: 2px 8px;
 }
-/* account + logout inside the mobile drawer — hidden on desktop (topbar has them) */
+/* account + logout inside the mobile drawer, hidden on desktop (topbar has them) */
 .sidebar-user { display: none; }
 .app-body {
   position: relative;
@@ -786,7 +830,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
   gap: 14px;
   /* Never shrinks. Flex items shrink by default, so on a narrow screen a long
      title squeezed this side down and the bell was clipped out of the header
-     entirely — it was never hidden by a rule, just crushed. The title gives way
+     entirely: it was never hidden by a rule, just crushed. The title gives way
      instead; it already ellipsises. */
   flex: none;
 }
@@ -813,7 +857,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
   letter-spacing: 0.02em;
 }
 .topbar-user-name { font-weight: 550; }
-/* account switcher — custom Dropdown in the topbar */
+/* account switcher: custom Dropdown in the topbar */
 .acct-switch .dd-btn {
   height: 36px;
   background: var(--bg-secondary);
@@ -896,7 +940,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
 }
 .settings-stack--wide { max-width: 1100px; }
 
-/* Settings is a set of independent cards, not a sequence — nothing on it has to
+/* Settings is a set of independent cards, not a sequence, nothing on it has to
    be read before anything else. So on a wide screen it runs in two columns at
    twice the width, and each card stays whole. Columns rather than a grid because
    the cards are very different heights: a grid would align them into rows and
@@ -1000,6 +1044,7 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
 .pill--broker .broker-logo { margin-left: -2px; }
 .pill--exness { color: var(--tone-amber); background: rgba(245, 158, 11, 0.16); }
 .pill--tradelocker { color: var(--tone-blue); background: rgba(59, 130, 246, 0.16); }
+.pill--metatrader { color: var(--tone-indigo, #818cf8); background: rgba(99, 102, 241, 0.16); }
 .tl-conn {
   margin-top: 14px;
   padding: 12px;
@@ -1076,19 +1121,19 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
   gap: 10px;
   margin-top: 8px;
 }
-/* stacked form fields in a modal need separation — otherwise the labels, inputs
+/* stacked form fields in a modal need separation, otherwise the labels, inputs
    and action buttons visually fuse together */
 .modal .field { margin-bottom: 14px; }
 .card {
   background: var(--card-bg);
-  /* 30px was the old value and it belongs to a large surface — a modal, the
+  /* 30px was the old value and it belongs to a large surface, a modal, the
      chart window. On a card it reads as a lozenge, and next to the 18px cards
      the page had two different ideas of what a corner is. */
   border-radius: var(--radius-card);
   overflow: hidden;
 }
 /* Card header = icon + title on row 1, subtext FULL-WIDTH below (aligned with the
-   icon at the left edge) — matching the modal header exactly. The title+sub live
+   icon at the left edge), matching the modal header exactly. The title+sub live
    in a wrapper <div>; `display: contents` dissolves that wrapper so its children
    join this grid, letting the subtext span to the left edge instead of being
    indented under the heading. Works with or without an icon. */
@@ -1221,7 +1266,7 @@ select.input {
   margin: 0 auto;
 }
 /* A page of PROSE reads best narrow, which is why .guide is 900px. A page of
-   CARDS does not — at 900px the module grid fits two per row and wastes the
+   CARDS does not: at 900px the module grid fits two per row and wastes the
    rest of the screen. */
 .guide--wide { max-width: 1320px; }
 .callout {
@@ -1566,7 +1611,7 @@ select.input {
   letter-spacing: 0.03em;
   opacity: 0.7;
 }
-/* On mobile the account chips are frosted glass — a translucent background so the
+/* On mobile the account chips are frosted glass, a translucent background so the
    20px backdrop-blur of whatever sits behind them shows through. color-mix keeps
    it theme-aware (translucent --bg-secondary in both light and dark). */
 @media (max-width: 640px) {
@@ -1581,7 +1626,7 @@ select.input {
 }
 
 .chat-scroll {
-  position: absolute;      /* full height — scrolls behind topbar + composer */
+  position: absolute;      /* full height: scrolls behind topbar + composer */
   inset: 0;
   overflow-y: auto;
 }
@@ -1624,7 +1669,7 @@ select.input {
   max-width: 620px;
   transition: opacity 0.18s ease;
 }
-/* only shown when the input is focused — but the space is always reserved
+/* only shown when the input is focused, but the space is always reserved
    (visibility/opacity, not display) so nothing else shifts when it toggles */
 .chat-examples--hidden { opacity: 0; visibility: hidden; pointer-events: none; }
 .chat-example {
@@ -1683,7 +1728,7 @@ select.input {
   white-space: pre-wrap;
 }
 
-/* activity — one small grey status line that cascades thinking + tool calls;
+/* activity: one small grey status line that cascades thinking + tool calls;
    click to expand and see the reasoning and every tool call with its data */
 .activity { width: 100%; }        /* full width so expanded cards are wide */
 .activity-head {
@@ -1721,7 +1766,7 @@ select.input {
   background: var(--card-bg);
 }
 
-/* actions (tool calls) — pill when collapsed, rounded card when expanded */
+/* actions (tool calls), pill when collapsed, rounded card when expanded */
 .action {
   border-radius: var(--radius-pill);
   background: var(--card-bg);
@@ -2077,7 +2122,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   justify-content: center;
   cursor: pointer;
 }
-/* send: solid white circle, black arrow — never ghosted, even when empty */
+/* send: solid white circle, black arrow, never ghosted, even when empty */
 .chat-send--go { background: #fff; color: #000; }
 .chat-send--go:hover { background: #ececec; }
 .chat-send--go:disabled { opacity: 1; background: #fff; color: #000; }
@@ -2105,7 +2150,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* multi-line input → the send button drops to the bottom-right */
 .chat-composer--multiline { align-items: flex-end; }
 
-/* in-input account picker (mobile) — hidden on desktop, where the chips are used */
+/* in-input account picker (mobile), hidden on desktop, where the chips are used */
 .chat-acct-wrap { display: none; flex: none; position: relative; }
 /* desktop: the chips show above the input only while initialising (empty chat);
    once a reply lands (input pinned to the bottom) accounts live in this icon,
@@ -2140,7 +2185,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .chat-acct-opt:hover { background: var(--bg-tertiary); }
 .chat-acct-opt--on { background: rgba(79, 70, 229, 0.16); }
-.chat-acct-check { width: 14px; display: inline-flex; color: var(--accent); }
+.chat-acct-check { width: 14px; display: inline-flex; color: var(--text-primary); }
 .chat-acct-num { flex: 1; }
 .chat-acct-tag { font-size: 10.5px; color: var(--text-secondary); }
 
@@ -2195,7 +2240,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 
 @media (max-width: 640px) {
-  /* hide the example suggestion badges on mobile — too cramped under the input */
+  /* hide the example suggestion badges on mobile, too cramped under the input */
   .chat-examples { display: none; }
 }
 
@@ -2267,13 +2312,13 @@ a.dv-card-title:hover { text-decoration: underline; }
   flex: none;
   display: inline-flex;
   align-items: center;
-  opacity: 0.65;   /* visible by default — touch devices have no hover to reveal it */
+  opacity: 0.65;   /* visible by default: touch devices have no hover to reveal it */
   color: var(--text-secondary);
   transition: opacity 0.15s ease, color 0.15s ease;
 }
 /* Only mouse (hover-capable) devices hide the delete icon until the row is
    hovered. On touch, that hover-reveal made the FIRST tap on a chat count as a
-   hover (revealing the icon) instead of a click — so it took two taps to open a
+   hover (revealing the icon) instead of a click, so it took two taps to open a
    chat. Gating it behind hover:hover means touch taps open on the first tap. */
 @media (hover: hover) {
   .history-del { opacity: 0; }
@@ -2282,7 +2327,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .history-del:hover { color: var(--danger); opacity: 1; }
 
 /* The footer nav is a short list of destinations rather than the day's work, so
-   it sits tighter than the main nav above it. The popup keeps its own spacing —
+   it sits tighter than the main nav above it. The popup keeps its own spacing,
    it is a panel, not part of this column. */
 .nav--foot { flex: none; margin-top: 8px; gap: 1px; }
 .nav--foot > .nav-item,
@@ -2333,7 +2378,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .live-fab:hover { background: var(--accent-hover); transform: translateY(-1px); }
 
-/* standalone floating window — no backdrop, so the app stays fully usable */
+/* standalone floating window: no backdrop, so the app stays fully usable */
 .live-modal {
   position: fixed;
   right: 20px;
@@ -2399,7 +2444,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   animation: ghost-shimmer 1.4s ease infinite;
 }
 @keyframes ghost-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
-/* ghost account chip — reserves the same footprint as a real chip so the row
+/* ghost account chip: reserves the same footprint as a real chip so the row
    doesn't shift when the accounts finish loading */
 .acct-chip--ghost {
   display: inline-block;
@@ -2408,7 +2453,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   border-radius: var(--radius-pill);
   min-width: 116px;
 }
-/* ghost account switcher in the topbar — reserves the switcher's footprint */
+/* ghost account switcher in the topbar, reserves the switcher's footprint */
 .acct-switch-ghost {
   display: inline-block;
   width: 150px;
@@ -2444,7 +2489,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   border-radius: var(--radius-sm);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  background: transparent;            /* rows are transparent — no fill */
+  background: transparent;            /* rows are transparent: no fill */
 }
 .live-row--trade { cursor: pointer; }
 .live-row--trade:hover { background: rgba(255, 255, 255, 0.03); }
@@ -2917,7 +2962,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* ── Risk Settings ─────────────────────────────────────────────── */
 .risk-scopes { display: flex; flex-wrap: wrap; gap: 8px; }
 /* These are pill options in a container that is not .pill-row, so they were
-   picking up none of the shape — a bare button with a broker mark jammed
+   picking up none of the shape, a bare button with a broker mark jammed
    against its label. The scope buttons carry an account, so they get the room
    an account needs. */
 .risk-scopes .pill-opt {
@@ -2989,7 +3034,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .pill-opt--on { background: var(--accent); color: #fff; }
 .pill-opt--on:hover { background: var(--accent-hover); color: #fff; }
 /* higher-specificity so the selected pill's accent wins over `.pill-row .pill-opt`
-   (0,2,0) — otherwise the "on" state never highlights */
+   (0,2,0), otherwise the "on" state never highlights */
 .pill-row .pill-opt--on { background: var(--accent); color: #fff; }
 .pill-row .pill-opt--on:hover { background: var(--accent-hover); color: #fff; }
 
@@ -3011,7 +3056,7 @@ a.dv-card-title:hover { text-decoration: underline; }
    Laid out as a grid rather than a wrapping flex row, because only ONE column
    should ever give ground: the title. minmax(0, 1fr) lets a long agent name
    ellipsise while the buttons keep their full size instead of being shoved off
-   the edge — and below 1180px the controls take a row of their own rather than
+   the edge: and below 1180px the controls take a row of their own rather than
    squeezing the name down to nothing. */
 .flow-bar {
   display: grid;
@@ -3043,7 +3088,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   gap: 8px;
 }
 .flow-save-state { font-size: 12px; white-space: nowrap; padding: 0 2px; }
-/* a control, so it is dressed as one — a bare checkbox and grey text next to a
+/* a control, so it is dressed as one, a bare checkbox and grey text next to a
    row of solid pills reads as something that fell off the page */
 .cot-toggle {
   display: inline-flex; align-items: center; gap: 7px;
@@ -3237,8 +3282,8 @@ a.dv-card-title:hover { text-decoration: underline; }
   line-height: 1.5;
 }
 .node-settings-text {
-  /* A textarea with no width falls back to its `cols` attribute — about 20
-     characters — whatever the panel around it is doing. That is why these sat
+  /* A textarea with no width falls back to its `cols` attribute: about 20
+     characters: whatever the panel around it is doing. That is why these sat
      squashed in the middle of a 300px card instead of filling it. */
   width: 100%;
   min-height: 160px;
@@ -3254,7 +3299,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   resize: vertical;
   outline: none;
 }
-/* Every other control in the panel fills it too — a dropdown or a one-line input
+/* Every other control in the panel fills it too, a dropdown or a one-line input
    that stops short of the edge reads as broken next to a field that does not. */
 .node-settings .input,
 .node-settings-body .input { width: 100%; }
@@ -3325,7 +3370,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 .fnode-icon--news { background: rgba(16, 185, 129, 0.2); color: var(--tone-ok); }
 
-/* React Flow's built-in node styling is light-themed — neutralise it so any
+/* React Flow's built-in node styling is light-themed, neutralise it so any
    node (including a fallback) reads as an app card, never a white box. */
 .react-flow__node-default,
 .react-flow__node-input,
@@ -3342,7 +3387,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .react-flow__node { font-family: var(--font); }
 
-/* Node + palette cards: nothing is indented by the icon — the icon sits on its
+/* Node + palette cards: nothing is indented by the icon, the icon sits on its
    own line and every line below starts at the card's left padding. */
 .fnode-head {
   flex-direction: column;
@@ -3515,7 +3560,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 .fnode-icon--respond { background: rgba(56, 189, 248, 0.2); color: var(--tone-sky); }
 
-/* Descriptions stay on a single line and ellipsize — palette rail and canvas. */
+/* Descriptions stay on a single line and ellipsize, palette rail and canvas. */
 .palette-item-sub,
 .fnode-sub,
 .palette-item-title,
@@ -3547,7 +3592,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* Frosted rather than solid: a toast covers whatever you were reading, so the
    page stays legible-as-shape behind it and the toast reads as temporary. The
    first `background` of each pair is the flat fallback for browsers without
-   color-mix — they get the old opaque look, not a transparent one. */
+   color-mix: they get the old opaque look, not a transparent one. */
 .hmr-toast {
   display: flex; align-items: flex-start; gap: 10px;
   padding: 12px 14px; border-radius: 14px;
@@ -3559,7 +3604,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   animation: hmrToastIn 0.25s ease;
 }
 @keyframes hmrToastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-/* The tint sits ON the frosted card rather than replacing it — a 12% wash over
+/* The tint sits ON the frosted card rather than replacing it, a 12% wash over
    bare blur leaves the title fighting whatever happens to be underneath. */
 .hmr-toast--warn {
   background: rgba(251, 191, 36, 0.12);
@@ -3657,10 +3702,9 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 .fnode-icon--versatile { background: rgba(232, 121, 249, 0.2); color: var(--tone-fuchsia); }
 .fnode-icon--call { background: rgba(56, 189, 248, 0.2); color: var(--tone-sky-2); }
-/* the clock trigger — a warmer amber than the call trigger, so the two entry
+/* the clock trigger: a warmer amber than the call trigger, so the two entry
    points read apart at a glance without either losing its "this starts it" feel */
 .fnode-icon--schedule { background: rgba(217, 119, 6, 0.22); color: var(--tone-orange); }
-.fnode-icon--artificial { background: rgba(139, 92, 246, 0.22); color: var(--tone-violet); }
 
 /* ── module manager ────────────────────────────────────────────────────────── */
 /* The drop zone is the primary action, so it reads as a target rather than a
@@ -3726,7 +3770,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 
 /* ── installing a module ───────────────────────────────────
-   One row, three zones — what this is | what it does | the action. The dashed
+   One row, three zones, what this is | what it does | the action. The dashed
    edge appears only while a file is over it: a permanent dashed box shouts for
    attention it does not need once you know the page. */
 .mod-drop {
@@ -3771,7 +3815,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   .mod-licence { padding-left: 20px; }
 }
 
-/* "Available to this app" — a per-account opt-in, sitting beside the active
+/* "Available to this app", a per-account opt-in, sitting beside the active
    marker because the two are easily confused and the difference matters: one
    says you MAY use this account, the other says use it NOW. */
 .avail {
@@ -3821,7 +3865,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* ── connections ───────────────────────────────────────────
    Everything the app can be joined to. The mark is a CIRCLE: a logo fills it
-   where one exists, the initial stands in where it does not — so an integration
+   where one exists, the initial stands in where it does not, so an integration
    can ship the day it works rather than the day its artwork arrives. */
 .conn-mark {
   flex: none;
@@ -3831,7 +3875,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   overflow: hidden;
 }
 .conn-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* A logo brings its own background — OpenAI's is black, DeepSeek's is white —
+/* A logo brings its own background, OpenAI's is black, DeepSeek's is white,
    and a white one on a light card would have no edge at all. The ring is drawn
    over the image so every mark is a circle you can see, whoever supplied it. */
 .conn-mark::after {
@@ -3842,7 +3886,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .conn-mark { position: relative; }
 
-/* A picture the assistant drew. It is the content, not decoration — full width
+/* A picture the assistant drew. It is the content, not decoration, full width
    up to its natural size, and never a scrollbar. */
 .msg-md img {
   display: block;
@@ -3928,7 +3972,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   .conn-row-actions { width: 100%; margin-left: 0; }
 }
 
-/* light theme: same reasoning as the module cards — a borderless card on white
+/* light theme: same reasoning as the module cards, a borderless card on white
    needs a surface, not an outline */
 [data-theme="light"] .conn-card { background: var(--surface-2); }
 
@@ -3948,7 +3992,7 @@ a.dv-card-title:hover { text-decoration: underline; }
    A grid of cards, each one a module: what it is, what it costs, and the single
    next thing to do about it. */
 /* An update on offer, and one that is out of reach. */
-/* A count on a menu entry. Muted when the updates are all out of reach — it
+/* A count on a menu entry. Muted when the updates are all out of reach, it
    should tell you once, not badger you about something you cannot act on. */
 .nav-badge {
   margin-left: auto;
@@ -3980,7 +4024,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .mod-grid {
   display: grid;
   /* 420px min so a card is wide enough for its blurb to breathe and its
-     provides-pills to sit on one line — three across on a desktop, two on a
+     provides-pills to sit on one line, three across on a desktop, two on a
      laptop, one on a phone. */
   grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
   gap: 14px;
@@ -3992,11 +4036,11 @@ a.dv-card-title:hover { text-decoration: underline; }
   display: flex; flex-direction: column; gap: 10px;
   padding: 18px 20px;
   /* Taller than a row, so it can carry a softer corner than the 12px a
-     two-line row needs — without going to the 30px a full card uses. */
+     two-line row needs: without going to the 30px a full card uses. */
   border-radius: var(--radius-card);
   background: var(--card-bg);
 }
-/* State is said in the footer — "Active", and the button that turns it off —
+/* State is said in the footer, "Active", and the button that turns it off,
    not by washing the whole card in colour. A failed module already shows its
    reason in red; tinting the card behind that only competes with it. */
 
@@ -4039,7 +4083,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin-top: 2px; padding-top: 12px;
 }
-/* A badge, like every other status in the app — the same pill shape, so the
+/* A badge, like every other status in the app, the same pill shape, so the
    card's state reads as a state and not as a stray line of text. */
 .mod-state {
   display: inline-flex; align-items: center; gap: 6px;
@@ -4065,7 +4109,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* Items in a module guide's list section (news stories, posts). Same compact
    radius as every other short row. */
-/* Buttons a guide declares — "connect an account", "open settings". They sit
+/* Buttons a guide declares, "connect an account", "open settings". They sit
    under the intro and, when a section names one, in that section's header. */
 .guide-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .card-head .guide-actions { margin-top: 0; }
@@ -4095,63 +4139,12 @@ a.dv-card-title:hover { text-decoration: underline; }
 .mod-row-actions .btn { height: 34px; padding: 0 14px; font-size: 13px; }
 .alert--ok { background: rgba(16, 185, 129, 0.14); color: var(--tone-ok); }
 
-/* ── artificial sentiment: the "try it" panel ──────────────────────────────── */
-.art-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.art-sym { width: 150px; flex: none; text-transform: uppercase; }
-.art-result { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; }
-/* One bar, two sides, always adding to 100 — the shape of the model itself. */
-.art-bar {
-  display: flex; height: 34px; border-radius: var(--radius-pill); overflow: hidden;
-  font-size: 12.5px; font-weight: 600;
-}
-.art-bar-bull, .art-bar-bear {
-  display: flex; align-items: center; justify-content: center;
-  min-width: 42px; transition: width 0.3s ease;
-}
-.art-bar-bull { background: rgba(16, 185, 129, 0.28); color: var(--tone-ok); }
-.art-bar-bear { background: rgba(239, 68, 68, 0.26); color: var(--tone-bad); }
-.art-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
-.art-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;
-}
-.art-stat {
-  display: flex; flex-direction: column; gap: 3px;
-  padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2);
-}
-.art-stat-label { font-size: 11.5px; color: var(--text-secondary); }
-.art-stat-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-/* Trapped positions are the actionable number, so a large one is coloured. */
-.art-stat-value--warn { color: var(--tone-warn); }
-.art-note, .art-reasoning, .art-method {
-  padding: 10px 12px; border-radius: var(--radius-sm);
-  font-size: 12.5px; line-height: 1.55; margin: 0;
-}
-.art-note { background: rgba(245, 158, 11, 0.14); color: var(--tone-warn); }
-.art-reasoning { background: var(--surface-2); color: var(--text-primary); }
-.art-method { background: transparent; color: var(--text-secondary); font-size: 11.5px; padding: 0 2px; }
-.art-events { display: flex; flex-direction: column; gap: 6px; }
-.art-event {
-  display: grid; grid-template-columns: 52px 108px 52px 1fr; align-items: center; gap: 8px;
-  padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2);
-  font-size: 12px;
-}
-.art-event-side { font-weight: 700; text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.04em; }
-.art-event-side--bull { color: var(--tone-ok); }
-.art-event-side--bear { color: var(--tone-bad); }
-.art-event-type { color: var(--text-primary); }
-.art-event-energy { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.art-event-note { color: var(--text-secondary); }
 .guide-list { display: flex; flex-direction: column; gap: 8px; padding-left: 18px; font-size: 13px; line-height: 1.6; }
 .guide-list li { color: var(--text-secondary); }
 .guide-list strong { color: var(--text-primary); }
-@media (max-width: 640px) {
-  .art-event { grid-template-columns: 46px 1fr; row-gap: 4px; }
-  .art-event-energy { display: none; }
-}
-
 /* ── Trigger on Intervals: the schedule editor ─────────────────────────────── */
-/* The number and its unit are ONE control — "15" and "minutes" are meaningless
-   apart — so they sit on one line, the number only as wide as a number needs. */
+/* The number and its unit are ONE control, "15" and "minutes" are meaningless
+   apart: so they sit on one line, the number only as wide as a number needs. */
 .sched-every { display: flex; align-items: center; gap: 8px; }
 .sched-num { width: 96px; flex: none; text-align: center; }
 .sched-unit { flex: 1; min-width: 0; }
@@ -4165,7 +4158,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
 }
-/* the outcome of an AI-written schedule — read before it is trusted, so it is
+/* the outcome of an AI-written schedule, read before it is trusted, so it is
    tinted rather than left as another grey paragraph */
 .node-settings-note--good { background: rgba(16, 185, 129, 0.14); color: var(--tone-ok); }
 .node-settings-note--bad { background: rgba(239, 68, 68, 0.14); color: var(--tone-bad); }
@@ -4212,7 +4205,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* ── sidebar collapsed to an icon-only rail ──────────────────
    Everything keys off --sidebar-w, so narrowing that ONE variable moves the
-   sidebar, the content beside it and the "More…" flyout anchored to its edge —
+   sidebar, the content beside it and the "More…" flyout anchored to its edge,
    there is no second set of numbers to keep in step.
 
    Desktop only. Below 860px the sidebar is already an off-canvas drawer, where
@@ -4221,13 +4214,13 @@ a.dv-card-title:hover { text-decoration: underline; }
   .app-shell--rail { --sidebar-w: 64px; }
   .app-shell--rail .sidebar { padding: 10px 12px; }
 
-  /* the mark alone, with the control under it — there is no room for the two
+  /* the mark alone, with the control under it, there is no room for the two
      side by side, and the wordmark is what a rail gives up */
   .app-shell--rail .brand { flex-direction: column; gap: 6px; padding: 6px 0 14px; }
   .app-shell--rail .brand-name { display: none; }
   .app-shell--rail .sidebar-toggle { margin-left: 0; }
 
-  /* rows become squares: icon centred, label gone — the tooltip carries it */
+  /* rows become squares: icon centred, label gone, the tooltip carries it */
   .app-shell--rail .new-chat,
   .app-shell--rail .nav-item {
     justify-content: center;
@@ -4238,7 +4231,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   .app-shell--rail .nav-item > span,
   .app-shell--rail .nav-chevron-r { display: none; }
 
-  /* Chat titles have no icon form, so the list goes — but its box stays, because
+  /* Chat titles have no icon form, so the list goes, but its box stays, because
      it is the flex:1 that holds the footer nav down at the bottom. */
   .app-shell--rail .chat-history > * { display: none; }
 
@@ -4253,7 +4246,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 
 @media (max-width: 860px) {
-  /* the drawer shows words or nothing at all — there is no rail to collapse to */
+  /* the drawer shows words or nothing at all, there is no rail to collapse to */
   .sidebar-toggle { display: none; }
 
   /* sidebar → off-canvas drawer */
@@ -4263,7 +4256,7 @@ a.dv-card-title:hover { text-decoration: underline; }
        layout viewport ends above them), leaving dimmed bands. An explicit dvh
        height under viewport-fit=cover fills the FULL screen incl. safe areas. */
     height: 100vh;      /* fallback for old browsers */
-    height: 100dvh;     /* dynamic viewport — no top/bottom bands */
+    height: 100dvh;     /* dynamic viewport: no top/bottom bands */
     /* match the drawer bg to the Safari chrome bands: --bg-primary is exactly
        the theme-color (#fff light / #000 dark), so top/bottom bands are seamless */
     background: var(--bg-primary);
@@ -4275,12 +4268,12 @@ a.dv-card-title:hover { text-decoration: underline; }
     padding: calc(18px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
   }
   .app-shell--nav-open .sidebar {
-    transform: translateX(0);   /* no shadow — clean edge */
+    transform: translateX(0);   /* no shadow: clean edge */
   }
   .nav-backdrop {
     display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 65;
     height: 100vh; height: 100dvh;
-    /* NO dark lightbox — just blur whatever is behind the drawer. With no tint
+    /* NO dark lightbox: just blur whatever is behind the drawer. With no tint
        there's no visible band even if it stops short of a safe area. */
     background: transparent;
     -webkit-backdrop-filter: blur(12px);
@@ -4288,12 +4281,12 @@ a.dv-card-title:hover { text-decoration: underline; }
   }
   .topbar-menu { display: inline-flex; }
 
-  /* clear the status bar / notch — grow the bar by the top safe-area inset and
+  /* clear the status bar / notch, grow the bar by the top safe-area inset and
      push its content below it */
   .topbar {
     height: calc(var(--topbar-h) + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) 12px 0;
-    /* opaque on mobile — white in light, black in dark (matches the status bar) */
+    /* opaque on mobile: white in light, black in dark (matches the status bar) */
     background: var(--bg-primary);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -4346,7 +4339,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
   /* More… flyout inside the drawer (the right side is off-screen here). The
      drawer is transformed, which makes it the containing block for the fixed
-     popup — so this bottom is the drawer's bottom, and the drawer is full
+     popup: so this bottom is the drawer's bottom, and the drawer is full
      height, which is the bottom of the screen. It slides with the drawer. */
   .more-popup {
     left: 8px; right: 8px; width: auto;
@@ -4359,7 +4352,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
   .app-main { padding: calc(var(--topbar-h) + 12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); }
 
-  /* chat — fill the full screen width, exactly 20px padding on the sides.
+  /* chat: fill the full screen width, exactly 20px padding on the sides.
      (.app-main.app-main--flush keeps padding:0 via specificity, so the chat is
      full-width + full-height and the composer pins to the bottom.) */
   .chat-welcome h2 { font-size: 24px; }
@@ -4383,7 +4376,7 @@ a.dv-card-title:hover { text-decoration: underline; }
     border-radius: 0;
     background: var(--bg-primary);   /* full-screen on mobile → black in dark */
   }
-  /* the sheet isn't draggable (JS blocks it too) — don't advertise a move cursor */
+  /* the sheet isn't draggable (JS blocks it too), don't advertise a move cursor */
   .live-modal--mobile .live-head { cursor: default; }
   /* briefcase moves into the top bar: smaller + right-aligned */
   .live-fab {
@@ -4438,7 +4431,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 
 /* The controls stop competing with the name for room and take a row of their
-   own, left-aligned under it. Wrapping — not scrolling — because every one of
+   own, left-aligned under it. Wrapping: not scrolling: because every one of
    them is a switch you have to be able to see to know the state of. */
 @media (max-width: 1180px) {
   .flow-bar { grid-template-columns: auto auto minmax(0, 1fr); }
@@ -4454,7 +4447,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   .cot-toggle { padding: 0 12px; }
 }
 
-/* touch devices have no hover — reveal the hover-only card actions so they're usable */
+/* touch devices have no hover, reveal the hover-only card actions so they're usable */
 @media (hover: none) {
   .agent-del { opacity: 0.6; }
 }
@@ -4485,9 +4478,9 @@ a.dv-card-title:hover { text-decoration: underline; }
 .trade-card-side--sell { background: rgba(239, 68, 68, 0.18); color: var(--tone-bad); }
 .trade-card-sym { font-size: 17px; font-weight: 700; }
 .trade-card-vol { font-size: 12.5px; color: var(--text-secondary); }
-/* confidence stars — 5 = ripe-to-trade — on the head line, right-aligned */
+/* confidence stars: 5 = ripe-to-trade, on the head line, right-aligned */
 .trade-card-stars { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; }
-.trade-card-star { color: var(--bg-tertiary); }         /* empty outline */
+.trade-card-star { color: color-mix(in srgb, var(--text-primary) 30%, transparent); }         /* empty outline */
 .trade-card-star--on { color: var(--warning); }         /* filled gold */
 .trade-card-levels { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 10px; }
 .trade-card-lvl { display: flex; flex-direction: column; gap: 2px; }
@@ -4505,7 +4498,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 [data-theme="light"] .trade-card-btn:hover { background: #dfe3e8; }
 
 /* ═══════════════════════════════════════════════════════════
-   LIGHT THEME — auto-applied from the OS setting (no toggle).
+   LIGHT THEME: auto-applied from the OS setting (no toggle).
    Redefines the design variables and flips dark-only hardcoded
    surfaces/overlays. Dark remains the default (:root above).
    ═══════════════════════════════════════════════════════════ */
@@ -4514,9 +4507,9 @@ a.dv-card-title:hover { text-decoration: underline; }
    Driven by a data-theme="light" attribute on <html>, set by the
    theme helper (System / Light / Dark). "System" resolves to the OS
    preference and stamps the same attribute, so every rule below keys
-   off [data-theme="light"] — a manual choice in Settings always wins.
+   off [data-theme="light"], a manual choice in Settings always wins.
    ============================================================ */
-/* color-scheme must follow the APP theme (not the OS) — otherwise iOS paints the
+/* color-scheme must follow the APP theme (not the OS), otherwise iOS paints the
    safe-area / overscroll bands using the OS scheme (e.g. black bands under a light
    app when the phone is in dark mode). */
 :root[data-theme="light"] { color-scheme: light; }
@@ -4547,7 +4540,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   --bg-secondary: #f4f6f8; /* sidebar: lighter light grey */
   --bg-tertiary: #e9ecef;
   --text-primary: #000000; /* pitch black everywhere */
-  --text-secondary: #333a42; /* dark grey — labels/numbers stay legible, no faintness */
+  --text-secondary: #333a42; /* dark grey: labels/numbers stay legible, no faintness */
   --card-bg: #ffffff;
   --input-bg: #f0f2f5;
   --surface-2: #f0f2f5;
@@ -4628,7 +4621,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 [data-theme="light"] .card-sub,
 [data-theme="light"] .history-empty { color: var(--text-primary); }
 
-/* code blocks — solid light background, dark opaque text (no faint lavender) */
+/* code blocks: solid light background, dark opaque text (no faint lavender) */
 [data-theme="light"] .msg-md code,
 [data-theme="light"] .msg-md pre,
 [data-theme="light"] .code-block,
@@ -4638,7 +4631,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 [data-theme="light"] .msg-md code,
 [data-theme="light"] .msg-md pre code { color: #14171a; }
 
-/* status pills — deepen pale text so it reads on the light tint */
+/* status pills: deepen pale text so it reads on the light tint */
 [data-theme="light"] .pill--ok { color: #407e66; }
 [data-theme="light"] .pill--warn { color: #92610a; }
 
@@ -4647,7 +4640,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* Light theme makes --card-bg and --bg-primary both pure white, so a card with
    no border vanishes into the page. Every other card takes a hairline for this;
-   the module cards were asked not to have one, so they take a SURFACE instead —
+   the module cards were asked not to have one, so they take a SURFACE instead,
    a panel that is a shade off the page reads as a card without a line round it.
    The things nested inside then flip to white to stay raised against it. */
 [data-theme="light"] .mod-card,
@@ -4664,7 +4657,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* trade card sits on white too → outline it in light */
 [data-theme="light"] .trade-card { border: 1px solid #e3e6ea; }
 
-/* report stats — deepen the pale green/red so numbers stay bold and readable */
+/* report stats: deepen the pale green/red so numbers stay bold and readable */
 [data-theme="light"] .stat-ok { color: #059669; }
 [data-theme="light"] .stat-bad { color: #dc2626; }
 [data-theme="light"] .stat-value,
@@ -4693,11 +4686,8 @@ a.dv-card-title:hover { text-decoration: underline; }
 [data-theme="light"] .fnode-icon--versatile { color: #a21caf; }
 [data-theme="light"] .fnode-icon--call { color: #0369a1; }
 [data-theme="light"] .fnode-icon--schedule { color: #c2410c; }
-[data-theme="light"] .fnode-icon--artificial { color: #6d28d9; }
 [data-theme="light"] .alert--ok { color: #047857; }
 [data-theme="light"] .mod-error { color: #b91c1c; }
-[data-theme="light"] .art-stat-value--warn { color: #b45309; }
-[data-theme="light"] .art-note { color: #b45309; }
 [data-theme="light"] .node-settings-note--good { color: #047857; }
 [data-theme="light"] .node-settings-note--bad { color: #b91c1c; }
 [data-theme="light"] .fnode-icon--if { color: #6d28d9; }
@@ -4953,7 +4943,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   background: var(--card-bg); border: 1px solid var(--bg-tertiary); border-radius: var(--radius-card);
   padding: 20px 18px; display: flex; flex-direction: column; gap: 6px;
 }
-/* current plan is signalled by the "Current plan" button label — no heavy outline
+/* current plan is signalled by the "Current plan" button label, no heavy outline
    (a thick outline competed with the Elite card's highlight) */
 .plan-card--elite {   /* the top tier keeps a subtle accent gradient, no thick outline */
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--card-bg)), var(--card-bg));
@@ -4971,7 +4961,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .plan-features li::before { content: "–"; position: absolute; left: 0; color: var(--text-secondary); }
 .plan-feat--off { color: var(--text-secondary); opacity: 0.55; }
 
-/* primary call-to-action: black in light theme, white in dark — never accent */
+/* primary call-to-action: black in light theme, white in dark, never accent */
 .btn.plan-cta { background: var(--text-primary); color: var(--bg-primary); }
 .btn.plan-cta:hover { opacity: 0.88; }
 .btn.plan-cta:disabled { opacity: 0.5; cursor: default; }
@@ -5070,7 +5060,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   overflow: hidden;
   padding: 16px;
 }
-/* the bezel — screen size is set inline, padding here is the surrounding shell */
+/* the bezel: screen size is set inline, padding here is the surrounding shell */
 .msim-device {
   position: relative;
   flex: none;
@@ -5134,7 +5124,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .copy-id-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
 .copy-id svg { flex: none; }
 
-/* ── Analysis API guide — agent picker ───────────────────────────────────── */
+/* ── Analysis API guide, agent picker ───────────────────────────────────── */
 .agent-id-list { display: flex; flex-direction: column; gap: 8px; }
 .agent-id-row {
   display: flex;
@@ -5163,7 +5153,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   .agent-id-main { flex: 1 1 100%; order: -1; }
 }
 
-/* daily market scan — schedule strip in the Analysis API guide */
+/* daily market scan: schedule strip in the Analysis API guide */
 .scan-schedule {
   display: flex;
   align-items: flex-start;
@@ -5189,7 +5179,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .watch-admin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .watch-admin .input { height: 38px; font-size: 13px; }
 
-/* watch-list build times (Admin → Settings) — an expandable set of UTC slots */
+/* watch-list build times (Admin → Settings), an expandable set of UTC slots */
 .watch-times { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .watch-time {
   display: inline-flex;
@@ -5215,7 +5205,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .watch-time-x:hover { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
 
-/* labelled setting fields in an admin card — .key-create is for a lone input +
+/* labelled setting fields in an admin card, .key-create is for a lone input +
    button, so labels wider than their input got squashed together */
 .admin-field-row {
   display: flex;
@@ -5241,7 +5231,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .agent-del--on { color: var(--success); opacity: 1 !important; }
 .agent-del--on:hover { background: rgba(16, 185, 129, 0.18); color: var(--success); }
 .agent-meta .pill svg { vertical-align: -2px; margin-right: 3px; }
-/* public / private switch — a pill that says which state it is in */
+/* public / private switch, a pill that says which state it is in */
 .pill--switch { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
 .pill--switch svg { flex: none; }
 
@@ -5268,7 +5258,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .tchart-tools-hint { font-size: 11px; color: var(--text-secondary); opacity: 0.8; }
 
-/* "Analyse chart" — a vision read of exactly this picture, drawings and all.
+/* "Analyse chart", a vision read of exactly this picture, drawings and all.
    A labelled button rather than an icon: asked in words, "analyse the chart" is
    a sentence the assistant can hear as "analyse this market", so the one control
    that cannot be misread should say what it does. */
@@ -5320,7 +5310,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* ── the homepage ─────────────────────────────────────────
    The public front door, and the one page in the app whose job is to SELL.
 
-   It has been through three shapes. First a column of cards with headings —
+   It has been through three shapes. First a column of cards with headings,
    documentation, which tells you and never shows you. Then a product shot and
    some rhythm. This one is built to be VIVID, and the whole trick is that the
    colour was already here: the app carries a full tone palette by meaning, so
@@ -5329,7 +5319,7 @@ a.dv-card-title:hover { text-decoration: underline; }
    invented to make it bright.
 
    The house rules survive intact, which is the point:
-     · no borders anywhere — depth is light, elevation and shadow;
+     · no borders anywhere, depth is light, elevation and shadow;
      · controls are pills, cards are --radius-card;
      · every colour resolves through a tone or the accent, never a raw hex;
      · both themes, from one declaration, via color-mix on the theme's own vars.
@@ -5340,13 +5330,13 @@ a.dv-card-title:hover { text-decoration: underline; }
   height: 100%;
   overflow-y: auto;
   /* The in-page nav points at anchors inside THIS container, so the smoothing
-     has to live here — on <html> it would have no scroller to act on. */
+     has to live here, on <html> it would have no scroller to act on. */
   scroll-behavior: smooth;
   overflow-x: hidden;
   background: var(--bg-primary);
   color: var(--text-primary);
   /* Three steps of elevation, and they have to be SEEN. At 4/7/11% a card sat
-     within a hair of the page behind it — technically raised, invisibly so, and
+     within a hair of the page behind it, technically raised, invisibly so, and
      with no borders anywhere there was nothing else left to find its edge by.
      Mixing against --text-primary is what makes one set of numbers work both
      ways: it lightens a black page and darkens a white one. Light needs the
@@ -5361,7 +5351,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   --home-lift:   color-mix(in srgb, var(--text-primary) 13%, var(--bg-primary));
 }
 .home-wrap { max-width: 1520px; margin: 0 auto; padding: 0 40px; }
-.home-narrow { max-width: 820px; }
+.home-narrow { max-width: 1080px; }
 
 /* nav */
 .home-nav {
@@ -5412,8 +5402,8 @@ a.dv-card-title:hover { text-decoration: underline; }
    Scoped to .home on purpose: the app's own buttons are a settled thing and
    must not change underneath it because a landing page wanted a different look.
 
-   Two kinds and no third. SOLID is the page's ink inverted — white on the black
-   theme, black on the white one — so it is literally black-or-white rather than
+   Two kinds and no third. SOLID is the page's ink inverted, white on the black
+   theme, black on the white one, so it is literally black-or-white rather than
    a colour pretending to be neutral. GHOST carries an outline and no fill.
 
    The outline is a deliberate exception to the house rule that there are no
@@ -5434,11 +5424,16 @@ a.dv-card-title:hover { text-decoration: underline; }
   font-size: 14px;
 }
 /* The homepage used to define its own black-or-white buttons. The whole app
-   does that now, so only the SIZES are still its own — and its ghost wants the
+   does that now, so only the SIZES are still its own, and its ghost wants the
    outline, which app-wide belongs to the default rather than to ghost. */
 .home .btn--ghost,
 :root[data-theme="dark"] .home .btn--ghost {
+  background: transparent;
   box-shadow: inset 0 0 0 1px var(--text-primary);
+}
+.home .btn--ghost:hover,
+:root[data-theme="dark"] .home .btn--ghost:hover {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
 
 .home-nav-cta {
@@ -5452,8 +5447,8 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* ── hero ── */
 /* The light leak. A wide ellipse of accent bleeding down from the top edge,
    centred on the hero.
-   Two things are deliberate and easy to get wrong. It is NOT dimmed — no opacity
-   on the layer and no blur filter — because both of those wash the hue out
+   Two things are deliberate and easy to get wrong. It is NOT dimmed, no opacity
+   on the layer and no blur filter, because both of those wash the hue out
    towards grey; the fade is built into the gradient's own stops instead, so the
    colour stays the accent the whole way down and only its presence falls off.
    And it sits BELOW the hero's bottom edge, so what shows is the crown of
@@ -5494,12 +5489,29 @@ a.dv-card-title:hover { text-decoration: underline; }
   font-size: clamp(38px, 6.6vw, 78px);
   line-height: 1.02; font-weight: 800; letter-spacing: normal;
 }
-/* No colour on a heading at all — it was a three-stop gradient, then the accent,
+/* No colour on a heading at all, it was a three-stop gradient, then the accent,
    and now it is simply the same ink as the line above it. */
 .home-h1 em { font-style: normal; }
+/* "AI" in the hero carries no treatment of its own. It was a filled accent
+   pill, then a gradient clipped into the letterforms; both are gone and the
+   word is the same ink as every other word in the heading. Its prominence comes
+   from being in the headline at all, at 78px, as the subject of the line that
+   says what the product does.
+   Nothing is left here on purpose. If it is ever decorated again: --accent is
+   #0e00ff, which as TYPE on the default black page is darker than the text
+   around it, so a plain colour swap reads as de-emphasis rather than emphasis.
+   That is the trap, and it is why the two attempts above went to a pill and
+   then to a lifted gradient instead. */
 .home-h1--sm { font-size: clamp(30px, 4.6vw, 50px); }
+/* The measures below were all set when the copy was written in fragments, and a
+   660px column is right for a line of eight words. Rewritten into sentences,
+   the same column turned every paragraph into a narrow ladder of six or seven
+   lines while 1520px of page sat empty beside it. Widened to roughly 100
+   characters, which is wide for body text but correct here: these are short
+   paragraphs read once, not a page of prose, and the alternative is a column of
+   stubs. The wrap itself is unchanged, so nothing reaches the page edge. */
 .home-sub {
-  margin: 24px auto 0; max-width: 640px;
+  margin: 24px auto 0; max-width: 900px;
   font-size: 17.5px; line-height: 1.6; color: var(--text-primary);
 }
 /* Every button in a group is as wide as the widest one in it.
@@ -5518,6 +5530,18 @@ a.dv-card-title:hover { text-decoration: underline; }
   gap: 10px;
 }
 .home-cta--left { margin-left: 0; margin-right: auto; }
+/* The landing page's calls to action are bigger than the app's buttons. .btn is
+   sized for a toolbar, 40px tall at 14px, which is right beside a chart and
+   undersized under a 78px headline. Scoped to .home-cta rather than changed on
+   .btn itself: that class is on every button in the product, and a landing page
+   is not a reason to re-space the whole interface. The header's own buttons use
+   .btn--sm and are untouched, so the nav stays compact while the hero does not. */
+.home-cta .btn {
+  height: 54px;
+  padding: 0 34px;
+  font-size: 15.5px;
+  font-weight: 550;
+}
 
 /* ── figures, counted not claimed ── */
 .home-figs { padding: 76px 0 0; }
@@ -5572,13 +5596,13 @@ a.dv-card-title:hover { text-decoration: underline; }
 .home-h2--center, .home-lead--center, .home-eyebrow--center { text-align: center; }
 .home-h2--center { margin-left: auto; margin-right: auto; }
 .home-lead {
-  margin: 16px 0 0; max-width: 660px;      /* the measure, held while the page widens */
+  margin: 16px 0 0; max-width: 980px;
   font-size: 16.5px; line-height: 1.62; color: var(--text-primary);
 }
 .home-lead--center { margin-left: auto; margin-right: auto; }
 .home-lead + .home-lead { margin-top: 12px; }
 .home-fine {
-  margin: 30px auto 0; max-width: 720px;
+  margin: 30px auto 0; max-width: 1020px;
   font-size: 14px; line-height: 1.62; color: var(--text-primary); text-align: center;
 }
 .home-band { padding: 92px 0; }
@@ -5643,7 +5667,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .home-loud-in { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
 .home-loud-art { display: grid; place-items: center; }
 /* The mark, sitting in accent light.
-   Every layer is the SAME colour at a different strength — one hue mixed with
+   Every layer is the SAME colour at a different strength, one hue mixed with
    transparent at 4, 9 and 16 percent, over a soft radial of the same again. A
    glow built from several hues reads as a gradient; built from one it reads as
    light, which is the difference being asked for here. */
@@ -5727,12 +5751,21 @@ a.dv-card-title:hover { text-decoration: underline; }
 .home-rail {
   margin-top: 36px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(186px, 1fr));
+  /* Three to a row, so the six read as two rows of three. This was auto-fit
+     against a track floor, which let the browser pick the count: six across on
+     a wide screen, where each caption was squeezed onto three lines, and a
+     ragged four-plus-two at the in-between widths. A fixed count costs us the
+     free reflow, so the two breakpoints it needs are declared right here rather
+     than left to the responsive block far below, where this rule would be
+     forgotten. */
+  grid-template-columns: repeat(3, 1fr);
   gap: 12px;
 }
+@media (max-width: 780px) { .home-rail { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 440px) { .home-rail { grid-template-columns: 1fr; } }
 .home-chip {
   /* The icon and the title are ONE thing, so they are one element. They were two
-     grid cells with the description spanning both beneath them — and a spanning
+     grid cells with the description spanning both beneath them, and a spanning
      item widens the tracks it crosses, so the columns grew to the description's
      width and pushed the icon away from the title. Alignment could not fix that;
      the columns were the problem.
@@ -5765,7 +5798,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* ── political risk, scored ── */
 .home-truth {
   margin: 40px auto 0;
-  max-width: 900px;
+  max-width: 1140px;
   display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
 }
 .home-truth-col { background: var(--home-raise); border-radius: 22px; padding: 26px 28px; }
@@ -5783,7 +5816,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 .home-truth-api {
   margin: 20px auto 0;
-  max-width: 900px;
+  max-width: 1140px;
   background: var(--home-raise);
   border-radius: 22px;
   padding: 22px 28px;
@@ -5794,7 +5827,7 @@ a.dv-card-title:hover { text-decoration: underline; }
    otherwise monochrome on purpose, and this is the one place that earns an
    exception: syntax colour is not decoration, it is what separates the verb from
    the path from the keys from the values at a glance.
-   Semantic tags rather than a span soup — b/i/u/em/s carry no meaning of their
+   Semantic tags rather than a span soup, b/i/u/em/s carry no meaning of their
    own here beyond "a different part of the line", and they keep the markup
    readable next to what it renders. */
 .home-code {
@@ -5832,7 +5865,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* ── editions ── */
 .home-doors { margin-top: 40px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
 /* Both cards the same. The hosted one used to sit a step higher, which on a dark
-   page meant lighter — and the darker of the two is the one that was wanted, so
+   page meant lighter: and the darker of the two is the one that was wanted, so
    they share the lower shade rather than meeting in the middle. Neither is
    emphasised now; the section says they are two ways to run the same software,
    and lighting one of them argued the opposite. */
@@ -5844,12 +5877,12 @@ a.dv-card-title:hover { text-decoration: underline; }
   display: grid; place-items: center; width: 36px; height: 36px;
   border-radius: 11px; background: var(--home-lift); color: var(--tone-indigo-3);
 }
-.home-door--lit .home-door-icon { color: var(--accent); }
+.home-door--lit .home-door-icon { color: var(--text-primary); }
 .home-door-foot { margin-top: 20px; font-size: 13.5px; line-height: 1.55; color: var(--text-primary); }
 
 /* Every connection the app offers, as circles.
    The list is the server's own TYPES, so this cannot drift from the Connections
-   page again — it already had, listing Groq in words because whoever wrote the
+   page again: it already had, listing Groq in words because whoever wrote the
    strip had no logo to hand while /logos/groq.webp was in the build all along.
    Circles like the Connections page draws them, and where a logo is missing the
    mark takes its place rather than leaving a hole. */
@@ -5865,7 +5898,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   overflow: hidden;
 }
 /* The logo IS the circle. Sized at 32px inside a 56px disc it sat in a ring of
-   background instead, which is what left the gap — and each logo brings its own
+   background instead, which is what left the gap, and each logo brings its own
    ground, so a shared white disc under them all was a second background showing
    through the first. Same rule the Connections page uses. */
 .home-prov img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -5955,7 +5988,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 32px;
   padding-bottom: 40px;
 }
-.home-foot-brand p { margin-top: 12px; max-width: 300px; font-size: 13.5px; line-height: 1.6; color: var(--text-primary); }
+.home-foot-brand p { margin-top: 12px; max-width: 380px; font-size: 13.5px; line-height: 1.6; color: var(--text-primary); }
 .home-foot-cols h4 { font-size: 12.5px; font-weight: 700; color: var(--text-primary); }
 .home-foot-cols > div > a {
   display: block; margin-top: 11px;
@@ -5963,10 +5996,12 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .home-foot-cols > div > a:hover { opacity: 0.65; }
 .home-risk {
-  max-width: 780px; margin: 0 auto;
-  font-size: 12.5px; line-height: 1.65; color: var(--text-primary); text-align: center;
+  max-width: 1080px; margin: 0 auto;
+  font-size: 12.5px; line-height: 1.65; text-align: center;
+  /* Grey in both themes. --text-secondary is nearly black in the light one. */
+  color: color-mix(in srgb, var(--text-primary) 55%, var(--bg-primary));
 }
-.home-copy { margin-top: 20px; font-size: 12.5px; color: var(--text-primary); text-align: center; }
+.home-copy { margin-top: 20px; font-size: 12.5px; color: color-mix(in srgb, var(--text-primary) 55%, var(--bg-primary)); text-align: center; }
 
 @media (max-width: 1000px) {
   .home-bento { grid-template-columns: repeat(2, 1fr); }
@@ -5996,13 +6031,13 @@ a.dv-card-title:hover { text-decoration: underline; }
   .home-cta { grid-auto-flow: row; width: 100%; }
   /* One per row on a phone. auto-fit would still fit two 186px tracks across a
      390px screen, and two pills that narrow break their own titles onto a second
-     line — a full-width row reads better than a tight pair. */
+     line: a full-width row reads better than a tight pair. */
   .home-rail { grid-template-columns: 1fr; }
   .home-plans { grid-template-columns: 1fr; }
 }
 
-/* Motion on the homepage is decoration — a breathing orb and a pulsing live
-   dot — and decoration is exactly what someone who asked their system for less
+/* Motion on the homepage is decoration, a breathing orb and a pulsing live
+   dot: and decoration is exactly what someone who asked their system for less
    motion is asking to be spared. Both stop; neither carries any meaning that is
    lost when it does. */
 
@@ -6015,7 +6050,7 @@ a.dv-card-title:hover { text-decoration: underline; }
    would start hard against the nav, so the body carries its own top padding. */
 .ins-body { display: grid; grid-template-columns: 250px 1fr; gap: 64px; padding: 56px 40px 100px; }
 /* Terms, Privacy and the Licence carry no contents list, so the 250px column
-   the guide reserves for one had nothing in it — and the document was squeezed
+   the guide reserves for one had nothing in it, and the document was squeezed
    into it, at a quarter of the width, with the rest of the page empty. */
 .ins-body--solo { grid-template-columns: 1fr; }
 .ins-body--solo .legal-main { max-width: 820px; margin: 0 auto; }
@@ -6110,6 +6145,10 @@ a.dv-card-title:hover { text-decoration: underline; }
 .ins-faq summary::after { content: ' +'; opacity: .5; }
 .ins-faq details[open] summary::after { content: ' \2212'; }
 .ins-faq p { margin-top: 12px; font-size: 14px; line-height: 1.62; }
+/* A step's own side note: the same card as the troubleshooting list, a little quieter. */
+.ins-side { margin-top: 16px; }
+.ins-side summary { font-size: 14px; }
+.ins-side .ins-code pre { background: var(--home-lift); }
 
 @media (max-width: 900px) {
   .ins-body { grid-template-columns: 1fr; gap: 32px; padding: 32px 20px 64px; }
@@ -6138,7 +6177,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* ── "there is a new version" ──────────────────────────────
    A single line above everything. It has to be noticed once and then get out of
-   the way, so it is a strip rather than a card and it can be dismissed — against
+   the way, so it is a strip rather than a card and it can be dismissed, against
    the VERSION it announced, so the next release speaks up again. */
 .upd-ribbon {
   display: flex;
@@ -6155,7 +6194,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* On the accent strip the app's own buttons would read as another colour, so
    both are white-on-transparent and the primary one is the solid of the two. */
 /* These two sit ON the accent strip, so they are the one place that keeps a
-   white-on-colour treatment — and they must drop the outline the app's default
+   white-on-colour treatment: and they must drop the outline the app's default
    button now carries, which is drawn from --text-primary and would be a black
    ring on blue in the light theme. */
 .upd-ribbon .btn,
@@ -6206,7 +6245,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   color: var(--text-secondary);
 }
 .node-api-help-keys { font-size: 12px; line-height: 1.55; color: var(--text-primary); }
-/* The example is a button, not a caption — clicking it fills the field, which is
+/* The example is a button, not a caption, clicking it fills the field, which is
    what somebody reading an example is about to do by hand anyway. */
 .node-api-help-ex {
   text-align: left;
@@ -6360,7 +6399,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 
 /* The variables the trigger declared, ready to go into a parameter.
-   Directly under the field, because that is what they are for — a reference
+   Directly under the field, because that is what they are for, a reference
    further down would mean reading, remembering and typing. */
 .var-bar {
   margin-top: 8px;
@@ -6390,7 +6429,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
    Every shared property below is load-bearing. Font, size, line-height,
    padding and wrapping must be identical on both layers or the colour drifts a
-   fraction per line until the caret no longer sits on the letter beside it —
+   fraction per line until the caret no longer sits on the letter beside it,
    which is why they are declared once, for both, rather than twice and kept in
    step by hand. Padding is on the layers and not on the box, because both of
    them scroll and text sliding under a padded container reads as a fault.
@@ -6433,7 +6472,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   min-height: inherit;
   background: transparent;
   /* The text is invisible and the layer behind it is what you see. The caret is
-     not — it has to be painted back or the field looks dead while you type. */
+     not: it has to be painted back or the field looks dead while you type. */
   color: transparent;
   caret-color: var(--text-primary);
   resize: vertical;
@@ -6503,7 +6542,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   /* The same corner every other card in the app wears, from the same knob. */
   border-radius: var(--radius-card);
   /* --card-bg, NOT --surface-2. They are different tokens with the same value,
-     and inputs sit on --input-bg which equals --surface-2 — so a card painted
+     and inputs sit on --input-bg which equals --surface-2, so a card painted
      --surface-2 swallowed its own input whole. */
   background: var(--card-bg);
 }
@@ -6528,7 +6567,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* The input needs no help beyond sitting on the card: --input-bg is a step up
    from --card-bg, which is the whole point of having both. It only vanished
-   because the card was painted --surface-2, and --surface-2 IS --input-bg — two
+   because the card was painted --surface-2, and --surface-2 IS --input-bg, two
    names for one colour, so the control and the thing under it were identical.
    Elevation, not an outline: rule 2 up top. */
 .buy-card .input { width: 100%; }
@@ -6587,7 +6626,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: var(--radius-pill);
   display: grid; place-items: center;
-  /* A solid fill carrying white text, so it wants a saturated red — not
+  /* A solid fill carrying white text, so it wants a saturated red, not
      --tone-bad, which is the pale one used for text ON a dark ground and
      would leave white on pink. */
   background: #dc2626; color: #fff;
@@ -6657,7 +6696,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .setup-num--done { background: var(--tone-ok); color: #0b0b0c; }
 /* No indent. Lining the content up under the heading TEXT meant the numbers
-   pushed every field to the right, so nothing on the page shared a left edge —
+   pushed every field to the right, so nothing on the page shared a left edge,
    which is what makes a column of things read as a column. The number sits in
    the margin of its own heading and everything else starts where the number
    starts. */
@@ -6694,8 +6733,8 @@ a.dv-card-title:hover { text-decoration: underline; }
 .setup-actions { justify-content: space-between; }
 @media (max-width: 560px) { .setup-grid { grid-template-columns: 1fr; } }
 
-/* Which of the two installs this is. They are different jobs — a local one has
-   no domain, no certificate and no ssh — so the guide asks before it starts
+/* Which of the two installs this is. They are different jobs, a local one has
+   no domain, no certificate and no ssh, so the guide asks before it starts
    rather than hedging every step with "if you are on a server". */
 .ins-where { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 28px; }
 .ins-where-btn {
@@ -6714,7 +6753,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .ins-form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
 /* An input on a RAISED panel has to go the other way. --home-raise computes to
    almost exactly --input-bg, so a field painted the normal way disappears into
-   the card it sits on — same fault as the purchase page, different pair of
+   the card it sits on, same fault as the purchase page, different pair of
    tokens. Sinking it to the page colour reads as a well in both themes, where
    raising it further would need a third shade nobody has defined. */
 .home-panel .input {
@@ -6780,7 +6819,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .signup-agree a { color: var(--text-primary); text-decoration: underline; }
 
 /* A legal list is prose with bullets. It used .home-ticks, whose li is a
-   two-column GRID — so a line containing <b> became three grid items scattered
+   two-column GRID: so a line containing <b> became three grid items scattered
    into cells, and every word after the bold one landed on its own row in a
    column one word wide. Nothing about a grid is needed here. */
 .legal-list { margin: 4px 0 14px; padding-left: 22px; display: block; }
@@ -6845,8 +6884,8 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* ── the parameters window, once a test has an answer ─────────────────────────
    It grew past the bottom of the screen when the result was appended under the
-   thing that produced it. The two are read TOGETHER — does this call return
-   what I expected — so stacking them puts the call out of sight at exactly the
+   thing that produced it. The two are read TOGETHER, does this call return
+   what I expected: so stacking them puts the call out of sight at exactly the
    moment you want to compare it with the answer.
 
    The whole window is bounded and each column scrolls on its own, so neither
@@ -6883,7 +6922,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 
 /* The exact bytes a node handed to the next one. The formatted view answers
    "what did this find"; this answers "what did it actually return", which is
-   the question while a flow is being built — a null field, an empty list, a key
+   the question while a flow is being built, a null field, an empty list, a key
    spelled differently from the one downstream reads for. */
 .dv-trace-rawbar { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; }
 .dv-trace-rawbar .dv-trace-io-label { margin: 0; }
@@ -6917,7 +6956,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .guide-code-copy:hover { color: var(--text-primary); }
 
-/* MCP: the configuration beside what it buys you. The config is the proof —
+/* MCP: the configuration beside what it buys you. The config is the proof,
    a technical reader believes a snippet they could paste before they believe a
    paragraph about integration. */
 .home-mcp {
@@ -6932,7 +6971,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 /* Inside the framed block it keeps the type but drops the frame: two rounded
    backgrounds nested inside each other read as a mistake.
-   And `white-space: pre`, because .home-code is nowrap — it was written for
+   And `white-space: pre`, because .home-code is nowrap, it was written for
    one-line commands, and a multi-line config under it collapsed onto a single
    line that ran off the edge. */
 .home-mcp-code .home-code {
@@ -6959,8 +6998,8 @@ a.dv-card-title:hover { text-decoration: underline; }
 }
 .dt-hint { margin: -2px 0 0; font-size: 11.5px; }
 
-/* Opening a TradeLocker account. The platform is not the broker — the account
-   is held by one of several who run on it — so this is a choice, and a single
+/* Opening a TradeLocker account. The platform is not the broker, the account
+   is held by one of several who run on it, so this is a choice, and a single
    link would have to make it for them. */
 .conn-brokers { width: min(460px, calc(100vw - 32px)); }
 .conn-brokers-lead { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
@@ -6974,7 +7013,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .conn-broker-name { flex: 1; font-size: 14.5px; font-weight: 600; }
 .conn-brokers-note { margin: 14px 0 0; font-size: 12.5px; color: var(--text-secondary); }
 
-/* The flag shares the symbol's grid CELL rather than taking one of its own —
+/* The flag shares the symbol's grid CELL rather than taking one of its own,
    .live-row is a five-column grid, and a sixth child shifts every column out
    from under the header. */
 .live-sym { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -7074,7 +7113,7 @@ a.dv-card-title:hover { text-decoration: underline; }
    child with no padding it ran edge to edge, so the Buy and Sell buttons met the
    card's rounded bottom corners and looked clipped rather than placed. The
    bottom padding is on the WRAPPER because the footer below it only renders when
-   there are open positions — without it the buttons touch the corner whenever
+   there are open positions, without it the buttons touch the corner whenever
    the account is flat. */
 .live-ticket-wrap { padding: 0 12px 12px; }
 .live-ticket-sym { display: flex; align-items: center; gap: 7px; margin: 10px 0 6px; }
@@ -7203,7 +7242,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .notif-clear-all:hover { color: var(--text-primary); }
 .tchart-note--err { color: #f87171; }
 
-/* What the trade is worth either way — the question anybody has before pressing
+/* What the trade is worth either way, the question anybody has before pressing
    the button, so it sits above the suggestion rather than under it. */
 .rk-outcome { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .rk-out {
@@ -7329,7 +7368,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .cal-foot span { min-width: 34px; text-align: right; opacity: 0.7; }
 .cal-foot .cal-foot-note { margin-right: auto; min-width: 0; text-align: left; opacity: 0.8; }
 /* A release that is imminent pulses until its number lands. The animation is on
-   the BACKGROUND only — moving the row itself would make the figures hard to
+   the BACKGROUND only: moving the row itself would make the figures hard to
    read at the exact moment somebody is trying to read them. */
 .cal-item--due { animation: calDue 1.15s ease-in-out infinite; }
 @keyframes calDue {
@@ -7353,7 +7392,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 /* ── the POTUS pill ──────────────────────────────────────────────────────────
    Mounted at app level rather than in the topbar on purpose: the topbar has a
    backdrop-filter, and that makes it the containing block for any fixed
-   descendant — a draggable card inside it is placed against the header instead
+   descendant: a draggable card inside it is placed against the header instead
    of the viewport and slides away from the cursor. */
 .potus {
   position: fixed; left: 16px; bottom: 92px; z-index: 310;
@@ -7371,7 +7410,7 @@ a.dv-card-title:hover { text-decoration: underline; }
   width: 100%; height: 100%; border-radius: 50%; display: block; object-fit: cover;
   position: relative; z-index: 2;
 }
-/* One slow, soft ring — not three racing ones. The pill has to be noticeable
+/* One slow, soft ring, not three racing ones. The pill has to be noticeable
    from the corner of an eye, not compete with the chart somebody is reading;
    a loud animation beside live prices is something you end up closing. The
    second and third rings are kept in the markup and simply not animated, so the
@@ -7451,3 +7490,1412 @@ a.dv-card-title:hover { text-decoration: underline; }
 .endpoint-example .response { margin-top: 14px; }
 /* a long URL should wrap rather than push the copy button off the card */
 .endpoint-example .code-text { overflow-wrap: anywhere; }
+
+/* ── Autopilot ─────────────────────────────────────────────────────────────── */
+/* Goals that run themselves. The visual job here is to make "is it alive, what
+   has it done, and how do I stop it" answerable at a glance, so state is a
+   pill, the numbers are a definition list rather than prose, and the stop
+   button is in the card head where it cannot scroll away. */
+.goal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+.goal-card {
+  display: flex; flex-direction: column; gap: 9px;
+  background: var(--surface-2);
+  border-radius: var(--radius-card);
+  padding: 16px 18px;
+  text-decoration: none; color: inherit;
+  transition: background 0.15s ease;
+}
+.goal-card:hover { background: var(--bg-tertiary); }
+.goal-card-top { display: flex; gap: 7px; flex-wrap: wrap; }
+.goal-card-title { margin: 0; font-size: 15.5px; font-weight: 650; line-height: 1.3; }
+.goal-card-note {
+  margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary);
+  /* One line: the journal's own page is where the detail belongs. */
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.goal-card-facts, .goal-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 10px; margin: 2px 0 0;
+}
+.goal-stats { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); margin-bottom: 12px; }
+.goal-card-facts > div, .goal-stats > div { display: flex; flex-direction: column; gap: 2px; }
+/* Sentence case. These were SHOUTED in uppercase with tracking, which is a
+   dashboard cliché and reads as louder than the numbers underneath them,
+   wrong way round, since the label is the least interesting thing in the pair. */
+.goal-card-facts dt, .goal-stats dt {
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+}
+.goal-card-facts dd, .goal-stats dd { margin: 0; font-size: 14.5px; font-weight: 600; }
+.goal-stats dd { font-size: 17px; }
+.is-up { color: var(--success); }
+.is-down { color: var(--danger); }
+.goal-card-warn {
+  display: flex; align-items: center; gap: 6px; margin: 0;
+  font-size: 12.5px; color: var(--warning);
+}
+.goal-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* intake */
+.goal-intake {
+  display: flex; flex-direction: column; gap: 16px;
+  background: var(--surface-2); border-radius: var(--radius-card);
+  padding: 18px 20px; margin-bottom: 16px;
+}
+.goal-read h4, .goal-plan h4 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.goal-read ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+.goal-read li { font-size: 13.5px; line-height: 1.55; }
+.goal-q label { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.goal-q-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0 8px; }
+/* The intake's input. Two things were wrong and both are design-rule 2:
+   "no borders/outlines anywhere: separation comes from background elevation".
+   It had --input-bg, which in BOTH themes is the same value as --surface-2,
+   the panel it sits on, so the field was invisible against its own card. And
+   it carried the browser's default focus ring, which `autoFocus` made the
+   first thing you saw.
+   Raised with the file's own mix idiom instead of a fixed colour: mixing
+   toward --text-primary lightens a dark page and darkens a light one, so one
+   value reads as "raised" in both themes. Focus lifts it again rather than
+   drawing a ring, which keeps focus visible without a border. */
+.goal-q-row input, .goal-q-row select {
+  flex: 1 1 240px; min-width: 0; height: 44px; padding: 0 16px;
+  background: color-mix(in srgb, var(--text-primary) 13%, var(--surface-2));
+  color: var(--text-primary);
+  border: none; outline: none; -webkit-appearance: none; appearance: none;
+  border-radius: var(--radius-pill); font-size: 14.5px;
+  transition: background .15s ease;
+}
+.goal-q-row input::placeholder { color: var(--text-secondary); }
+.goal-q-row input:focus, .goal-q-row select:focus {
+  outline: none;
+  background: color-mix(in srgb, var(--text-primary) 20%, var(--surface-2));
+}
+.goal-plan-cta { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 8px; }
+/* The contract, in sentences. A person cannot consent to a JSON object. */
+.goal-prose { font-size: 14px; line-height: 1.65; }
+.goal-prose strong { font-weight: 650; }
+.goal-steps { margin: 14px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.goal-steps li { font-size: 13.5px; line-height: 1.5; }
+.goal-steps li.is-done { opacity: 0.55; text-decoration: line-through; }
+.goal-ask { background: color-mix(in srgb, var(--warning) 12%, var(--card-bg)); }
+.goal-ask h3 { margin: 0 0 6px; font-size: 15.5px; }
+
+.goal-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* the journal: the transparency story, so the quiet rows are dimmed but kept */
+.goal-journal { list-style: none; margin: 12px 0 0; padding: 0; }
+.goal-journal li {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 7px 0; font-size: 13px; line-height: 1.45;
+}
+.goal-journal li.is-quiet { opacity: 0.5; }
+.goal-journal li.is-err { color: var(--danger); }
+.goal-journal li.is-act .goal-journal-note { font-weight: 600; }
+.goal-journal li.is-learn .goal-journal-note { color: var(--tone-sky, var(--text-primary)); }
+.goal-journal-when {
+  flex: none; width: 120px; font-size: 12px; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.goal-journal-note { flex: 1 1 220px; min-width: 0; }
+
+/* lessons: the evidence is shown, because a claim without it is folklore */
+.goal-lessons-head { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; }
+.goal-lessons-head h4 { margin: 0; font-size: 14px; font-weight: 650; }
+.goal-lessons { list-style: none; margin: 0; padding: 0;
+                display: flex; flex-direction: column; gap: 10px; }
+.goal-lessons li { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; }
+.goal-lessons li.is-retired, .goal-watches li.is-retired { opacity: 0.5; }
+.goal-lesson-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 6px; }
+.goal-lessons p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+/* Confidence as a bar rather than a number: it is a strength, not a measurement. */
+.goal-conf {
+  flex: none; width: 54px; height: 5px; border-radius: 999px;
+  background: var(--bg-tertiary); overflow: hidden;
+}
+.goal-conf > span { display: block; height: 100%; background: var(--success); }
+
+/* watches: readable, testable and deletable, because an agent-authored
+   condition the user cannot see or remove would not be acceptable */
+.goal-watches { list-style: none; margin: 12px 0 0; padding: 0;
+                display: flex; flex-direction: column; gap: 10px; }
+.goal-watches li { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; }
+.goal-watch-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.goal-watch-top code {
+  flex: 1 1 220px; min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; word-break: break-word;
+}
+.goal-watches p { margin: 6px 0 0; font-size: 12.5px; }
+
+.goal-trades { list-style: none; margin: 0; padding: 0; }
+.goal-trades li {
+  display: grid; grid-template-columns: 90px 110px 140px 90px 1fr;
+  gap: 10px; align-items: center; padding: 8px 0; font-size: 13px;
+}
+.goal-trade-sym { font-weight: 650; }
+@media (max-width: 700px) {
+  .goal-trades li { grid-template-columns: 1fr 1fr; }
+  .goal-journal-when { width: 100%; }
+}
+
+.goal-workers { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+
+/* Cancel, on a goal card. Positioned rather than inline because the card is a
+   Link: a button inside an anchor needs its own hit area and must stop the
+   click from navigating. Dim until hover, so a bin icon is not the loudest
+   thing on a card about money. */
+.goal-card { position: relative; }
+.goal-card-x {
+  position: absolute; top: 12px; right: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: none; border-radius: 999px;
+  background: transparent; color: var(--text-secondary);
+  opacity: 0; cursor: pointer; transition: opacity .15s ease, background .15s ease;
+}
+.goal-card:hover .goal-card-x, .goal-card-x:focus-visible { opacity: 1; }
+.goal-card-x:hover { background: var(--bg-tertiary); color: var(--danger); }
+
+/* Why a goal is doing nothing. First thing in the card body, because "it has
+   done nothing and I cannot tell why" is the worst state an autonomous thing
+   can leave somebody in, and a status pill plus a countdown answers neither
+   half of it. */
+.goal-why {
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--surface-2));
+  border-radius: 14px; padding: 13px 16px; margin-bottom: 14px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.goal-why > p { margin: 0; font-size: 14px; line-height: 1.5; }
+.goal-why-note {
+  display: flex; align-items: flex-start; gap: 6px;
+  font-size: 12.5px; color: var(--warning);
+}
+.goal-why-counts { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px;
+                   color: var(--text-secondary); margin-top: 2px !important; }
+
+/* The trader's desk. No borders, separation by elevation, per design rule 2. */
+.goal-desk { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+.goal-desk-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.goal-desk-card {
+  display: flex; flex-direction: column; gap: 6px;
+  background: var(--surface-2); border-radius: var(--radius-card); padding: 14px 16px;
+}
+.goal-desk-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.goal-desk-card strong { font-size: 18px; font-weight: 650; }
+.goal-desk-card small { font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
+.goal-meter {
+  display: block; height: 5px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--text-primary) 13%, var(--surface-2));
+}
+.goal-meter > span { display: block; height: 100%; background: var(--text-primary); }
+.goal-meter--ok > span { background: var(--success); }
+.goal-meter--warn > span { background: var(--warning); }
+.goal-desk-section h4 {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0 0 8px; font-size: 13px; font-weight: 650;
+}
+.goal-board { display: flex; flex-direction: column; gap: 4px; }
+.goal-board-row {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: var(--surface-2); border-radius: 12px; padding: 8px 12px; font-size: 13px;
+}
+.goal-board-row strong { min-width: 74px; }
+.goal-board-row.is-blocked { opacity: .65; }
+.goal-sources { display: flex; flex-wrap: wrap; gap: 6px; }
+.goal-reads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.goal-reads li.is-old { opacity: .55; }
+.goal-reads p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; }
+.goal-read-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.goal-read-top strong { min-width: 74px; }
+.goal-board--market { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 6px; }
+.goal-journal-sum { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.goal-why-sub { color: var(--text-secondary); font-size: 13px !important; }
+.goal-why-list { font-size: 13px; line-height: 1.5; }
+.goal-why-list strong { font-weight: 650; }
+.goal-why-list ul { margin: 3px 0 0; padding-left: 18px; }
+.goal-reality {
+  display: flex; flex-direction: column; gap: 6px; margin: 12px 0;
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface-2));
+  border-radius: 14px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5;
+}
+.goal-reality p { margin: 0; }
+
+/* Every limit in the open. Inputs are pills raised off the panel, per the design rules. */
+.goal-limits { margin: 14px 0; display: flex; flex-direction: column; gap: 8px; }
+.goal-limits h4 { margin: 0; font-size: 14px; font-weight: 650; }
+.goal-limits .muted { margin: 0; font-size: 12.5px; }
+.goal-limits-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.goal-limits-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-secondary); }
+.goal-limits-grid input, .goal-limits-grid select {
+  height: 40px; min-width: 0; padding: 0 14px; font-size: 14px;
+  background: color-mix(in srgb, var(--text-primary) 13%, var(--surface-2));
+  color: var(--text-primary); border: none; outline: none;
+  -webkit-appearance: none; appearance: none; border-radius: var(--radius-pill);
+}
+.goal-limits-grid input:focus, .goal-limits-grid select:focus {
+  background: color-mix(in srgb, var(--text-primary) 20%, var(--surface-2));
+}
+.goal-limits-cta { display: flex; align-items: center; gap: 10px; }
+
+/* Says outright that a paper goal's trades are not on the account. */
+.goal-paper {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface-2));
+  border-radius: var(--radius-card); padding: 13px 16px; font-size: 14px;
+}
+.goal-paper p { margin: 3px 0 0; font-size: 13px; line-height: 1.5; }
+
+/* Choosing the account a goal trades. */
+.goal-accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; margin: 10px 0; }
+.goal-account {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; text-align: left;
+  border: none; cursor: pointer; color: var(--text-primary); font-size: 14px;
+  background: color-mix(in srgb, var(--text-primary) 13%, var(--surface-2));
+  border-radius: var(--radius-card); padding: 13px 16px; transition: background .15s ease;
+}
+.goal-account:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 20%, var(--surface-2)); }
+.goal-account-money { margin-left: auto; color: var(--text-secondary); font-size: 13px; }
+
+/* ── Autopilot: one goal, a sidebar of its own and a page per part ───────────
+   The goal page was six cards in one column. Now a second sidebar sits beside
+   the main one with the goal's state, its pages and its stop button, and each
+   part is its own page. Design rules hold: pills for controls, no borders,
+   separation by elevation (raised fills in dark, a soft shadow in light). */
+/* With a secondary sidebar beside it, the main one needs no divider: the
+   secondary's own fill already separates them. Every other page keeps the line. */
+.app-shell--sub .sidebar { border-right: none; }
+.subnav {
+  width: 252px; flex: none;
+  background: var(--bg-secondary);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.subnav-inner {
+  min-height: 100%;
+  display: flex; flex-direction: column; gap: 16px;
+  padding: 18px 14px 16px;
+}
+.subnav-back {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+  height: 32px; padding: 0 12px 0 8px; border-radius: var(--radius-pill);
+  color: var(--text-secondary); font-size: 13px; font-weight: 500; text-decoration: none;
+  transition: background .15s ease, color .15s ease;
+}
+.subnav-back:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.subnav-goal {
+  display: flex; flex-direction: column; gap: 9px;
+  background: var(--card-bg); border-radius: var(--radius-card); padding: 14px;
+}
+/* Raised a step above the sidebar's grey, so the card reads as lifted off it. */
+:root[data-theme="dark"] .subnav-goal { background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-secondary)); }
+/* Status and mode, side by side at half the width each. */
+.subnav-goal-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.subnav-goal-pills .pill { width: 100%; height: 28px; justify-content: center; }
+.subnav-goal-title { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.35; color: var(--text-primary); }
+.subnav-goal-figs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.subnav-goal-figs > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.subnav-goal-figs span { font-size: 11.5px; color: var(--text-secondary); }
+.subnav-goal-figs strong { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.subnav-goal small { font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); }
+.subnav-list { display: flex; flex-direction: column; gap: 2px; }
+.subnav-item { padding: 9px 12px; gap: 11px; }
+.subnav-label { flex: 1; min-width: 0; }
+.subnav-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.subnav-count {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 20px; padding: 0 7px; border-radius: var(--radius-pill);
+  background: var(--bg-tertiary); color: var(--text-primary);
+  font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+/* The selected page is solid white in dark (black in light), like a primary
+   button, not the accent: the main sidebar's selection already wears the accent. */
+button.subnav-item.nav-item--active,
+button.subnav-item.nav-item--active:hover,
+.goal-mobile-tab.is-active { background: var(--text-primary); color: var(--bg-primary); }
+.nav-item--active .subnav-count, .goal-mobile-tab.is-active .subnav-count {
+  background: color-mix(in srgb, var(--bg-primary) 14%, transparent); color: var(--bg-primary);
+}
+.subnav-foot { margin-top: auto; }
+.subnav-foot .goal-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.subnav-foot .goal-controls .btn { flex: 1 1 40%; height: 36px; padding: 0 10px; }
+.subnav-foot .goal-controls .goal-controls-wide { flex-basis: 100%; }
+
+/* Ghost buttons sit on panels here, where transparent reads as plain text. */
+.goal-controls .btn.btn--ghost,
+.btn.btn--ghost.goal-raised { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.goal-controls .btn.btn--ghost:hover,
+.btn.btn--ghost.goal-raised:hover { background: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+
+/* the page */
+.goal-page { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1080px; margin: 0 auto; }
+.goal-page-head {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; padding: 2px 2px 4px;
+}
+.goal-page-title {
+  display: flex; align-items: center; gap: 10px; margin: 0;
+  font-size: 24px; font-weight: 700; letter-spacing: -0.01em;
+}
+.goal-page-sub { margin: 5px 0 0; max-width: 660px; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
+.goal-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+
+.goal-mobile { display: none; }
+.goal-mobile-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 14px; border: none; border-radius: var(--radius-pill);
+  background: var(--surface-2); color: var(--text-secondary);
+  font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+
+/* blocking: a question, or a limits change it asked for */
+.goal-ask { display: flex; flex-direction: column; gap: 8px; border-radius: var(--radius-card); padding: 18px 20px; }
+.goal-ask .goal-eyebrow { color: var(--tone-warn); }
+.goal-ask h3 { margin: 0; font-size: 16px; line-height: 1.4; }
+.goal-ask p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+.goal-ask ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.55; }
+.goal-ask .goal-q-row { margin: 4px 0 0; }
+
+/* cards */
+.goal-card2 { display: flex; flex-direction: column; }
+.goal-card2-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 0; }
+.goal-card2-head .card-sub { margin-top: 3px; line-height: 1.5; }
+.goal-card2-body { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 20px; }
+.goal-card2--limits .goal-limits { margin: 0; }
+
+/* overview */
+.goal-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.goal-tile {
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--card-bg); border-radius: var(--radius-card); padding: 16px 18px;
+}
+.goal-tile-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
+.goal-tile strong { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.goal-tile strong em { font-style: normal; font-size: 14px; font-weight: 500; color: var(--text-secondary); }
+.goal-tile small { font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
+.goal-now {
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--card-bg); border-radius: var(--radius-card); padding: 20px 22px;
+}
+.goal-now-lead { margin: 0; font-size: 17px; font-weight: 550; line-height: 1.5; }
+.goal-now-sub { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
+.goal-now-warn { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 13px; line-height: 1.5; color: var(--warning); }
+.goal-now-warn svg { flex: none; margin-top: 3px; }
+.goal-now-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 6px; }
+.goal-now-list { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; }
+.goal-now-list h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 12.5px; font-weight: 650; color: var(--text-secondary); }
+.goal-now-list ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; }
+.goal-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.goal-kpis--6 { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.goal-kpi { display: flex; flex-direction: column; gap: 4px; min-width: 0; background: var(--surface-2); border-radius: 14px; padding: 12px 14px; }
+.goal-kpis--bare .goal-kpi { background: var(--card-bg); border-radius: var(--radius-card); padding: 14px 16px; }
+.goal-kpi > span { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.goal-kpi strong { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.goal-kpi small { font-size: 12px; color: var(--text-secondary); }
+.goal-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+.goal-counts span {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px;
+  border-radius: var(--radius-pill); background: var(--surface-2);
+  font-size: 12.5px; color: var(--text-secondary);
+}
+.goal-counts strong { font-weight: 650; color: var(--text-primary); }
+
+/* positions */
+.pill--up { color: var(--tone-ok); background: rgba(16, 185, 129, 0.16); }
+.pill--down { color: var(--tone-bad); background: rgba(239, 68, 68, 0.16); }
+.goal-positions { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.goal-pos {
+  display: flex; flex-direction: column; gap: 14px;
+  background: var(--card-bg); border-radius: var(--radius-card); padding: 16px 18px;
+}
+.goal-pos-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.goal-pos-id { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.goal-pos-id strong { font-size: 16px; font-weight: 700; }
+.goal-pos-pl { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.goal-pos-pl strong { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.goal-track-bar {
+  position: relative; height: 8px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 10%, var(--card-bg));
+}
+.goal-track-fill { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-pill); }
+.goal-track-fill.is-up { background: var(--success); }
+.goal-track-fill.is-down { background: var(--danger); }
+.goal-track-entry { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; border-radius: 2px; background: var(--text-secondary); }
+.goal-track-now {
+  position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border-radius: 50%; background: var(--text-primary);
+  box-shadow: 0 0 0 3px var(--card-bg);   /* a gap off the bar, in the card's own colour */
+}
+.goal-track-ends {
+  display: flex; justify-content: space-between; gap: 10px; margin-top: 9px;
+  font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+}
+.goal-pos-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin: 0; }
+.goal-pos-levels > div { background: var(--surface-2); border-radius: 12px; padding: 8px 10px; }
+.goal-pos-levels dt { font-size: 11.5px; color: var(--text-secondary); }
+.goal-pos-levels dd { margin: 0; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.goal-rows { display: flex; flex-direction: column; gap: 6px; }
+.goal-row {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: var(--surface-2); border-radius: 12px; padding: 10px 14px; font-size: 13px;
+}
+.goal-row--probe code {
+  flex: 1 1 240px; min-width: 0; word-break: break-word; color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+}
+
+/* market */
+.goal-reads-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.goal-readcard { display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); border-radius: 14px; padding: 14px 16px; }
+.goal-readcard.is-old { opacity: .55; }
+.goal-readcard-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.goal-readcard-top strong { font-size: 14.5px; font-weight: 700; }
+.goal-readcard-age { margin-left: auto; font-size: 12px; color: var(--text-secondary); }
+.goal-readcard p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+.goal-readcard .goal-readcard-wrong {
+  display: flex; flex-direction: column; gap: 2px;
+  background: color-mix(in srgb, var(--text-primary) 6%, var(--surface-2));
+  border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: var(--text-secondary);
+}
+.goal-readcard-wrong strong { font-size: 11.5px; font-weight: 650; color: var(--text-primary); }
+.goal-dots { display: inline-flex; gap: 3px; }
+.goal-dots i { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--text-primary) 18%, var(--surface-2)); }
+.goal-dots i.on { background: var(--text-primary); }
+.goal-table { display: flex; flex-direction: column; gap: 4px; }
+.goal-table-head, .goal-table-row { display: grid; align-items: center; gap: 12px; padding: 0 14px; }
+.goal-table-head { padding-bottom: 4px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.goal-table-row { min-height: 44px; background: var(--surface-2); border-radius: 12px; font-size: 13.5px; }
+.goal-table--board .goal-table-head, .goal-table--board .goal-table-row { grid-template-columns: 1.1fr 1fr .8fr .9fr .8fr 1.2fr; }
+.goal-table--trades .goal-table-head, .goal-table--trades .goal-table-row { grid-template-columns: 1fr 1fr 1.2fr 1fr .8fr; }
+.goal-num { font-variant-numeric: tabular-nums; }
+.goal-right { justify-self: end; text-align: right; }
+.goal-range {
+  position: relative; display: block; height: 6px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 12%, var(--surface-2));
+}
+.goal-range i { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--text-primary); }
+
+/* plan */
+.goal-checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.goal-checklist li {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--surface-2); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; line-height: 1.5;
+}
+.goal-checklist-mark {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: color-mix(in srgb, var(--text-primary) 10%, var(--surface-2)); color: var(--text-secondary);
+}
+.goal-checklist li.is-done .goal-checklist-mark { background: rgba(16, 185, 129, .18); color: var(--tone-ok); }
+.goal-checklist li.is-active .goal-checklist-mark { background: var(--accent); color: #fff; }
+.goal-checklist-text { flex: 1; min-width: 0; }
+.goal-checklist li.is-done .goal-checklist-text { color: var(--text-secondary); text-decoration: line-through; }
+
+/* activity */
+.goal-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.goal-filter {
+  height: 32px; padding: 0 14px; border: none; border-radius: var(--radius-pill);
+  background: var(--card-bg); color: var(--text-secondary);
+  font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+:root[data-theme="dark"] .goal-filter { background: var(--surface-2); }
+:root[data-theme="light"] .goal-filter { background: var(--bg-secondary); }
+.goal-filter:hover { color: var(--text-primary); }
+.goal-filter.is-active, :root[data-theme] .goal-filter.is-active { background: var(--text-primary); color: var(--bg-primary); }
+.goal-day { background: var(--card-bg); border-radius: var(--radius-card); padding: 16px 18px 8px; }
+.goal-day-head { margin: 0 0 4px; font-size: 13px; font-weight: 650; color: var(--text-secondary); }
+.goal-timeline { list-style: none; margin: 0; padding: 0; }
+.goal-timeline li { display: grid; grid-template-columns: 52px 118px 1fr; gap: 12px; align-items: start; padding: 9px 0; }
+.goal-timeline-when { padding-top: 3px; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.goal-kind {
+  justify-self: start; display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+  border-radius: var(--radius-pill); background: var(--bg-tertiary); color: var(--text-secondary);
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.goal-kind--act { background: rgba(16, 185, 129, .16); color: var(--tone-ok); }
+.goal-kind--err { background: rgba(239, 68, 68, .16); color: var(--tone-bad); }
+.goal-kind--plan { background: rgba(59, 130, 246, .16); color: var(--tone-blue); }
+.goal-kind--learn { background: rgba(139, 92, 246, .16); color: var(--tone-violet); }
+.goal-kind--quiet { opacity: .75; }
+.goal-timeline-body { min-width: 0; }
+.goal-timeline-body p { margin: 0; padding-top: 2px; font-size: 13.5px; line-height: 1.5; }
+.goal-timeline li.is-act .goal-timeline-body p:first-child { font-weight: 600; }
+.goal-timeline li.is-err .goal-timeline-body p:first-child { color: var(--tone-bad); }
+.goal-timeline li.is-quiet .goal-timeline-body p:first-child { color: var(--text-secondary); }
+.goal-timeline-body .goal-timeline-meta {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px;
+  font-size: 12px; color: var(--text-secondary);
+}
+
+/* lessons */
+.goal-note { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); background: var(--surface-2); border-radius: 12px; padding: 10px 14px; }
+.goal-lessons li { display: flex; flex-direction: column; gap: 8px; }
+.goal-lessons .goal-lesson-text { font-size: 14px; line-height: 1.55; }
+.goal-lessons .goal-lesson-top { margin: 0; }
+.goal-lesson-x { margin-left: auto; }
+
+/* watches */
+.goal-watchlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.goal-watch {
+  display: flex; flex-direction: column; gap: 10px;
+  background: var(--card-bg); border-radius: var(--radius-card); padding: 16px 18px;
+}
+.goal-watch.is-retired { opacity: .5; }
+.goal-watch-note { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.goal-watch-code {
+  display: block; background: var(--surface-2); border-radius: 10px; padding: 9px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+  line-height: 1.5; word-break: break-word; color: var(--text-secondary);
+}
+.goal-watch-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.goal-watch-now { font-size: 12.5px; color: var(--text-secondary); }
+.goal-watch-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+
+/* empty */
+.goal-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+  background: var(--card-bg); border-radius: var(--radius-card); padding: 44px 24px;
+}
+.goal-empty-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); color: var(--text-secondary);
+}
+.goal-empty strong { font-size: 15px; }
+.goal-empty p { margin: 0; max-width: 420px; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
+
+/* Light theme: white surfaces on a white page are lifted by a shadow, not the
+   1px border cards get elsewhere, so this page stays elevation-only. */
+:root[data-theme="light"] .goal-page :is(.card, .goal-tile, .goal-now, .goal-pos, .goal-day,
+  .goal-watch, .goal-empty, .goal-kpis--bare .goal-kpi) {
+  border: none;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 18px rgba(16, 24, 40, .06);
+}
+
+@media (max-width: 860px) {
+  .subnav { display: none; }
+  .goal-mobile { display: flex; flex-direction: column; gap: 10px; }
+  .goal-mobile-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .goal-mobile-top .subnav-goal-pills { flex: 1 1 100%; }
+  .goal-mobile-title { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.3; }
+  .goal-mobile .goal-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+  .goal-mobile-nav {
+    display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+    margin: 2px -14px 0; padding: 2px 14px 4px;
+  }
+  .goal-mobile-nav::-webkit-scrollbar { display: none; }
+  .goal-page-title { font-size: 20px; }
+}
+@media (max-width: 700px) {
+  .goal-hide-sm { display: none; }
+  .goal-table--board .goal-table-head, .goal-table--board .goal-table-row { grid-template-columns: 1.1fr 1fr .8fr .9fr; }
+  .goal-table--trades .goal-table-head, .goal-table--trades .goal-table-row { grid-template-columns: 1fr 1.1fr 1fr .8fr; }
+  .goal-positions, .goal-watchlist, .goal-reads-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .goal-timeline li { grid-template-columns: 44px 1fr; gap: 6px 10px; }
+  .goal-timeline-body { grid-column: 1 / -1; }
+  .goal-now { padding: 16px 18px; }
+  .goal-now-lead { font-size: 15.5px; }
+}
+
+/* ── Autopilot: the goals list ───────────────────────────────────────────────
+   A page header like a goal's own pages, the engine's state under it, and a
+   card per goal that leads with how far it has got: realised against target,
+   then why it is doing what it is doing, then three facts. Chips carry no
+   icons. Cards sit straight on the page, raised by fill (dark) or shadow (light). */
+.goals-engine { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+.goals-engine-label { margin-right: 2px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.goal-grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 14px; }
+.goal-card {
+  gap: 12px; padding: 18px;
+  background: var(--card-bg); border-radius: var(--radius-card);
+}
+.goal-card:hover { background: color-mix(in srgb, var(--text-primary) 5%, var(--card-bg)); }
+.goal-card-top { align-items: center; gap: 6px; }
+.goal-card-when { margin-left: auto; font-size: 12px; color: var(--text-secondary); }
+.goal-card:has(.goal-card-x):hover .goal-card-when { visibility: hidden; }
+.goal-card-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+.goal-card-progress { display: flex; flex-direction: column; gap: 8px; }
+.goal-card-progress-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.goal-card-progress-row strong { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.goal-card-progress-row span { font-size: 12.5px; color: var(--text-secondary); }
+.goal-card .goal-card-note { font-size: 13.5px; line-height: 1.55; -webkit-line-clamp: 3; }
+.goal-card-alert {
+  margin: 0; padding: 9px 12px; border-radius: 12px;
+  background: rgba(245, 158, 11, .12); color: var(--tone-warn);
+  font-size: 12.5px; line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.goal-card-alert--bad { background: rgba(239, 68, 68, .12); color: var(--tone-bad); }
+.goal-card .goal-card-facts { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: auto; }
+.goal-card .goal-card-facts > div { background: var(--surface-2); border-radius: 12px; padding: 9px 11px; }
+.goal-card .goal-card-facts dd { font-size: 15px; font-variant-numeric: tabular-nums; }
+:root[data-theme="light"] .goal-page .goal-card {
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 18px rgba(16, 24, 40, .06);
+}
+:root[data-theme="light"] .goal-page .goal-card:hover { background: var(--card-bg); box-shadow: 0 2px 4px rgba(16, 24, 40, .06), 0 10px 26px rgba(16, 24, 40, .09); }
+
+/* Position cards, balanced: two columns of two lines in the head, a scale that
+   always takes the same height, and the four levels as an even 2 x 2. */
+.goal-pos { gap: 16px; }
+.goal-pos-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.goal-pos-side, .goal-pos .goal-pos-pl { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.goal-pos .goal-pos-pl { align-items: flex-end; text-align: right; }
+.goal-pos-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.goal-pos-name strong { font-size: 16px; font-weight: 700; }
+.goal-pos .goal-pos-pl strong { font-size: 22px; line-height: 1.15; }
+.goal-pos-meta { font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.goal-pos-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: -6px; }
+.goal-pos .goal-track { min-height: 36px; display: flex; flex-direction: column; justify-content: center; }
+.goal-track-none { margin: 0; text-align: center; font-size: 12.5px; color: var(--text-secondary); }
+.goal-pos .goal-pos-levels { grid-template-columns: 1fr 1fr; }
+.goal-pos .goal-pos-levels > div { padding: 9px 12px; }
+.goal-pos .goal-pos-levels dd { font-size: 14px; }
+.goal-pos .goal-pos-levels dd.is-warn { color: var(--tone-warn); }
+
+/* Goal pages never scroll sideways on a phone. The chip strip bled 14px past
+   each edge to reach the screen edge, but under 421px the page gutter is 10px,
+   so the page came out 8px wider than the screen. The bleed now matches the
+   gutter at each width, and every grid track can shrink below its content
+   (minmax(0, …), min(…, 100%)) so a long number or word wraps instead of
+   pushing the page wide. */
+.goal-page { max-width: min(1080px, 100%); overflow-wrap: anywhere; }
+.goal-page > * { min-width: 0; }
+.goal-tiles { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.goal-now-lists { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.goal-kpis { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
+.goal-kpis--6 { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); }
+.goal-positions { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+.goal-reads-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.goal-watchlist { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
+.goal-pos .goal-pos-levels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.goal-card .goal-card-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.goal-table-head > *, .goal-table-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-table--board .goal-table-head, .goal-table--board .goal-table-row {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .8fr) minmax(0, 1.2fr);
+}
+.goal-table--trades .goal-table-head, .goal-table--trades .goal-table-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr);
+}
+.goal-timeline li { grid-template-columns: 52px 118px minmax(0, 1fr); }
+@media (max-width: 860px) {
+  .goal-mobile-nav { margin: 2px -14px 0; padding: 2px 14px 4px; max-width: none; }
+}
+@media (max-width: 700px) {
+  .goal-table--board .goal-table-head, .goal-table--board .goal-table-row {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, .9fr);
+  }
+  .goal-table--trades .goal-table-head, .goal-table--trades .goal-table-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .8fr);
+  }
+}
+@media (max-width: 640px) {
+  .goal-timeline li { grid-template-columns: 44px minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .goal-mobile-nav { margin: 2px -10px 0; padding: 2px 10px 4px; }
+}
+
+/* ── toasts: one corner, one stack per kind ──────────────────────────────────
+   Five news stories are one card: the newest on top, a count, and the edges of
+   the others showing beneath it, like a stack of cards. "+N more" opens it. */
+.ma-stack { position: relative; isolation: isolate; }
+.ma-stack--1 { padding-bottom: 7px; }
+.ma-stack--2 { padding-bottom: 13px; }
+.ma-stack .ma-toast { position: relative; z-index: 2; }
+.ma-layer {
+  position: absolute; height: 44px; border-radius: 14px;
+  background: var(--card-bg);
+  background: color-mix(in srgb, var(--card-bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.ma-layer--1 { left: 8px; right: 8px; bottom: 0; z-index: 1; }
+.ma-stack--2 .ma-layer--1 { bottom: 6px; }
+.ma-layer--2 { left: 16px; right: 16px; bottom: 0; z-index: 0; opacity: .75; }
+.ma-count {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 7px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent); color: var(--text-primary);
+  font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.ma-foot { justify-content: flex-start; gap: 14px; }
+.ma-foot .ma-mute { margin-left: auto; }
+.ma-link--quiet { font-weight: 500; }
+.ma-more {
+  list-style: none; margin: 9px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 6px;
+  max-height: 200px; overflow-y: auto;
+}
+.ma-more li {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 8px 10px; border-radius: 10px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+.ma-more-title { flex: 1; min-width: 0; font-size: 12px; line-height: 1.4; }
+.ma-toast--warn {
+  background: rgba(245, 158, 11, 0.12);
+  background: linear-gradient(rgba(245, 158, 11, 0.14), rgba(245, 158, 11, 0.14)),
+              color-mix(in srgb, var(--card-bg) 70%, transparent);
+}
+.ma-toast--warn .ma-head > svg { color: var(--tone-warn); }
+
+/* ── loading ──────────────────────────────────────────────────────────────────
+   Dots that breathe in turn, and for whole pages a shimmering outline of what
+   is coming. Fills only, no borders; still for anyone who asks for less motion. */
+.loader {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 40px 16px; color: var(--text-secondary); font-size: 13px; font-weight: 500;
+}
+.loader--compact { padding: 14px 8px; }
+.loader-dots { display: inline-flex; align-items: center; gap: 5px; }
+.loader-dots i {
+  width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+  animation: loaderDot 1.1s ease-in-out infinite;
+}
+.loader-dots i:nth-child(2) { animation-delay: .15s; }
+.loader-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes loaderDot {
+  0%, 80%, 100% { opacity: .25; transform: scale(.7); }
+  40% { opacity: 1; transform: scale(1); }
+}
+
+.skel {
+  display: block; border-radius: 10px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--text-primary) 6%, transparent) 0%,
+    color-mix(in srgb, var(--text-primary) 12%, transparent) 50%,
+    color-mix(in srgb, var(--text-primary) 6%, transparent) 100%);
+  background-size: 200% 100%;
+  animation: skelShimmer 1.4s linear infinite;
+}
+@keyframes skelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skel-page { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 1080px; margin: 0 auto; }
+.skel-row { display: flex; gap: 8px; }
+.skel-row--fill > * { flex: 1; }
+.skel--heading { width: 200px; max-width: 60%; height: 28px; }
+.skel--title { width: 70%; height: 18px; }
+.skel--line { width: 100%; height: 12px; }
+.skel--short { width: 55%; }
+.skel--pill { width: 64px; height: 22px; border-radius: var(--radius-pill); }
+.skel--tile { height: 112px; border-radius: var(--radius-card); }
+.skel--box { height: 48px; border-radius: 12px; }
+.skel--panel { height: 220px; border-radius: var(--radius-card); }
+.skel--panel-short { height: 140px; }
+.skel-grid {
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+}
+.skel-card {
+  display: flex; flex-direction: column; gap: 12px;
+  background: var(--card-bg); border-radius: var(--radius-card); padding: 18px;
+}
+:root[data-theme="light"] .skel-card { box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 18px rgba(16, 24, 40, .06); }
+@media (max-width: 640px) {
+  .skel-page .skel-row--fill { flex-direction: column; }
+  .skel--tile { height: 88px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loader-dots i, .skel { animation: none; }
+  .loader-dots i { opacity: .6; transform: none; }
+}
+
+/* A file a module reads, on a connection form: a raised pill, not a bordered box. */
+.conn-file {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 42px; padding: 0 18px; border-radius: var(--radius-pill); cursor: pointer;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: var(--text-primary); font-size: 14px; font-weight: 500;
+  transition: background .15s ease;
+}
+.conn-file:hover { background: color-mix(in srgb, var(--text-primary) 16%, transparent); }
+.conn-file--busy { cursor: progress; color: var(--text-secondary); }
+.conn-file-note { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--tone-ok); }
+.conn-file-note--bad { color: var(--tone-bad); }
+
+/* A picture in a guide table: a thumbnail and a button, both open it in place. */
+.guide-image { display: inline-flex; align-items: center; gap: 10px; }
+.guide-image-thumb {
+  flex: none; display: block; width: 74px; height: 42px; padding: 0; overflow: hidden;
+  border: none; border-radius: 8px; background: var(--surface-2); cursor: zoom-in;
+}
+.guide-image-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.guide-image-view { padding: 24px; }
+.guide-image-frame {
+  display: flex; flex-direction: column; gap: 12px; max-width: min(1100px, 100%); max-height: 100%;
+  padding: 12px; border-radius: var(--radius-card); background: var(--card-bg);
+}
+.guide-image-frame > img {
+  display: block; min-height: 0; max-width: 100%; max-height: calc(100dvh - 130px);
+  object-fit: contain; border-radius: 10px;
+}
+.guide-image-bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+
+/* ══ Character in the dashboard (Nov 2026) ═══════════════════════════════════
+   The home page sells Hexapus and its colours; the app now carries both.
+   Each part of the app wears the colour of the arm that does that job (see
+   services/sections.js). Dark uses the arms' own colours; light uses deeper
+   shades of the same hues so an icon still reads on white. No shadows, no
+   outlines; a hairline only on light-theme popovers. */
+:root {
+  --tint-market: #12d6ff;
+  --tint-view: #14e8a8;
+  --tint-risk: #ffb01f;
+  --tint-trade: #ff2fa8;
+  --tint-manage: #a173ff;
+  --tint-learn: #7c70ff;
+}
+:root[data-theme="light"] {
+  --tint-market: #0886b0;
+  --tint-view: #078a62;
+  --tint-risk: #b86e00;
+  --tint-trade: #cc1781;
+  --tint-manage: #7a2ff0;
+  --tint-learn: #3f2fe0;
+}
+
+/* ── sidebar: groups and tints ───────────────────────────────────────────── */
+.nav--main { flex: none; gap: 1px; margin-top: 10px; }
+.nav--main > .nav-item,
+.nav--main .nav-group-btn { padding-top: 8px; padding-bottom: 8px; }
+.nav-item--tint .nav-icon { color: var(--tint); }
+.nav-item--active .nav-icon,
+.nav-item--active.nav-item--tint .nav-icon { color: inherit; }
+.nav-icon--bot { width: 18px; height: 18px; }
+.nav-icon--bot .bot { width: 22px; height: 22px; margin: -2px; }
+.nav-group { position: relative; }
+.nav-group-btn--open:not(.nav-item--active) { background: var(--bg-tertiary); color: var(--text-primary); }
+.nav-flyout-title {
+  padding: 6px 12px 4px;
+  font-size: 13px; font-weight: 650; color: var(--text-primary);
+}
+.nav-flyout .more-group-label:first-child { padding-top: 8px; }
+@media (min-width: 861px) {
+  /* Level with the row that opened it, kept on screen by the component. */
+  .nav-flyout { top: var(--fly-top, auto); bottom: auto; }
+  .app-shell--rail .nav-item > span.nav-icon { display: inline-flex; }
+}
+@media (max-width: 860px) {
+  /* In the drawer a group opens in place, under its row. */
+  .more-popup.nav-flyout {
+    position: static;
+    width: auto; max-height: none; overflow: visible;
+    margin: 2px 0 6px; padding: 4px 0 4px 14px;
+    background: transparent;
+    visibility: visible !important;
+  }
+  .nav-flyout-title { display: none; }
+}
+:root[data-theme="light"] .more-popup { box-shadow: none; border: 1px solid var(--bg-tertiary); }
+@media (max-width: 860px) {
+  :root[data-theme="light"] .more-popup.nav-flyout { border: none; }
+}
+
+/* ── topbar: page mark and the account menu ─────────────────────────────── */
+.topbar-mark {
+  flex: none;
+  width: 30px; height: 30px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--tint, var(--text-secondary));
+  background: color-mix(in srgb, var(--tint, var(--text-secondary)) 18%, transparent);
+}
+.topbar-mark--bot { background: transparent; width: 28px; height: 28px; }
+.topbar-user-wrap { position: relative; }
+button.topbar-user {
+  height: 36px; padding: 0 10px 0 4px;
+  border: none; border-radius: var(--radius-pill);
+  background: transparent; font: inherit; font-size: 13px;
+  color: var(--text-primary); cursor: pointer;
+  transition: background 0.15s ease;
+}
+button.topbar-user:hover, button.topbar-user.topbar-user--open { background: var(--bg-tertiary); }
+.topbar-user-caret { color: var(--text-secondary); transition: transform 0.15s ease; }
+.topbar-user-caret.open { transform: rotate(180deg); }
+.topbar-menu-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 90;
+  min-width: 240px; padding: 6px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--bg-secondary); border-radius: var(--radius-card);
+}
+:root[data-theme="light"] .topbar-menu-pop { border: 1px solid var(--bg-tertiary); }
+.topbar-menu-who { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 10px; min-width: 0; }
+.topbar-menu-who strong { font-size: 14px; font-weight: 650; }
+.topbar-menu-who span { font-size: 12.5px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-menu-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border: none; border-radius: var(--radius-pill);
+  background: transparent; color: var(--text-primary);
+  font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer;
+}
+.topbar-menu-item:hover { background: var(--bg-tertiary); }
+.topbar-menu-item svg { color: var(--text-secondary); }
+
+/* ── chat: Hexapus beside its replies, and the empty desk ───────────────── */
+.msg.msg--assistant {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+}
+.msg-av { width: 30px; height: 30px; margin-top: -1px; }
+.msg-av .bot { display: block; }
+.msg-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.chat-welcome-bot { display: flex; justify-content: center; margin: 0 auto 14px; }
+.chat-example {
+  display: inline-flex; align-items: center; gap: 9px;
+  border: none; font: inherit; font-size: 13.5px; text-align: left;
+  padding: 10px 18px 10px 14px;
+  background: color-mix(in srgb, var(--tint, var(--text-secondary)) 11%, var(--card-bg));
+}
+.chat-example:hover { background: color-mix(in srgb, var(--tint, var(--text-secondary)) 20%, var(--card-bg)); }
+.chat-example-icon { flex: none; color: var(--tint, var(--text-secondary)); }
+.chat-example--position, .chat-example--account { --tint: var(--tint-trade); }
+.chat-example--event, .chat-example--calendar { --tint: var(--tint-market); }
+.chat-example--read { --tint: var(--tint-view); }
+.chat-example--goal { --tint: var(--tint-manage); }
+/* No icons on the starters: the words are the button. */
+.chat-examples .chat-example { padding: 10px 18px; }
+.chat-example--ghost { width: 230px; height: 39px; padding: 0; border-radius: var(--radius-pill); }
+@media (max-width: 860px) {
+  .chat-welcome-bot .bot { width: 92px; height: 92px; }
+  .chat-welcome-bot { margin-bottom: 8px; }
+  .chat-examples { margin-top: 14px; padding: 0 10px; justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  .msg.msg--assistant { grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; }
+  .msg-av { width: 24px; height: 24px; margin-top: 1px; }
+  .msg-av .bot { width: 24px; height: 24px; }
+}
+
+/* ── Autopilot: Hexapus at the desk ─────────────────────────────────────── */
+.goal-page-head.goal-hero {
+  align-items: center; flex-wrap: nowrap; gap: 22px;
+  padding: 22px 26px; border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--tint-manage) 12%, var(--card-bg));
+}
+.goal-hero-bot { flex: none; }
+.goal-hero-text { flex: 1; min-width: 0; }
+.goal-hero > .btn { flex: none; align-self: center; }
+.goal-hero-facts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.goal-hero-fact {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 30px; padding: 5px 14px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  font-size: 12.5px; font-weight: 500; color: var(--text-primary);
+}
+.goal-engine-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tone-ok); }
+.goal-engine--off .goal-engine-dot { background: var(--tone-warn); }
+button.goal-card.goal-card--new {
+  border: none; font: inherit; text-align: left; cursor: pointer;
+  justify-content: center; min-height: 170px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--tint-manage) 7%, var(--card-bg));
+}
+button.goal-card.goal-card--new:hover { background: color-mix(in srgb, var(--tint-manage) 14%, var(--card-bg)); }
+.goal-card--new strong { font-size: 15.5px; font-weight: 650; color: var(--text-primary); }
+.goal-card--new > span:last-child { font-size: 13px; line-height: 1.5; max-width: 300px; }
+.goal-card-new-icon {
+  width: 38px; height: 38px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--tint-manage); background: color-mix(in srgb, var(--tint-manage) 20%, transparent);
+}
+@media (max-width: 640px) {
+  .goal-page-head.goal-hero { flex-wrap: wrap; padding: 18px; gap: 14px; }
+  .goal-hero-bot { width: 64px; height: 64px; }
+  .goal-hero > .btn { width: 100%; justify-content: center; }
+}
+
+/* ── Plans & Billing ────────────────────────────────────────────────────── */
+/* These lost to the dark theme's outlined-button rule, which is more specific,
+   so Subscribe/Switch/Upgrade and Buy were drawn as rings. */
+:root[data-theme] .btn.plan-cta { background: var(--text-primary); color: var(--bg-primary); box-shadow: none; }
+:root[data-theme] .btn.plan-cta:hover { background: var(--text-primary); color: var(--bg-primary); opacity: 0.88; }
+:root[data-theme] .btn.pack-buy { background: var(--bg-tertiary); color: var(--text-primary); box-shadow: none; }
+:root[data-theme] .btn.pack-buy:hover:not(:disabled) { background: var(--text-primary); color: var(--bg-primary); }
+:root[data-theme="dark"] .plan-card, :root[data-theme="dark"] .pack-card { border: none; }
+.plan-zar { display: block; margin-top: 3px; font-size: 11.5px; color: var(--text-secondary); opacity: 0.85; }
+.pack-card .plan-zar { margin: -6px 0 10px; }
+.billing-leave {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 2px 4px; font-size: 12.5px; color: var(--text-secondary);
+}
+.billing-leave .btn { color: var(--text-secondary); }
+
+/* ── Connections ────────────────────────────────────────────────────────── */
+.conn-note {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 14px;
+  background: var(--surface-2); font-size: 13px; line-height: 1.5; color: var(--text-secondary);
+}
+
+/* ── module pages: the feed first ───────────────────────────────────────── */
+.modguide { gap: 16px; }
+.guide.modguide.guide--wide { max-width: 1120px; }
+.modguide-head {
+  display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap;
+  padding: 22px 24px; border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--tint, var(--text-secondary)) 11%, var(--card-bg));
+}
+.modguide-mark {
+  flex: none; width: 46px; height: 46px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--tint, var(--text-primary));
+  background: color-mix(in srgb, var(--tint, var(--text-secondary)) 22%, transparent);
+}
+.modguide-text { flex: 1 1 320px; min-width: 0; }
+.modguide-title { margin: 2px 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+.modguide-sub { margin: 0; max-width: 720px; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+.guide-actions.modguide-actions { margin-top: 0; align-self: center; }
+.pill-row.modguide-tabs .pill-opt { font-size: 13px; padding: 8px 20px; }
+.pill-row.modguide-tabs .pill-opt--on,
+.pill-row.modguide-tabs .pill-opt--on:hover { background: var(--text-primary); color: var(--bg-primary); }
+.guide-key-note {
+  padding: 12px 16px; border-radius: 14px;
+  background: var(--surface-2); font-size: 13px; color: var(--text-secondary);
+}
+.guide-key-note a { color: var(--text-primary); text-decoration: underline; }
+.modguide-live { display: flex; flex-direction: column; gap: 18px; }
+@media (max-width: 640px) {
+  .modguide-head { padding: 18px; }
+  .modguide-title { font-size: 22px; }
+}
+@media (max-width: 420px) {
+  /* A phone this narrow needs the room for the title and the model picker. */
+  .topbar-mark { display: none; }
+}
+
+/* ── memory flush, and the editable system prompt ───────────────────────── */
+.memory-foot { flex-wrap: wrap; }
+.memory-foot-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.prompt-editor { min-height: 520px; }
+.prompt-state { margin-left: auto; flex: none; align-self: flex-start; }
+.prompt-note { margin-top: 14px; }
+.prompt-over { color: var(--tone-bad); }
+.alert .alert-retry { margin-left: 10px; }
+/* Readable on either theme: the shared style is white on white in the light one. */
+.alert .alert-retry { background: color-mix(in srgb, currentColor 14%, transparent); }
+.alert .alert-retry:hover { background: color-mix(in srgb, currentColor 24%, transparent); }
+
+/* ── the account chips on the chat: plain, outlined, no colour ──────────────
+   Asked for by the user. The outline is an inset shadow like the app's other
+   outlined buttons, so it costs no layout. */
+.acct-chip,
+.acct-chip:hover,
+[data-theme="light"] .acct-chip,
+[data-theme="light"] .acct-chip--on {
+  background: transparent;
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.acct-chip:hover { color: var(--text-primary); }
+.acct-chip--on,
+.acct-chip--on:hover,
+[data-theme="light"] .acct-chip--on {
+  background: transparent;
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 34%, transparent);
+}
+.acct-chip .broker-logo { filter: grayscale(1); }
+
+/* ── instrument icons ───────────────────────────────────────────────────── */
+.inst-flags--inline { margin-right: 4px; vertical-align: -2px; }
+/* Replies style images as blocks with margins; an icon in a sentence is not one. */
+.msg-md .inst-flag { display: block; margin: 0; border-radius: 50%; max-width: none; }
+.msg-md .inst-flags--sm .inst-flag { width: 14px; height: 14px; }
+.msg-bubble .inst-flag { box-shadow: 0 0 0 1.5px var(--accent); }
+.subnav-goal-title .inst-flags, .goal-mobile-title .inst-flags,
+.goal-card-title .inst-flags { margin-right: 2px; vertical-align: -2px; }
+.goal-pos-name { align-items: center; }
+.goal-readcard-top { align-items: center; }
+.chat-example .inst-flags { flex: none; }
+
+/* ── Accept and activate ────────────────────────────────────────────────── */
+.goal-where {
+  margin-bottom: 12px; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2); font-size: 13px; font-weight: 550; line-height: 1.45;
+}
+.goal-where--real { background: rgba(239, 68, 68, 0.12); color: var(--tone-bad); }
+.goal-terms { margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.goal-terms > div { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; }
+.goal-terms dt { color: var(--text-secondary); font-weight: 400; flex: none; }
+.goal-terms dd { margin: 0; text-align: right; font-weight: 550; min-width: 0; }
+.goal-activate .rk-issue { margin-top: 10px; }
+.goal-activate .rk-body > .rk-issue:first-child { margin-top: 0; margin-bottom: 10px; }
+.goal-activate-note { margin-top: 12px; }
+.goal-activate-more { margin-top: 10px; font-size: 13px; }
+.goal-activate-prose { margin-top: 10px; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+.goal-activate-prose strong { color: var(--text-primary); }
+.goal-start-card .trade-card-head { flex-wrap: wrap; }
+.goal-start-title { font-size: 15px; flex: 1 1 auto; min-width: 0; }
+.goal-start-card .trade-card-lvl b { font-size: 14px; }
+.goal-start-card a.trade-card-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.goal-card-gone { font-size: 13px; }
+
+/* ── the running count beside Autopilot: the bell's red, in line with the words ── */
+.nav-badge.nav-badge--count {
+  display: inline-grid; place-items: center;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  background: #dc2626; color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 1;
+}
+@media (min-width: 861px) {
+  /* A rail has no words to sit in line with, so it marks the icon instead. */
+  .app-shell--rail .nav-item { position: relative; }
+  .app-shell--rail .nav-item > .nav-badge--count { display: inline-grid; position: absolute; top: 2px; right: 4px; }
+}
+
+/* ── the main prompt, locked until they choose to edit it ───────────────── */
+.prompt-editor--locked { color: var(--text-secondary); cursor: default; }
+.prompt-editor--locked:focus { outline: none; }
+.prompt-count { display: inline-flex; align-items: center; gap: 6px; }
+.prompt-warn-note { margin-top: 12px; line-height: 1.5; }
+
+/* ── a goal's rights, the always-setting, and linking Telegram ───────────── */
+.goal-rights { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-bottom: 4px; }
+.goal-rights-row { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.goal-rights-row .dd { width: 100%; }
+.goal-rights-row .dd-btn { height: 34px; font-size: 13px; }
+.goal-clearance-setting { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 12.5px; color: var(--text-secondary); }
+.goal-clearance-setting .dd-btn { height: 32px; font-size: 13px; min-width: 210px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.tg-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin-top: 10px; padding: 12px 14px; border-radius: 14px;
+  background: var(--surface-2); font-size: 13px; line-height: 1.5; color: var(--text-secondary);
+}
+.tg-link > span:first-child { flex: 1 1 220px; }
+.tg-link--ok { justify-content: flex-start; gap: 8px; color: var(--tone-ok); }
+.tg-link-hint { flex-basis: 100%; font-size: 12px; }
+.tg-link-err { flex-basis: 100%; font-size: 12px; color: var(--tone-bad); }
+.conn-row .tg-link { margin: 12px 16px 16px; }
+.tg-link--code { display: grid; gap: 6px; justify-content: stretch; }
+.tg-link--code > span:first-child { flex: none; }
+.tg-link-label { font-size: 12px; }
+.tg-link-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 22px; font-weight: 700; letter-spacing: 0.12em; color: var(--text-primary);
+  user-select: all; overflow-wrap: anywhere;
+}
+.tg-link-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.tg-link-actions .tg-link-hint { flex-basis: auto; display: inline-flex; align-items: center; gap: 6px; }
+.tg-fresh .tg-link { margin-top: 12px; }
+.tg-fresh-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+a.auth-topbrand { text-decoration: none; }
+a.auth-topbrand:hover { opacity: 0.8; }
+
+/* ── the app's own dialogs, in place of the browser's ───────────────────── */
+.app-dialog-backdrop { z-index: 600; }
+.rk-modal.app-dialog { width: min(440px, 100%); }
+.rk-head > svg.app-dialog-icon { color: var(--text-secondary); }
+.rk-head > svg.app-dialog-icon--danger { color: var(--tone-bad); }
+.app-dialog-msg { margin: 10px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); white-space: pre-line; overflow-wrap: anywhere; }
+.app-dialog-input { width: 100%; margin-top: 12px; }
+.app-dialog-problem { margin: 6px 0 0; font-size: 12.5px; color: var(--tone-bad); }
+
+/* ── the goal prompt: how it runs, as choices and not a sentence ────────── */
+.goal-choice { border: none; padding: 0; margin: 14px 0 0; min-width: 0; }
+.goal-choice legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.goal-choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.goal-choice-opt {
+  display: flex; flex-direction: column; gap: 3px; text-align: left;
+  padding: 11px 12px; border: none; border-radius: 12px; cursor: pointer; font: inherit;
+  background: var(--surface-2); color: var(--text-primary);
+  transition: background 0.12s ease;
+}
+.goal-choice-opt strong { font-size: 13.5px; font-weight: 600; }
+.goal-choice-opt span { font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.goal-choice-opt:hover { background: var(--bg-tertiary); }
+.goal-choice-opt.is-on { background: var(--text-primary); color: var(--bg-primary); }
+.goal-choice-opt.is-on span { color: color-mix(in srgb, var(--bg-primary) 72%, transparent); }
+@media (max-width: 480px) { .goal-choice-row { grid-template-columns: 1fr; } }
+
+/* ── a new version is ready ─────────────────────────────────────────────── */
+.fresh-pill {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 500;
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 6px 6px 6px 16px; border-radius: var(--radius-pill);
+  background: var(--text-primary); color: var(--bg-primary);
+  font-size: 13px; font-weight: 500; white-space: nowrap;
+}
+.fresh-pill button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 12px; border: none; border-radius: var(--radius-pill);
+  background: var(--bg-primary); color: var(--text-primary);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.page-failed {
+  min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center; background: var(--bg-primary); color: var(--text-primary);
+}
+.page-failed h1 { margin: 0; font-size: 20px; font-weight: 650; }
+.page-failed p { margin: 0 0 8px; font-size: 14px; color: var(--text-secondary); }
+
+/* ── adjusting what was suggested, in the dialog ────────────────────────── */
+.goal-activate.rk-modal { width: min(560px, 100%); }
+.goal-amt-box { gap: 3px; cursor: text; }
+.goal-amt-box i { display: block; }
+.goal-amt {
+  width: 100%; border: none; outline: none; background: transparent; padding: 2px 0;
+  font: inherit; font-size: 17px; font-weight: 700; color: var(--text-primary);
+}
+.goal-amt-box em { display: block; font-style: normal; font-size: 11px; color: var(--text-secondary); }
+.goal-amt-box:focus-within { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-primary) 35%, transparent); }
+.goal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.goal-fields--three { grid-template-columns: repeat(3, 1fr); margin-top: 0; }
+.goal-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--text-secondary); }
+.goal-field--wide { grid-column: 1 / -1; }
+.goal-field .input, .goal-field .dd-btn { height: 36px; font-size: 13.5px; width: 100%; }
+.goal-field .dd { width: 100%; }
+.goal-field em { font-style: normal; font-size: 11px; }
+.goal-hint-bad { color: var(--tone-bad); }
+.goal-saving { margin: 10px 0 0; font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 480px) {
+  .goal-fields--three { grid-template-columns: 1fr; }
+}
+
+/* ── how a goal trades: style and instruments, on its page ──────────────── */
+.goal-limits-how { display: grid; grid-template-columns: minmax(170px, 220px) 1fr; gap: 14px; margin-bottom: 4px; }
+.goal-limits-style, .goal-limits-trades { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.goal-limits-style > span, .goal-limits-trades > span { font-size: 12.5px; color: var(--text-secondary); }
+.goal-limits-style .dd, .goal-limits-style .dd-btn { width: 100%; }
+.goal-instruments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.goal-instrument {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 10px;
+  border-radius: var(--radius-pill); background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  font-size: 13px; font-weight: 550; white-space: nowrap;
+}
+.goal-instrument button {
+  display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.goal-instrument button:hover { background: color-mix(in srgb, var(--text-primary) 14%, transparent); color: var(--text-primary); }
+.goal-instrument--any { padding: 0 12px; color: var(--text-secondary); font-weight: 500; }
+.goal-instrument-add { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 200px; min-width: 0; }
+.goal-instrument-add input {
+  flex: 1; min-width: 0; height: 32px; padding: 0 12px; border: 0; outline: none; border-radius: var(--radius-pill);
+  background: var(--input-bg); color: var(--text-primary); font: inherit; font-size: 13px;
+}
+.goal-change-list { margin: 10px 0 0; padding: 12px 14px 12px 28px; border-radius: 12px; font-size: 13.5px; line-height: 1.6;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+@media (max-width: 560px) { .goal-limits-how { grid-template-columns: 1fr; } }
+.goal-clearance-setting .goal-style-setting .dd-btn { min-width: 150px; }
+.goal-clearance-setting > span + .dd + span { margin-left: 8px; }
+@media (max-width: 560px) { .goal-clearance-setting > span + .dd + span { margin-left: 0; } }
+
+/* ── the status and new-goal settings, in their own card under the header ── */
+.goal-settings-card { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; }
+.goal-settings-card .goal-hero-facts { margin-top: 0; }
+.goal-settings-card .goal-clearance-setting { margin-top: 0; }
+.goal-settings-title { flex-basis: 100%; font-size: 13px; font-weight: 650; color: var(--text-primary); }
+.goal-clearance-setting > span + .dd + span { margin-left: 8px; }
+@media (max-width: 560px) {
+  .goal-settings-card { padding: 16px; }
+  .goal-clearance-setting > span + .dd + span { margin-left: 0; }
+}
+.goal-presets { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 12px; font-size: 13px; color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+
+/* The dropdown menu floats above the page, placed under (or over) its button by Dropdown.jsx, so
+   no card or dialog can clip it. Above dialogs (600), below nothing. */
+.dd-menu.dd-menu--floating { position: fixed; top: auto; left: auto; z-index: 700; }
+
+/* The safe way in, first in the main prompt's warning */
+.prompt-add-instead { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px;
+  margin-bottom: 10px; border-radius: 12px; font-size: 13.5px; line-height: 1.5;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.prompt-add-instead span { color: var(--text-secondary); }
+.prompt-add-instead .btn { margin-top: 4px; }
+
+/* Starters: each pill its own width, its text on one line, centred, inside the width of the
+   message box under them. */
+.chat-examples {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+  max-width: min(100%, 780px); width: 100%;            /* never wider than the message box */
+}
+.chat-examples .chat-example {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: auto;
+  white-space: nowrap; text-align: center; padding: 10px 18px; border-radius: var(--radius-pill);
+}
+.chat-examples .chat-example--ghost { width: 230px; height: 39px; }
+/* Phones keep hiding them, as before: too cramped under the message box. */
+@media (max-width: 640px) { .chat-examples { display: none; } }
+
+/* ── proxies ─────────────────────────────────────────────────────────────── */
+.proxy-list { display: flex; flex-direction: column; gap: 8px; }
+.proxy-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.proxy-row.is-off { opacity: 0.6; }
+.proxy-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 260px; }
+.proxy-main strong { font-size: 14.5px; }
+.proxy-main code { font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.proxy-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-secondary); }
+.proxy-check.is-ok { color: var(--success); }
+.proxy-check.is-bad { color: var(--tone-bad); }
+.proxy-used { font-size: 12.5px; }
+.proxy-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.proxy-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; width: 100%; align-items: center; }
+.proxy-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; margin-top: 14px; }
+.proxy-hint { margin-top: 10px; }
+.proxy-empty { margin: 0 0 4px; }
+.proxy-routes { display: flex; flex-direction: column; }
+.proxy-route { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; flex-wrap: wrap; }
+.proxy-route + .proxy-route { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.proxy-route > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.proxy-route > div:first-child span { font-size: 12.5px; }
+.proxy-route-pick .dd-btn { min-width: 220px; }
+@media (max-width: 640px) {
+  .proxy-add, .proxy-edit { grid-template-columns: minmax(0, 1fr); }
+  .proxy-route-pick, .proxy-route-pick .dd-btn { width: 100%; min-width: 0; }
+}
+
+/* ── Continuum Transfunctioner (/continuum) ─────────────── */
+.ct-hero { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; padding: 20px; }
+.ct-hero-icon {
+  width: 52px; height: 52px; border-radius: 16px; flex: none;
+  display: grid; place-items: center; color: #fff; background: var(--accent, #0e00ff);
+}
+.ct-hero-text { flex: 1 1 280px; min-width: 0; }
+.ct-hero-text h1 { font-size: 20px; font-weight: 700; margin: 2px 0 6px; }
+.ct-hero-text p { color: var(--text-secondary); font-size: 14px; line-height: 1.5; margin: 0 0 10px; }
+.ct-hero-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ct-status--on { color: var(--tone-ok); background: rgba(16, 185, 129, 0.16); }
+.ct-status--paused, .ct-status--waiting { color: var(--tone-warn); background: rgba(245, 158, 11, 0.16); }
+.ct-status--suspended { color: var(--tone-bad); background: rgba(239, 68, 68, 0.16); white-space: normal; height: auto; min-height: 24px; padding: 3px 12px; }
+.ct-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ct-kpis > div { background: var(--bg-tertiary); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.ct-kpis span { font-size: 12px; color: var(--text-secondary); }
+.ct-kpis b { font-size: 16px; font-weight: 700; }
+.ct-goals { display: flex; flex-direction: column; gap: 6px; }
+.ct-goal {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px;
+  background: var(--bg-tertiary); color: inherit; text-decoration: none; min-width: 0;
+}
+.ct-goal:hover { background: var(--bg-hover, var(--bg-tertiary)); filter: brightness(1.08); }
+.ct-goal strong { flex: 1; min-width: 0; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-qa { padding: 10px 0; }
+.ct-qa + .ct-qa { box-shadow: 0 -1px 0 var(--bg-tertiary); }
+.ct-q { font-weight: 600; font-size: 14px; margin: 0 0 4px; }
+.ct-a { font-size: 14px; line-height: 1.5; margin: 0 0 4px; color: var(--text-primary); }
+.ct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.ct-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ct-field > span { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+.ct-field--wide { grid-column: 1 / -1; }
+.ct-objectives { min-height: 76px; resize: vertical; padding-top: 10px; line-height: 1.45; }
+.ct-save { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.ct-log { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; font-size: 13px; }
+.ct-log-kind { font-weight: 600; color: var(--text-secondary); }
+.ct-log--suspend .ct-log-kind, .ct-log--error .ct-log-kind, .ct-log--stuck .ct-log-kind { color: var(--tone-bad); }
+.ct-log--goal .ct-log-kind, .ct-log--result .ct-log-kind { color: var(--tone-ok); }
+.ct-log--limit .ct-log-kind { color: var(--tone-warn); }
+.ct-log-note { line-height: 1.45; overflow-wrap: anywhere; }
+.ct-log-at { font-size: 12px; white-space: nowrap; }
+@media (max-width: 720px) {
+  .ct-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ct-grid { grid-template-columns: 1fr; }
+  .ct-log { grid-template-columns: 1fr; gap: 2px; }
+}

@@ -1,5 +1,5 @@
 """
-Daily Watch List — what to watch today, at which exact times, around which prices.
+Daily Watch List: what to watch today, at which exact times, around which prices.
 
 MOSTLY NO AI. The funnel is code and maths; the model is used for exactly one
 thing, reading the last 24 hours of news and political posts. Order of work:
@@ -7,22 +7,22 @@ thing, reading the last 24 hours of news and political posts. Order of work:
   1. CALENDAR (code)   upcoming events → every instrument they touch, directly
                        (the event's own currency / instruments) or indirectly
                        (a US print moves the indices, crypto and the JPY crosses).
-  2. VOLATILITY (code)  of those, keep the ones actually moving — the week's ATR
+  2. VOLATILITY (code)  of those, keep the ones actually moving, the week's ATR
                        against the month's. There is deliberately NO trend filter:
                        requiring an orderly moving-average stack threw out the
                        violent, newsworthy markets that matter most.
   3. SENTIMENT (code)  of those, keep the ones where the retail crowd is lopsided
-                       enough to matter — but ONLY where the crowd is actually
+                       enough to matter: but ONLY where the crowd is actually
                        measured. Myfxbook covers no index, energy or crypto, and a
                        missing reading is not a boring one, so those pass through.
   4. NEWS (the ONE AI step) the system agent reads all high-impact news + Truth
                        posts from the last 24h and names interesting instruments
-                       out of the WHOLE unfiltered universe — independent of 1-3.
+                       out of the WHOLE unfiltered universe, independent of 1-3.
 
   FINAL LIST = the survivors of 1→2→3  ∪  whatever the news agent named.
 
 Then, per instrument, still in code:
-  TIMES   exact UTC clock points, never ranges —
+  TIMES   exact UTC clock points, never ranges,
             · a relevant news story's time + 15 min
             · that instrument's session open + 15 min
             · a major (high-impact) event's own time
@@ -87,7 +87,7 @@ INDIRECT = {
     "GBP": [], "JPY": [], "CHF": [], "AUD": [], "NZD": [], "CAD": [],
 }
 
-# Session opens in local time — converted to UTC per day, so DST is never guessed.
+# Session opens in local time, converted to UTC per day, so DST is never guessed.
 SESSION_OPENS = {
     "Tokyo": (ZoneInfo("Asia/Tokyo"), 9, 0),
     "London": (ZoneInfo("Europe/London"), 8, 0),
@@ -121,7 +121,7 @@ NEWS_IMPACT = "high,medium"
 
 NEWS_AFTER_MIN = 15          # a story is worth watching 15 min after it lands
 SESSION_AFTER_MIN = 15       # …and 15 min after the open, once the noise clears
-VOL_MIN_EXPANSION = 0.95     # last week's ATR vs the month's — below this it's dead
+VOL_MIN_EXPANSION = 0.95     # last week's ATR vs the month's, below this it's dead
 SENTIMENT_EXTREME = 15       # crowd % away from 50/50 before it's interesting
 
 _running = threading.Lock()          # one build at a time, whoever asks for it
@@ -140,7 +140,7 @@ def legs(symbol):
 def _resolve_universe(log=print):
     """Map the universe onto what this account actually trades (nasdaq → USTEC).
 
-    One instrument this account cannot trade is normal — brokers carry different
+    One instrument this account cannot trade is normal, brokers carry different
     lists, and skipping it is right. NONE of them resolving is not a small list,
     it is a broken account, and it must not be reported as a finished one.
 
@@ -155,11 +155,11 @@ def _resolve_universe(log=print):
             out[market.resolve_symbol(name)] = CATEGORY_OF[name]
         except Exception as e:
             why = why or f"{type(e).__name__}: {e}"
-            log(f"[watchlist] skipping {name} — not tradable on this account")
+            log(f"[watchlist] skipping {name}, not tradable on this account")
     if not out:
         raise RuntimeError(
             f"none of the {len(SYMBOLS)} instruments could be read on the owner's active "
-            f"account — the watch list cannot be built until that account works again. "
+            f"account: the watch list cannot be built until that account works again. "
             f"First reason: {why or 'no reason given'}")
     if len(out) < len(SYMBOLS):
         log(f"[watchlist] {len(out)}/{len(SYMBOLS)} instruments tradable on this account")
@@ -171,15 +171,15 @@ def stage_calendar(symbols, as_of, log=print):
     """The day ahead OF `as_of` → the instruments those events move, directly and
     indirectly. The window is anchored to as_of, not to the wall clock, so a build
     for the 00:00 slot sees the whole day's events rather than whatever happens to
-    be left when it runs. Events keep their exact times — they are clock anchors."""
+    be left when it runs. Events keep their exact times, they are clock anchors."""
     import registry
-    econ = registry.get("calendar")     # a module — absent is normal, not an error
+    econ = registry.get("calendar")     # a module: absent is normal, not an error
     if econ is None:
-        log("[watchlist] no calendar module installed — skipping the calendar stage")
+        log("[watchlist] no calendar module installed, skipping the calendar stage")
         return {}, []
     try:
         # high AND moderate. Filtering to "high" alone threw away 22 of one day's 26
-        # events — every USD print included (Employment Cost Index, Chicago PMI,
+        # events: every USD print included (Employment Cost Index, Chicago PMI,
         # Michigan Sentiment are all tagged moderate), which is why the US
         # instruments could never enter the funnel.
         res = econ.query(impact=CALENDAR_IMPACT, since=as_of,
@@ -221,10 +221,10 @@ def _sma(xs, n):
 
 
 def measure(symbol, d1):
-    """Volatility, direction and the price levels — all of it maths, no model.
+    """Volatility, direction and the price levels, all of it maths, no model.
     `trend` is reported for information only; it does NOT filter anything. A
     moving-average stack demands an orderly market, which threw out exactly the
-    instruments worth watching — USDJPY on BoJ day read "flat" while travelling
+    instruments worth watching: USDJPY on BoJ day read "flat" while travelling
     4.1 ATR in five days with volatility at 1.89× its own baseline."""
     if len(d1) < 25:
         return None
@@ -254,7 +254,7 @@ def measure(symbol, d1):
 
 
 def _swings(highs, lows, span=2):
-    """Fractal swing highs/lows — a bar higher (lower) than `span` bars each side."""
+    """Fractal swing highs/lows: a bar higher (lower) than `span` bars each side."""
     hi, lo = [], []
     for i in range(span, len(highs) - span):
         window_h = highs[i - span:i + span + 1]
@@ -267,7 +267,7 @@ def _swings(highs, lows, span=2):
 
 
 def _levels(d1, highs, lows, closes, prev, last):
-    """Support and resistance, computed — swing pivots, yesterday's high/low/close,
+    """Support and resistance, computed, swing pivots, yesterday's high/low/close,
     the 20-day range and the classic floor pivot. Nearest ones to price win."""
     sw_hi, sw_lo = _swings(highs, lows)
     p = (prev["high"] + prev["low"] + prev["close"]) / 3
@@ -299,7 +299,7 @@ def stage_sentiment(symbols, log=print):
     import registry
     sentiment = registry.get("sentiment")      # a module: may not be installed
     if sentiment is None:
-        log("[watchlist] retail sentiment module not installed — skipping this stage")
+        log("[watchlist] retail sentiment module not installed, skipping this stage")
         return {}
     try:
         rows = sentiment.query(symbols=list(symbols), min_positions=500).get("sentiment", [])
@@ -335,11 +335,11 @@ _PICK_SYSTEM = (
 
 def stage_news_agent(symbols, log=print):
     """Run the system agent once over the WHOLE unfiltered universe. Returns
-    ({symbol: why}, cost_usd) — the only model spend in the build."""
+    ({symbol: why}, cost_usd), the only model spend in the build."""
     import analysis_agent, billing, main, user_session
     agent = agent_row()
     if not agent or not (agent["flow"] or {}).get("nodes"):
-        log("[watchlist] news agent not seeded — skipping the news step")
+        log("[watchlist] news agent not seeded, skipping the news step")
         return {}, 0.0
 
     import ai_keys
@@ -454,8 +454,8 @@ def _articles_for(symbol, articles):
     """Stories that are actually ABOUT this instrument.
 
     The article's own `instruments` tagging is the signal; the title is only a
-    fallback, and then it must name the pair itself, or — when the story is tagged
-    to nothing at all — both of its currencies by name. A shared currency code is
+    fallback, and then it must name the pair itself, or, when the story is tagged
+    to nothing at all, both of its currencies by name. A shared currency code is
     NOT a match: every FX headline mentions the dollar."""
     sym = symbol.upper()
     pair_forms = {sym}
@@ -480,7 +480,7 @@ def _articles_for(symbol, articles):
 
 # ── the build ──────────────────────────────────────────────────────────────────
 def run_once(slot=None, force=False, as_of=None, log=print):
-    """Build the list. `as_of` sets the clock the times are measured against — pass
+    """Build the list. `as_of` sets the clock the times are measured against, pass
     today at 00:00 to build the list as the 00:00 slot would have, with every one
     of the day's anchors still ahead. The DATA is always live; only the clock moves."""
     now = as_of or datetime.now(timezone.utc)
@@ -507,13 +507,13 @@ def run_once(slot=None, force=False, as_of=None, log=print):
             universe = _resolve_universe(log)
             # Only plan what can actually be traded during this list's day. A watch
             # list built on a Saturday used to name EURUSD levels and 14:00 windows
-            # for a market that would not open until Sunday night — times nobody
+            # for a market that would not open until Sunday night, times nobody
             # could act on, and an EA polling them for nothing. At the weekend that
             # leaves crypto, which is the only thing still trading.
             tradable, closed = market_hours.split(universe, now)
             hours = market_hours.state(now)
             if closed:
-                log(f"[watchlist] market hours: {hours['note']} — "
+                log(f"[watchlist] market hours: {hours['note']}, "
                     f"skipping {len(closed)} closed instrument(s), "
                     f"planning {len(tradable)}")
             if not tradable:
@@ -528,7 +528,7 @@ def run_once(slot=None, force=False, as_of=None, log=print):
                                "news": [], "final": []},
                 })
                 save(run_date, slot, payload)
-                log("[watchlist] nothing is trading — empty list saved")
+                log("[watchlist] nothing is trading, empty list saved")
                 return payload
             universe = tradable
             symbols = list(universe)
@@ -537,14 +537,14 @@ def run_once(slot=None, force=False, as_of=None, log=print):
             cal_hits, events = stage_calendar(symbols, now, log)
             stage1 = list(cal_hits)
             # The calendar gate asks "does this instrument have a catalyst today".
-            # At the weekend nothing does — there are no releases — so gating on it
+            # At the weekend nothing does, there are no releases, so gating on it
             # excluded the crypto that was still trading and produced an empty list
             # on the one day the list should be crypto. When the rest of the market
             # is shut, structure and news are the only evidence there is, so
             # everything still trading goes through to be judged on those.
             if not hours["fx_open"]:
                 stage1 = list(symbols)
-                log(f"[watchlist] no calendar at the weekend — judging all "
+                log(f"[watchlist] no calendar at the weekend, judging all "
                     f"{len(stage1)} on volatility and news instead")
 
             # 2 ─ trend + volatility (measure everything: the survivors need levels,
@@ -562,7 +562,7 @@ def run_once(slot=None, force=False, as_of=None, log=print):
 
             # 3 ─ sentiment. It gates ONLY what it actually covers: Myfxbook has no
             #     positioning for the indices, energies or crypto, and missing data
-            #     is not a boring crowd — penalising it excluded US30, DE30, USOIL
+            #     is not a boring crowd, penalising it excluded US30, DE30, USOIL
             #     and BTC from the code path entirely. Uncovered instruments carry
             #     on with the calendar + volatility evidence they already earned.
             senti = stage_sentiment(symbols, log)
@@ -571,7 +571,7 @@ def run_once(slot=None, force=False, as_of=None, log=print):
             log(f"[watchlist] sentiment gate: {len(stage3)} through "
                 f"({len(uncovered)} of them uncovered, so not penalised)")
 
-            # the 24 hours BEFORE as_of — the news a build at that moment could know
+            # the 24 hours BEFORE as_of, the news a build at that moment could know
             try:
                 articles = news_mod.query(impact=NEWS_IMPACT, since=now - timedelta(hours=24),
                                           until=now, limit=60).get("articles", [])
@@ -665,14 +665,14 @@ def seed(log=print):
         version = (tpl["flow"] or {}).get("_template", 1)
         uid = _owner_user()
         if not uid:
-            return False                       # no users yet — try again next boot
+            return False                       # no users yet: try again next boot
         with db.connect() as conn:
             row = conn.execute("SELECT flow FROM analysis_agents WHERE id = %s", (AGENT_ID,)).fetchone()
             if row:
                 stored = (row["flow"] or {}).get("_template")
                 # NO MARKER MEANS A PERSON HAS EDITED THIS FLOW. The builder saves
                 # {nodes, edges, cot} and does not carry `_template` forward, so a
-                # hand-edited flow reads as version 1 — and every boot quietly
+                # hand-edited flow reads as version 1, and every boot quietly
                 # replaced it with the template. Somebody rebuilt this agent as an
                 # Octo flow and lost it to a restart. An upgrade may only ever
                 # touch a flow that is still ours.
@@ -847,7 +847,7 @@ def start():
 
 if __name__ == "__main__":
     # manual build: `python watchlist.py`, or `python watchlist.py 00:00` to build
-    # the list as that slot would have — same live data, clock set to that hour.
+    # the list as that slot would have, same live data, clock set to that hour.
     at = None
     if len(sys.argv) > 1:
         hour = int(sys.argv[1].split(":")[0])

@@ -7,7 +7,7 @@ buyer's browser happened to be using. That works for entrystation.com and for
 anyone self-hosting on a real domain, and it fails completely for the case most
 people start with: `localhost`.
 
-It fails twice over. `localhost` is not unique — every install in the world
+It fails twice over. `localhost` is not unique, every install in the world
 answers to it, so a licence bound to it is bound to all of them. And it is not
 reachable, so the store cannot call back to prove the claim, which is the error
 that sent people to type a key by hand:
@@ -16,18 +16,18 @@ that sent people to type a key by hand:
 
 So the box names ITSELF, once, at first boot, and keeps that name in its own
 database. A domain can change, a container can move, a reverse proxy can put
-three names on one machine — the id underneath does not move.
+three names on one machine, the id underneath does not move.
 
 What the id is
 --------------
 A bearer credential, and treated as one. There is nothing for the store to call
 back to on a laptop behind NAT, so possession of the id IS the proof: whoever
 presents it gets the licence bound to it. That is only safe because it carries
-256 bits of randomness and is never published — it is not derived from the
+256 bits of randomness and is never published, it is not derived from the
 hostname, the MAC, the install path or anything else guessable.
 
 It is not a secret from the OPERATOR, though. They have to hand it to the store
-when they buy, so it is shown on the Module Store page with a copy button — and
+when they buy, so it is shown on the Module Store page with a copy button, and
 the Buy link carries it automatically, so in the ordinary case nobody types it.
 
 The `es-` prefix is what the store already uses to tell a generated id from a
@@ -50,7 +50,7 @@ def ident() -> str:
     """This installation's id, generating it on first call.
 
     Written with ON CONFLICT DO NOTHING and then read back, so two workers
-    starting at once cannot end up with two different ids for one box — the
+    starting at once cannot end up with two different ids for one box, the
     loser of the race adopts the winner's id rather than overwriting it. A
     licence bound to an id that changed the next morning would be a licence lost.
     """

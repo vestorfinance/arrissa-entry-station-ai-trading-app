@@ -1,11 +1,11 @@
 """
-One analysis per instrument+style per window — everyone else rides along.
+One analysis per instrument+style per window, everyone else rides along.
 
 A hundred clients asking "Analyse XAUUSD for a scalper" in the same minute is one
 question, not a hundred. The first caller in a window RUNS the agent; everyone
 who asks while it is still running WAITS on that same run and gets its answer;
 anyone who asks after it finished, but still inside the window, gets the stored
-answer. Only the first caller pays full price — the rest are charged a fraction,
+answer. Only the first caller pays full price, the rest are charged a fraction,
 because they consumed a result rather than tokens.
 
     t=0.0s   client A  → runs the agent (~20s), pays full
@@ -34,7 +34,7 @@ MAX_WAIT_SECONDS = 180          # a waiter never hangs longer than this
 
 _lock = threading.Lock()
 _entries = {}                   # key -> _Entry
-_settings_cache = (0.0, None)   # (expires_at, dict) — one DB read per 10s, not per request
+_settings_cache = (0.0, None)   # (expires_at, dict), one DB read per 10s, not per request
 
 
 class _Entry:
@@ -52,7 +52,7 @@ class _Entry:
 
 # ── settings ───────────────────────────────────────────────────────────────────
 def settings():
-    """{'window_seconds', 'cached_charge_pct', 'enabled'} — admin-set, memoised 10s."""
+    """{'window_seconds', 'cached_charge_pct', 'enabled'}, admin-set, memoised 10s."""
     global _settings_cache
     now = time.time()
     if _settings_cache[0] > now and _settings_cache[1]:
@@ -122,7 +122,7 @@ _ALIAS = {"gold": "XAUUSD", "silver": "XAGUSD", "bitcoin": "BTCUSD", "btc": "BTC
 
 
 def scope(message):
-    """(instrument, style) read out of the request — either may be None."""
+    """(instrument, style) read out of the request, either may be None."""
     text = message or ""
     instrument = None
     for m in _SYMBOL_RE.finditer(text):                    # a written symbol wins
@@ -169,9 +169,9 @@ def acquire(user_id, agent_id, message):
     """Decide this caller's role.
 
     Returns (role, entry):
-      "run"    — you are the first: run the analysis, then call finish()/fail()
-      "wait"   — someone is running it: call wait(entry)
-      "cached" — it already ran inside the window: entry.payload is the answer
+      "run", you are the first: run the analysis, then call finish()/fail()
+      "wait", someone is running it: call wait(entry)
+      "cached", it already ran inside the window: entry.payload is the answer
     """
     cfg = settings()
     window = cfg["window_seconds"]
@@ -196,7 +196,7 @@ def acquire(user_id, agent_id, message):
 
 def wait(entry):
     """Block until the leader finishes. Returns its entry, or None if it failed
-    or took too long — the caller then runs the analysis itself."""
+    or took too long, the caller then runs the analysis itself."""
     if entry is None:
         return None
     remaining = MAX_WAIT_SECONDS - (time.time() - entry.created_at)
@@ -206,7 +206,7 @@ def wait(entry):
 
 
 def finish(entry, payload, cost_usd):
-    """The leader's result — released to every waiter and kept for the window."""
+    """The leader's result: released to every waiter and kept for the window."""
     if entry is None:
         return
     entry.payload = payload

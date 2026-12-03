@@ -4,18 +4,18 @@ News integration: a background fetcher polls TradingView and FXStreet every
 rule-based impact scorer (instruments mentioned + impact level/score/reasons).
 
 TradingView is a real JSON API (news-headlines.tradingview.com) covering forex,
-crypto and index feeds, and it tags every story with the symbols it concerns —
+crypto and index feeds, and it tags every story with the symbols it concerns,
 so we keep only stories about instruments this app actually trades and drop the
 single stocks and ETFs those same feeds are full of. FXStreet is the FX-native
 second source. Investing.com was dropped on 2026-08-01: it 403s from this VPS's
 IP and had been silently contributing nothing since 27 July.
 
-Listings are cheap, article pages are not — so each cycle lists everything but
+Listings are cheap, article pages are not, so each cycle lists everything but
 only fetches the body of articles we have never stored, or whose source has
 revised them. A steady state cycle is therefore two listing calls and no page
 scrapes at all.
 
-Reads never fetch — they serve what the fetcher last saved.
+Reads never fetch: they serve what the fetcher last saved.
 """
 import hashlib
 import random
@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-# The fetchers travel inside this module — a module carries its dependencies.
+# The fetchers travel inside this module, a module carries its dependencies.
 _HERE = Path(__file__).parent
 sys.path.insert(0, str(_HERE / "fetcher"))
 
@@ -37,13 +37,18 @@ import impact as impact_module      # their shared rule-based scorer
 import db
 
 POLL_MIN_S, POLL_MAX_S = 30, 60     # jittered
-FXSTREET_LIMIT = 10                 # per feed — FXStreet's tRPC endpoint 400s above this
+FXSTREET_LIMIT = 10                 # per feed: FXStreet's tRPC endpoint 400s above this
 CONTENT_WORKERS = 5                 # parallel article-page fetches (new articles only)
 
 IMPACT_LEVELS = ("high", "medium", "low")
 
 _last_error = None
 _last_error_at = None
+# FXStreet blocks some servers' addresses outright. That is a fact about where this runs, not a
+# fault to retry every minute: it is said plainly and checked again every few hours.
+FX_RETRY_S = 6 * 3600
+_fx_blocked_until = 0.0
+_fx_note = None
 _last_by_source = {}     # per-source listing counts from the last cycle
 _last_fetch_at = None
 _last_added = 0
@@ -83,7 +88,7 @@ def article_key(source: str, source_id: str) -> str:
 
 def _parse_dt(value):
     """Parse a source timestamp. FXStreet sends 7 fractional digits, which
-    fromisoformat rejects — trim to microseconds. TradingView sends unix seconds."""
+    fromisoformat rejects: trim to microseconds. TradingView sends unix seconds."""
     if not value:
         return None
     if isinstance(value, (int, float)):
@@ -103,7 +108,7 @@ def _parse_dt(value):
 
 # ── listing (cheap) ─────────────────────────────────────────────────────────────
 def _list_fxstreet(limit=FXSTREET_LIMIT) -> list:
-    """FXStreet listings — no article pages touched."""
+    """FXStreet listings: no article pages touched."""
     out = []
     for category, posts in fx.fetch_news(fx.build_listings(limit)).items():
         for p in posts:
@@ -121,7 +126,7 @@ def _list_fxstreet(limit=FXSTREET_LIMIT) -> list:
 
 
 def _list_tradingview() -> list:
-    """TradingView's headline API — forex, crypto and index feeds, already cut down
+    """TradingView's headline API: forex, crypto and index feeds, already cut down
     to stories about instruments this app trades.
 
     It is a real JSON API rather than a scrape, and it arrives with the publisher's
@@ -139,7 +144,7 @@ def _list_tradingview() -> list:
             "url": ("https://www.tradingview.com" + p["storyPath"]) if p.get("storyPath")
                    else p.get("link"),
             "category": p.get("_category"),
-            # the instruments TradingView itself tagged — kept whole, and unioned
+            # the instruments TradingView itself tagged, kept whole, and unioned
             # with whatever the text scorer finds, in _fill_content
             "tv_instruments": p.get("_instruments") or [],
             "meta": {"important": (p.get("urgency") == 1)},
@@ -147,7 +152,7 @@ def _list_tradingview() -> list:
     return out
 
 
-# ── content (expensive — new/revised articles only) ─────────────────────────────
+# ── content (expensive: new/revised articles only) ─────────────────────────────
 def _fill_content(item: dict) -> dict:
     """Fetch the article page and annotate with instruments + impact."""
     try:
@@ -171,7 +176,7 @@ def _fill_content(item: dict) -> dict:
     #
     # Then everything is cut to instruments this app trades. The scorer's alias
     # table includes mega-cap equities, so a story kept for US500 was also coming
-    # back tagged AAPL and AMZN — filtering the FEED but not the TAGS let stocks
+    # back tagged AAPL and AMZN, filtering the FEED but not the TAGS let stocks
     # in through the side door, and a symbol search is only as good as its tags.
     merged = (item.get("tv_instruments") or []) + scored["instruments"]
     item["instruments"] = [s for s in dict.fromkeys(merged) if s in tvn.TRADED]
@@ -231,9 +236,15 @@ def fetch_once() -> dict:
     items = []
     errors = []
     per_source = {}
+    global _fx_blocked_until, _fx_note
     for name, lister in (("tradingview", _list_tradingview), ("fxstreet", _list_fxstreet)):
+        if name == "fxstreet" and _time.time() < _fx_blocked_until:
+            per_source[name] = 0
+            continue
         try:
             got = lister()
+            if name == "fxstreet":
+                _fx_blocked_until, _fx_note = 0.0, None
             per_source[name] = len(got)
             items += got
             # A blocked source does NOT raise: the Investing scraper retries, gives
@@ -243,7 +254,13 @@ def fetch_once() -> dict:
             # reported "ok" for five days. An empty listing is now stated as a
             # fault, so the next dead source is visible the same day.
             if not got:
-                errors.append(f"{name}: listed nothing — the source is empty or blocking us")
+                errors.append(f"{name}: listed nothing: the source is empty or blocking us")
+        except fx.Blocked:
+            per_source[name] = 0
+            _fx_blocked_until = _time.time() + FX_RETRY_S
+            _fx_note = ("FXStreet blocks this server's address (Cloudflare's \"Just a moment\" check), so its "
+                        "stories are not coming in. TradingView's are, including Reuters and Dow Jones. "
+                        "FXStreet is tried again every 6 hours.")
         except Exception as e:
             per_source[name] = 0
             errors.append(f"{name}: {e}")
@@ -274,7 +291,7 @@ def _parse_when(value):
     try:
         dt = datetime.fromisoformat(text)
     except ValueError:
-        raise ValueError(f"can't read '{value}' as a date/time — use e.g. 2026-07-24T14:30:00Z")
+        raise ValueError(f"can't read '{value}' as a date/time: use e.g. 2026-07-24T14:30:00Z")
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
@@ -316,7 +333,7 @@ def _window_raw(range=None, minutes=0, hours=0, days=0, since=None, until=None):
     return None, None
 
 
-# ── queries (read the database — never fetch) ───────────────────────────────────
+# ── queries (read the database, never fetch) ───────────────────────────────────
 def _shape(r, full=False):
     out = {
         "time": r["published_at"].astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -366,7 +383,7 @@ def query(symbol=None, impact=None, min_score=None, source=None, category=None, 
     if levels:
         bad = [l for l in levels if l not in IMPACT_LEVELS]
         if bad:
-            return {"error": f"unknown impact '{bad[0]}' — use {', '.join(IMPACT_LEVELS)}"}
+            return {"error": f"unknown impact '{bad[0]}', use {', '.join(IMPACT_LEVELS)}"}
         where.append("impact_level = ANY(%s)")
         args.append(levels)
     if min_score is not None:
@@ -440,10 +457,11 @@ def status() -> dict:
         # sum, and a sum hides a dead half: this is what shows that one source is
         # carrying the feed on its own.
         "listed_by_source": _last_by_source or None,
-        # a source's error can carry a giant echoed URL — keep status readable
+        # a source's error can carry a giant echoed URL, keep status readable
         "last_error": (_last_error[:300] + "…") if _last_error and len(_last_error) > 300
                       else _last_error,
         "last_error_at": iso(_last_error_at),
+        "note": _fx_note,
     }
 
 
@@ -497,7 +515,7 @@ def _loop():
 # "Is today heavier than yesterday?" is the question people actually ask of a
 # news feed, and counting articles cannot answer it: ten filler pieces are not
 # louder than one central-bank decision. So the measure is the SUM of impact
-# scores — volume and severity in one number — with the count and the average
+# scores: volume and severity in one number, with the count and the average
 # beside it so a spike caused by one huge story is distinguishable from a spike
 # caused by fifty small ones.
 IMPACT_WEIGHT = {"high": 3, "medium": 2, "low": 1}

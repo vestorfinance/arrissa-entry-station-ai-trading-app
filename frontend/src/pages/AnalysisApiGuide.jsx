@@ -1,3 +1,4 @@
+import InstrumentFlag from '../components/InstrumentFlag.jsx'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { KeyRound, Bot, Signal, Workflow, CalendarClock, Clock, Play, Copy, Check, Eye, RefreshCw } from 'lucide-react'
@@ -5,37 +6,38 @@ import DashboardLayout from '../components/DashboardLayout.jsx'
 import CopyId from '../components/CopyId.jsx'
 import { ApiEndpoint, buildUrl } from '../components/ApiEndpoint.jsx'
 import * as api from '../services/api.js'
+import Loader from '../components/Loader.jsx'
 
 const R = 'required'
 const O = 'optional'
 
 // Replay. Every read below accepts these: the API answers as of that UTC moment,
-// hiding anything published later. A scheduled release still shows — it WAS known
-// — but its actual is blanked until the moment it printed.
+// hiding anything published later. A scheduled release still shows, it WAS known
+// but its actual is blanked until the moment it printed.
 const PRETEND = [
   { name: 'pretend_date', example: '', level: O,
-    desc: 'Answer as if the request were made on this UTC date — e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome.' },
+    desc: 'Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome.' },
   { name: 'pretend_time', example: '', level: O,
-    desc: 'UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight — not the whole day.' },
+    desc: 'UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day.' },
 ]
 
 
 const EXAMPLE_MESSAGE = 'Analyse BTCUSD for a scalper to enter immediately'
 
-// The signal each run distils down to — documented field by field.
+// The signal each run distils down to, documented field by field.
 const SIGNAL_FIELDS = [
   ['symbol', 'string', 'The instrument the agent analysed, e.g. BTCUSD.'],
   ['direction', 'BUY | SELL | NONE', 'The side to take. NONE = the analysis says stay out.'],
   ['order_type', 'MARKET | BUY_STOP | SELL_STOP | BUY_LIMIT | SELL_LIMIT | NONE',
     'How to enter. MARKET = take it now at the current price. The four pending types = rest an order at entry and wait. NONE = no trade.'],
   ['entry', 'price | null', 'For a pending order, the trigger price the order rests at. For MARKET, the price the setup was built from.'],
-  ['quality', '0–5', 'The agent’s own confidence out of 5 — 5 = everything aligns, ripe to trade; 0 = no setup.'],
+  ['quality', '0–5', 'The agent’s own confidence out of 5, 5 = everything aligns, ripe to trade; 0 = no setup.'],
   ['sl', 'price', 'Stop-loss PRICE. Exact when the flow has a risk-management node, else the level stated in the analysis.'],
   ['tp', 'price', 'Take-profit PRICE, same rule as sl.'],
-  ['price', 'price | null', 'The market price the analysis was written against — what entry is measured from.'],
-  ['rr', 'number | null', 'Reward:risk of the plan. There is deliberately NO position size — sizing depends on the account placing the order, so it belongs to your client, not to the analysis.'],
+  ['price', 'price | null', 'The market price the analysis was written against, what entry is measured from.'],
+  ['rr', 'number | null', 'Reward:risk of the plan. There is deliberately NO position size, sizing depends on the account placing the order, so it belongs to your client, not to the analysis.'],
   ['note', 'string | null', 'One line on why, in the agent’s words.'],
-  ['analysis_id', 'string', 'Unique id for this analysis. A shared answer keeps the FIRST caller’s id — it identifies the analysis, not the caller.'],
+  ['analysis_id', 'string', 'Unique id for this analysis. A shared answer keeps the FIRST caller’s id, it identifies the analysis, not the caller.'],
   ['comment', 'string', 'Ready-made order comment, SYMBOL_ANALYSISID, already clipped to the 31 characters MT5 stores. Put it on every order so a position traces back to its analysis.'],
 ]
 
@@ -43,15 +45,15 @@ const SIGNAL_FIELDS = [
 const PICK_FIELDS = [
   ['symbol', 'string', 'The instrument, as your account trades it.'],
   ['direction', 'BUY | SELL', 'The side the scan wants.'],
-  ['order_type', 'MARKET | BUY_STOP | SELL_STOP | BUY_LIMIT | SELL_LIMIT', 'How to get in — same meaning as in the signal above.'],
+  ['order_type', 'MARKET | BUY_STOP | SELL_STOP | BUY_LIMIT | SELL_LIMIT', 'How to get in, same meaning as in the signal above.'],
   ['entry / sl / tp', 'price', 'The levels. entry is the trigger for a pending order.'],
-  ['windows_utc', '[{start, end, why}]', 'The UTC windows this one is worth trading in — anchored to session hours and the day’s scheduled events.'],
+  ['windows_utc', '[{start, end, why}]', 'The UTC windows this one is worth trading in, anchored to session hours and the day’s scheduled events.'],
   ['quality', '1–5', 'How ripe it is, 5 = best of the day.'],
   ['why / invalidation', 'string', 'The reasoning, and what would kill the idea.'],
-  ['price_at_scan', 'price', 'What the instrument traded at when the scan ran — the levels are relative to this.'],
+  ['price_at_scan', 'price', 'What the instrument traded at when the scan ran, the levels are relative to this.'],
 ]
 
-// A real pick, trimmed — what a caller actually parses.
+// A real pick, trimmed, what a caller actually parses.
 const SCAN_EXAMPLE = `{
   "scan_date": "2026-07-31",
   "status": "ok",
@@ -110,15 +112,15 @@ const WATCH_EXAMPLE = `{
 // The funnel, in the order it runs.
 const FUNNEL = [
   ['1 · Calendar', 'code', 'The day’s high AND moderate events → every instrument they touch, directly (the event’s own currency or named instruments) or indirectly (a US print moves the indices, metals, oil, crypto and the JPY crosses).'],
-  ['2 · Volatility', 'code', 'Of those, the ones actually moving — the week’s ATR against the month’s. There is deliberately no trend filter: demanding an orderly moving-average stack threw out the violent markets that matter most.'],
-  ['3 · Sentiment', 'code', 'Of those, the ones where the retail crowd is lopsided — 15+ points off 50/50. It only gates instruments the crowd is actually measured on: indices, energies and crypto have no Myfxbook coverage, and a missing reading is not a boring one, so they pass through.'],
+  ['2 · Volatility', 'code', 'Of those, the ones actually moving, the week’s ATR against the month’s. There is deliberately no trend filter: demanding an orderly moving-average stack threw out the violent markets that matter most.'],
+  ['3 · Sentiment', 'code', 'Of those, the ones where the retail crowd is lopsided, 15+ points off 50/50. It only gates instruments the crowd is actually measured on: indices, energies and crypto have no Myfxbook coverage, and a missing reading is not a boring one, so they pass through.'],
   ['4 · News + political posts', 'AI', 'The one model step: the system agent reads all high-impact news and Truth posts from the last 24h and names interesting instruments from the WHOLE unfiltered universe, independent of steps 1–3.'],
   ['Final list', '', 'The survivors of 1→2→3, plus everything the news agent named. `source` tells you which path put each instrument there.'],
 ]
 
 const UNIVERSE = [
   ['Major FX', 'EURUSD, GBPUSD, USDJPY, USDCHF, USDCAD, AUDUSD, NZDUSD'],
-  ['Minor FX', 'The 21 crosses — EURGBP, EURJPY, GBPJPY, AUDJPY, CHFJPY, CADCHF …'],
+  ['Minor FX', 'The 21 crosses: EURGBP, EURJPY, GBPJPY, AUDJPY, CHFJPY, CADCHF …'],
   ['Indices', 'US30, NASDAQ (USTEC), US500, DE30'],
   ['Metals', 'XAUUSD, XAGUSD, XPTUSD, XPDUSD'],
   ['Energy', 'USOIL'],
@@ -128,7 +130,7 @@ const UNIVERSE = [
 export default function AnalysisApiGuide() {
   const [apiKey, setApiKey] = useState(null)
   const [loaded, setLoaded] = useState(false)
-  const [agents, setAgents] = useState([])
+  const [agents, setAgents] = useState(null)   // null until loaded
   const [picked, setPicked] = useState('')
   const base = window.location.origin
 
@@ -151,16 +153,16 @@ export default function AnalysisApiGuide() {
       id: 'analysis',
       path: '/api/analysis',
       title: 'Run an analysis agent → trade signal',
-      desc: 'Runs one of your analysis agents against a plain-language request and returns its verdict as a machine-readable signal, plus the full written analysis. Everything the agent’s flow does in chat happens here — live prices, news, sentiment, calendar, HMR, and the risk engine’s stop/target/lot sizing — so the numbers come back trade-ready. Metered on your credits like any AI run.',
+      desc: 'Runs one of your analysis agents against a plain-language request and returns its verdict as a machine-readable signal, plus the full written analysis. Everything the agent’s flow does in chat happens here, live prices, news, sentiment, calendar, HMR, and the risk engine’s stop/target/lot sizing, so the numbers come back trade-ready. Metered on your credits like any AI run.',
       params: [
-        { name: 'analysis_agent_id', example: agentId, level: R, desc: 'Which agent to run — copy it from the list above.' },
+        { name: 'analysis_agent_id', example: agentId, level: R, desc: 'Which agent to run, copy it from the list above.' },
         { name: 'message', example: EXAMPLE_MESSAGE, level: R, desc: 'What to analyse, in plain language.' },
-        { name: 'model', example: '', level: O, desc: 'arrissa-chat (default) | arrissa-pro for sharper reasoning.' },
+        { name: 'model', example: '', level: O, desc: 'hexapus-chat (default) | hexapus-pro for sharper reasoning.' },
         { name: 'include', example: '', level: O, desc: 'trace = also return every node’s full result.' },
             ...PRETEND,
     ],
       examples: [
-        { label: 'Point in time — as of 25 Aug 2026, 13:12 UTC',
+        { label: 'Point in time: as of 25 Aug 2026, 13:12 UTC',
           hint: 'Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked.',
           params: { pretend_date: '2026-08-25', pretend_time: '13:12' } },
       ],
@@ -169,23 +171,23 @@ export default function AnalysisApiGuide() {
       id: 'analysis-agents',
       path: '/api/analysis/agents',
       title: 'List your analysis agents',
-      desc: 'Every agent on your account with its analysis_agent_id, status and node count — so a script can look up the id instead of hard-coding it.',
+      desc: 'Every agent on your account with its analysis_agent_id, status and node count, so a script can look up the id instead of hard-coding it.',
       params: [],
     },
     {
       id: 'watch-list',
       path: '/api/watch_list_daily',
-      title: 'Daily Watch List — what to watch, when and at what price',
-      desc: 'The instruments worth watching today, each with the UTC times and the price levels to watch them at. Built twice a day by the app’s own system analysis agent, which studies every instrument in the universe on its own against every data source in the app. Not a signal service — no entries, no buy/sell. An instant DB read; no model runs and no credits are spent.',
+      title: 'Daily Watch List: what to watch, when and at what price',
+      desc: 'The instruments worth watching today, each with the UTC times and the price levels to watch them at. Built twice a day by the app’s own system analysis agent, which studies every instrument in the universe on its own against every data source in the app. Not a signal service, no entries, no buy/sell. An instant DB read; no model runs and no credits are spent.',
       params: [
-        { name: 'date', example: '', level: O, desc: 'YYYY-MM-DD — a past day. Omit for the latest run.' },
+        { name: 'date', example: '', level: O, desc: 'YYYY-MM-DD: a past day. Omit for the latest run.' },
         { name: 'slot', example: '', level: O, desc: 'Which run of that day: 00:00 or 06:00.' },
         { name: 'days', example: '', level: O, desc: 'Return the last N days of runs instead of one.' },
         { name: 'include', example: '', level: O, desc: 'assessment = the agent’s full write-up for each instrument (several KB each).' },
             ...PRETEND,
     ],
       examples: [
-        { label: 'Point in time — as of 25 Aug 2026, 13:12 UTC',
+        { label: 'Point in time: as of 25 Aug 2026, 13:12 UTC',
           hint: 'Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked.',
           params: { pretend_date: '2026-08-25', pretend_time: '13:12' } },
       ],
@@ -200,16 +202,16 @@ export default function AnalysisApiGuide() {
     {
       id: 'daily-scan',
       path: '/api/daily-scan',
-      title: 'Daily Market Scan — today’s symbols, times and prices',
-      desc: 'Reads the scan the system already ran at 00:00 UTC: the day’s most tradeable instruments out of the whole universe, each with a direction, an order type, entry/sl/tp and the UTC windows it can be traded in. An instant DB read — no model runs, no credits spent. Defaults to the most recent scan.',
+      title: 'Daily Market Scan: today’s symbols, times and prices',
+      desc: 'Reads the scan the system already ran at 00:00 UTC: the day’s most tradeable instruments out of the whole universe, each with a direction, an order type, entry/sl/tp and the UTC windows it can be traded in. An instant DB read, no model runs, no credits spent. Defaults to the most recent scan.',
       params: [
-        { name: 'date', example: '', level: O, desc: 'YYYY-MM-DD — a past day’s scan. Omit for the latest.' },
+        { name: 'date', example: '', level: O, desc: 'YYYY-MM-DD: a past day’s scan. Omit for the latest.' },
         { name: 'days', example: '', level: O, desc: 'Return the last N scans instead of one (max 90).' },
-        { name: 'include', example: '', level: O, desc: 'features and/or macro — the per-symbol measurements and the context the picks were made from.' },
+        { name: 'include', example: '', level: O, desc: 'features and/or macro: the per-symbol measurements and the context the picks were made from.' },
             ...PRETEND,
     ],
       examples: [
-        { label: 'Point in time — as of 25 Aug 2026, 13:12 UTC',
+        { label: 'Point in time: as of 25 Aug 2026, 13:12 UTC',
           hint: 'Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked.',
           params: { pretend_date: '2026-08-25', pretend_time: '13:12' } },
       ],
@@ -228,7 +230,7 @@ export default function AnalysisApiGuide() {
       <div className="guide">
         <div className="guide-intro card">
           <div className="card-body">
-            <h2 className="card-title">Analysis — run an agent, get a signal</h2>
+            <h2 className="card-title">Analysis: run an agent, get a signal</h2>
             <p className="card-sub">
               One call runs an analysis agent you built on the canvas and hands back a signal your
               own system can act on: <code>symbol</code>, <code>direction</code>,{' '}
@@ -270,9 +272,11 @@ export default function AnalysisApiGuide() {
             </div>
           </div>
           <div className="card-body">
-            {agents.length === 0 ? (
+            {agents === null ? (
+              <Loader compact />
+            ) : agents.length === 0 ? (
               <p className="muted">
-                No analysis agents yet —{' '}
+                No analysis agents yet, {' '}
                 <Link to="/analysis-agents" style={{ textDecoration: 'underline' }}>create one</Link>{' '}
                 and build its flow first.
               </p>
@@ -326,7 +330,7 @@ export default function AnalysisApiGuide() {
               <code>order_type: "MARKET"</code>), or an order to rest at a level (
               <code>BUY_STOP</code> / <code>SELL_STOP</code> / <code>BUY_LIMIT</code> /{' '}
               <code>SELL_LIMIT</code>, with <code>entry</code> as the trigger). An analysis that
-              says “short on a confirmed break of 64,527” is a <code>SELL_STOP</code> at 64,527 —
+              says “short on a confirmed break of 64,527” is a <code>SELL_STOP</code> at 64,527,
               it is never reported as a market sell, even when you asked to enter immediately,
               because filling it now would be a different trade at a different price. Which pending
               type it is comes from geometry, not wording: a trigger beyond the current price in
@@ -336,7 +340,7 @@ export default function AnalysisApiGuide() {
               <strong>Where the levels come from.</strong> If the agent’s flow contains a{' '}
               <strong>risk-management</strong> node, <code>sl</code>, <code>tp</code>,{' '}
               <code>entry</code> and <code>rr</code> are the engine’s own
-              computed numbers — structure/ATR stop, reward:risk target and a lot size matched to
+              computed numbers: structure/ATR stop, reward:risk target and a lot size matched to
               your risk budget. Add that node to any agent you plan to trade from. Without it the
               levels are read out of the written analysis, which is fine for a heads-up but is only
               as precise as the text.
@@ -361,12 +365,12 @@ export default function AnalysisApiGuide() {
           <div className="card-body">
             <ul className="muted" style={{ lineHeight: 1.8, margin: 0, paddingLeft: 18 }}>
               <li><code>/api/v1/analysis</code> is the same endpoint, if you prefer the versioned prefix.</li>
-              <li>A run takes as long as the flow does — several seconds when it reads live data. Give your HTTP client a generous timeout.</li>
+              <li>A run takes as long as the flow does, several seconds when it reads live data. Give your HTTP client a generous timeout.</li>
               <li>Identical calls within 5 seconds serve a cached result (billed at 20%), so a retry loop can’t double-charge you.</li>
-              <li><code>direction: "NONE"</code> means the agent decided there is no trade — treat it as a valid answer, not an error. Every level is <code>null</code> then.</li>
+              <li><code>direction: "NONE"</code> means the agent decided there is no trade, treat it as a valid answer, not an error. Every level is <code>null</code> then.</li>
               <li>A bare <code>order_type: "PENDING"</code> is the rare honest answer: the entry is conditional but no price was available to tell a stop from a limit. Compare <code>entry</code> with your own quote to place it.</li>
               <li>Account-aware nodes run on your <Link to="/accounts" style={{ textDecoration: 'underline' }}>active account</Link>.</li>
-              <li>The Daily Market Scan is a system job — it costs you nothing to read, and the same scan is served to everyone.</li>
+              <li>The Daily Market Scan is a system job, it costs you nothing to read, and the same scan is served to everyone.</li>
             </ul>
           </div>
         </section>
@@ -375,7 +379,7 @@ export default function AnalysisApiGuide() {
   )
 }
 
-// The system analysis agent: what it is, when it builds, today's actual list —
+// The system analysis agent: what it is, when it builds, today's actual list,
 // plus the schedule and Run now controls, for admins only.
 function WatchListCard({ apiKey, base }) {
   const [st, setSt] = useState(null)
@@ -420,14 +424,14 @@ function WatchListCard({ apiKey, base }) {
       <div className="card-head">
         <Eye size={18} strokeWidth={1.75} />
         <div>
-          <h2 className="card-title">Daily Watch List — what to watch, when, at what price</h2>
+          <h2 className="card-title">Daily Watch List: what to watch, when, at what price</h2>
           <p className="card-sub">
             Built twice a day, <strong>mostly in code</strong>. A calendar → trend/volatility →
             sentiment funnel narrows the universe with maths, and exactly one AI step reads the
             last 24 hours of news and political posts to name anything the funnel would miss.
             Times are <strong>exact UTC clock points</strong>, never ranges: a story’s time +15m,
             the instrument’s session open +15m, and a major event’s own time. Prices are support
-            and resistance computed from the candles — swing pivots, the previous day’s
+            and resistance computed from the candles, swing pivots, the previous day’s
             high/low/close, the 20-day range and the floor pivot. Not a signal service: no
             entries, no buy/sell.
           </p>
@@ -537,9 +541,9 @@ function WatchResult({ res }) {
             <tbody>
               {symbols.map(([sym, v]) => (
                 <tr key={sym}>
-                  <td><strong>{sym}</strong><div className="muted" style={{ fontSize: 11 }}>{v.trend}</div></td>
+                  <td><strong><InstrumentFlag symbol={sym} size="sm" /> {sym}</strong><div className="muted" style={{ fontSize: 11 }}>{v.trend}</div></td>
                   <td>{(v.times || []).map((t) => <code key={t} style={{ marginRight: 6 }}>{t}</code>) }
-                      {!(v.times || []).length && <span className="muted">—</span>}</td>
+                      {!(v.times || []).length && <span className="muted">-</span>}</td>
                   <td>{(v.resistance || []).map((p) => <code key={p} style={{ marginRight: 6 }}>{p}</code>)}</td>
                   <td>{(v.support || []).map((p) => <code key={p} style={{ marginRight: 6 }}>{p}</code>)}</td>
                   <td><span className="pill pill--muted">{v.source}</span></td>
@@ -555,7 +559,7 @@ function WatchResult({ res }) {
   )
 }
 
-// The no-AI scan: what it covers, when it runs, what a pick looks like — and
+// The no-AI scan: what it covers, when it runs, what a pick looks like, and
 // today's actual scan, run against the reader's own key.
 function DailyScanCard({ apiKey, base }) {
   const [st, setSt] = useState(null)
@@ -595,7 +599,7 @@ function DailyScanCard({ apiKey, base }) {
   }
 
   const when = (iso) => {
-    if (!iso) return '—'
+    if (!iso) return '-'
     const d = new Date(iso)
     return `${d.toUTCString().replace(' GMT', '')} UTC · ${d.toLocaleString()} your time`
   }
@@ -605,11 +609,11 @@ function DailyScanCard({ apiKey, base }) {
       <div className="card-head">
         <CalendarClock size={18} strokeWidth={1.75} />
         <div>
-          <h2 className="card-title">Daily Market Scan — the built-in agent</h2>
+          <h2 className="card-title">Daily Market Scan: the built-in agent</h2>
           <p className="card-sub">
             Ships with the app rather than being drawn on a canvas: every day it measures the whole
             universe from live candles, weighs the day’s calendar, news, positioning and Fed odds,
-            and stores the setups worth taking — with the UTC windows and the prices to take them at.
+            and stores the setups worth taking, with the UTC windows and the prices to take them at.
             Read it with <code>/api/daily-scan</code>; nothing runs at request time.
           </p>
         </div>
@@ -622,10 +626,10 @@ function DailyScanCard({ apiKey, base }) {
               {st ? st.schedule : 'Runs daily at 00:00 UTC'}
             </div>
             <div className="scan-schedule-sub">
-              {err ? `Schedule unavailable — ${err}`
-                : st ? <>Next run {when(st.next_run_utc)} · last scan {st.last_scan_date || '—'}
+              {err ? `Schedule unavailable: ${err}`
+                : st ? <>Next run {when(st.next_run_utc)} · last scan {st.last_scan_date || '-'}
                     {st.last_status ? ` (${st.last_status}, ${st.last_picks} picks)` : ''}</>
-                  : 'Fixed, system-wide — the same scan is served to every account.'}
+                  : 'Fixed, system-wide: the same scan is served to every account.'}
             </div>
           </div>
         </div>
@@ -653,8 +657,8 @@ function DailyScanCard({ apiKey, base }) {
           </tbody>
         </table>
         <p className="muted" style={{ marginTop: 12, lineHeight: 1.7 }}>
-          The shortlist is pure maths — trend, momentum in ATR units, volatility expansion against
-          the instrument’s own baseline, and how close price sits to a 20-day edge — so it’s
+          The shortlist is pure maths, trend, momentum in ATR units, volatility expansion against
+          the instrument’s own baseline, and how close price sits to a 20-day edge, so it’s
           reproducible and costs nothing. Only that shortlist plus the day’s macro context goes to
           the model, and every pick it writes is validated (real symbol, real side, numeric levels,
           well-formed <code>HH:MM</code> windows) before it reaches the table. Add{' '}
@@ -719,15 +723,15 @@ function ScanResult({ res }) {
             <tbody>
               {picks.map((p) => (
                 <tr key={p.symbol + p.entry}>
-                  <td><strong>{p.symbol}</strong></td>
+                  <td><strong><InstrumentFlag symbol={p.symbol} size="sm" /> {p.symbol}</strong></td>
                   <td><span className={`pill ${p.direction === 'BUY' ? 'pill--ok' : 'pill--warn'}`}>{p.direction}</span>{' '}
                       <code>{p.order_type}</code></td>
                   <td><code>{p.entry}</code></td>
                   <td><code>{p.sl}</code></td>
                   <td><code>{p.tp}</code></td>
-                  <td>{p.rr ?? '—'}</td>
-                  <td>{(p.windows_utc || []).map((w) => `${w.start}–${w.end}`).join(', ') || '—'}</td>
-                  <td>{p.quality ?? '—'}</td>
+                  <td>{p.rr ?? '-'}</td>
+                  <td>{(p.windows_utc || []).map((w) => `${w.start}–${w.end}`).join(', ') || '-'}</td>
+                  <td>{p.quality ?? '-'}</td>
                 </tr>
               ))}
             </tbody>

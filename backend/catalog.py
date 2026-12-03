@@ -1,10 +1,10 @@
 """
-The buying side — what THIS instance knows about modules it could have.
+The buying side: what THIS instance knows about modules it could have.
 
 The Modules page is a shop window, and a shop window needs two things this
 machine cannot supply on its own: what exists, and what it costs. Both come from
 the store over HTTPS, and are merged here with the one thing the store cannot
-know — what is already installed and running right now.
+know: what is already installed and running right now.
 
 Every failure mode ends with a usable page. No network, no licence, a store that
 is down: the page still lists what is installed and says plainly why the rest is
@@ -37,7 +37,7 @@ def _ensure_column():
 
     ALTER TABLE takes an ACCESS EXCLUSIVE lock even when it changes nothing, so
     running it on every licence lookup made two ordinary page loads able to
-    deadlock against each other — which is exactly what a Modules page that
+    deadlock against each other, which is exactly what a Modules page that
     loads the catalogue and claims entitlements at the same time does. Observed
     live: `DeadlockDetected ... ALTER TABLE admin_settings`."""
     global _column_ready
@@ -83,13 +83,13 @@ def set_licence_key(raw: str) -> bool:
 # ── the free modules, already there ────────────────────────────────────────────
 #
 # A Community box is somebody's own server, and the free modules are not a
-# reward for finding them — they are what the app IS without paying anyone. So
+# reward for finding them, they are what the app IS without paying anyone. So
 # they are installed for the owner rather than displayed to them: a shop window
 # is the wrong shape for the things that were never for sale.
 #
 # Seeded ONCE each, remembered by id. A module the owner then removes stays
-# removed — the alternative is software that undoes their decisions every time
-# it restarts — while a newly published free module is picked up on the next
+# removed: the alternative is software that undoes their decisions every time
+# it restarts: while a newly published free module is picked up on the next
 # start, because its id has not been seen before.
 def _seeded() -> set:
     _ensure_column()
@@ -122,10 +122,10 @@ def install_free(log=print) -> list:
     try:
         offered, err = remote()
     except Exception as e:
-        log(f"[seed] the store could not be read ({e}) — no free modules were added")
+        log(f"[seed] the store could not be read ({e}), no free modules were added")
         return []
     if err and not offered:
-        log(f"[seed] {err} — no free modules were added")
+        log(f"[seed] {err}, no free modules were added")
         return []
 
     already = _seeded()
@@ -133,7 +133,7 @@ def install_free(log=print) -> list:
     for m in offered:
         mid = m.get("id")
         # price 0 is free; price None is BUNDLED, and its parent's licence opens
-        # it — handing that out would be giving away something that is sold.
+        # it: handing that out would be giving away something that is sold.
         if not mid or m.get("price_usd") != 0 or mid in already:
             continue
         if (module_system.MODULES_DIR / mid).is_dir():
@@ -149,7 +149,7 @@ def install_free(log=print) -> list:
                 res = module_installer.install(download(mid, tmp))
             done.append(res)
             added.append(mid)
-            log(f"[seed] {mid} {res.get('version')} installed — free with this instance")
+            log(f"[seed] {mid} {res.get('version')} installed: free with this instance")
             # And its history, so a first boot has something to show rather than
             # an empty chart and a week of waiting.
             try:
@@ -172,7 +172,7 @@ def install_free(log=print) -> list:
 #
 # Pasting a key was never a step anyone wanted. The operator pays on
 # entrystation.com and comes back here, and this box can simply ASK what it owns
-# — the purchase was made in its name, so the answer belongs to it.
+# the purchase was made in its name, so the answer belongs to it.
 #
 # It has to prove it is itself first, or the question would be a way of stealing
 # other people's keys: the store issues a challenge, this holds it in memory and
@@ -187,7 +187,7 @@ CHALLENGE_TTL_S = 300
 
 
 def published_challenge() -> str:
-    """What this instance is currently proving, if anything. Empty when idle —
+    """What this instance is currently proving, if anything. Empty when idle,
     there is no standing secret here, only one that exists during a claim."""
     if not _challenge["value"] or time.time() - _challenge["at"] > CHALLENGE_TTL_S:
         return ""
@@ -197,7 +197,7 @@ def published_challenge() -> str:
 def claim(instance: str) -> dict:
     """Fetch and apply whatever `instance` has bought. Returns what happened.
 
-    Never raises for the ordinary failures — an unreachable store, a box with no
+    Never raises for the ordinary failures, an unreachable store, a box with no
     public name, nothing bought yet. Those are things to SAY on the page, and a
     Modules page that failed to load because a licence check failed would be a
     worse page than one with a line of explanation on it."""
@@ -290,7 +290,7 @@ def remote(force=False, max_age=None) -> tuple[list, str | None]:
         #
         # But only extend the cache window if there IS something cached. Stamping
         # `at` after a failure with nothing to serve starts a five-minute
-        # cooldown on an empty catalogue — so an instance whose FIRST fetch
+        # cooldown on an empty catalogue, so an instance whose FIRST fetch
         # happened to land during a store restart reports that no module exists
         # for five minutes, and describes everything installed as sideloaded.
         # With no data, the next caller retries.
@@ -308,8 +308,8 @@ def _update_gate(module_id: str, offered: bool, row: dict = None) -> dict:
     when pressed is worse than one that explains itself before you press it.
 
     FREE is decided from the row the store just sent, not by asking store.py.
-    `store._is_free` reads store/catalog.json — a file that exists on the store
-    and on no instance — so on a self-hosted box every module looked unpriced,
+    `store._is_free` reads store/catalog.json: a file that exists on the store
+    and on no instance, so on a self-hosted box every module looked unpriced,
     fell through to the licence check, and a free module was told it needed a
     live subscription to update. The remote row carries `price_usd`, which is
     the same fact from the machine that actually knows it."""
@@ -320,7 +320,7 @@ def _update_gate(module_id: str, offered: bool, row: dict = None) -> dict:
 
     # OWNERSHIP is the store's answer, not ours.
     #
-    # This asked `store.can_update`, which reads the store_licences table — and
+    # This asked `store.can_update`, which reads the store_licences table, and
     # on an instance that table is the INSTANCE'S OWN and permanently empty. So
     # every paid module was refused on every self-hosted box, whatever the
     # licence covered, with "not covered by this licence" about a licence the
@@ -337,7 +337,7 @@ def _update_gate(module_id: str, offered: bool, row: dict = None) -> dict:
             until = str(lic.get("expires_at") or "")[:10]
             return {"can_update": False,
                     "update_blocked": (f"Your subscription ended{f' on {until}' if until else ''}. "
-                                       "What is installed keeps working — renew for new versions.")}
+                                       "What is installed keeps working, renew for new versions.")}
         return {"can_update": True, "update_blocked": ""}
 
     # No opinion from the store (an old store, or a module it does not list).
@@ -349,7 +349,7 @@ def _update_gate(module_id: str, offered: bool, row: dict = None) -> dict:
 def view(max_age=None) -> dict:
     """The shop window: everything on offer, merged with what is installed.
 
-    One row per module, whether it came from the store, from disk, or both — a
+    One row per module, whether it came from the store, from disk, or both, a
     module installed from a hand-built ZIP that the store has never heard of is
     still a module, and hiding it would make the page lie about what is running.
     """
@@ -372,7 +372,7 @@ def view(max_age=None) -> dict:
             "error": (inst or {}).get("error"),
             "provides": (inst or {}).get("provides", []),
             # STRICTLY newer. This was `!=`, and dist/ held tradelocker-1.0.0
-            # while 1.1.0 was installed — so every user was offered a downgrade
+            # while 1.1.0 was installed, so every user was offered a downgrade
             # with "update available" written on it.
             "update_available": bool(inst) and versions.newer(m.get("version"),
                                                               inst.get("version")),
@@ -414,7 +414,7 @@ def view(max_age=None) -> dict:
     mine = build_info.describe()
 
     # The BUILD decides it, not the version name. CORE_VERSION is a constant a
-    # person raises by hand, and twice it shipped unraised — so every instance
+    # person raises by hand, and twice it shipped unraised, so every instance
     # compared 1.2.0 against 1.2.0 and correctly concluded there was nothing to
     # do while sixteen commits sat published. The stamp is written by the act of
     # publishing, so it cannot be forgotten and cannot disagree with the code.
@@ -501,7 +501,7 @@ def backfill(module_id: str, log=print) -> dict:
 def download(module_id: str, dest_dir) -> Path:
     """Fetch a module's archive from the store into `dest_dir`.
 
-    The bytes are NOT trusted on arrival — they go through the same installer as
+    The bytes are NOT trusted on arrival, they go through the same installer as
     a hand-uploaded ZIP, signature check and all. Downloading is a delivery
     mechanism, not a reason to skip verification."""
     from curl_cffi import requests as creq

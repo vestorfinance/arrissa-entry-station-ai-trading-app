@@ -1,0 +1,242 @@
+"""The screens: what the market is doing, in numbers, for every instrument a goal may trade.
+
+This used to read the candles and announce trades: a breakout scored 72, here is the
+entry, here is the stop. That was a rule-based trading system with a language model
+rubber-stamping it, and it took three trades on candle patterns without once looking at
+the news. So this no longer has an opinion. It measures: price, ranges, averages,
+volatility, and plain statements of what just happened ("closed above the 20-bar high").
+No direction, no score, no entry, no stop. Deciding what any of it means is the model's
+job, with everything else the platform knows in front of it.
+
+It is plain arithmetic and costs nothing, so it can run every minute or two all session.
+"""
+from datetime import datetime, timezone
+
+import market_hours
+
+# (entry timeframe, bias timeframe) in minutes
+STYLE_TF = {"scalp": (5, 15), "intraday": (15, 60), "swing": (60, 240), "position": (240, 1440)}
+TF_NAME = {1: "M1", 5: "M5", 15: "M15", 30: "M30", 60: "H1", 240: "H4", 1440: "D1"}
+
+# Seconds between scans. Shorter when time is short, because a goal with two hours
+# left cannot afford to notice a setup late.
+SCAN_EVERY = {"scalp": 60, "intraday": 120, "swing": 600, "position": 1800}
+
+DEFAULT_UNIVERSE = ("XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD",
+                    "US500", "USTEC", "US30", "DE30", "USOIL", "BTCUSD", "ETHUSD")
+MAX_SYMBOLS = 14
+BARS = 120
+
+# What a word in the plan means, for instruments the user ruled in or out by class.
+CLASS_PREFIXES = {
+    "crypto": ("BTC", "ETH", "XRP", "SOL", "ADA", "DOGE", "LTC", "BNB", "DOT", "AVAX",
+               "LINK", "MATIC", "TRX", "SHIB"),
+    "metals": ("XAU", "XAG", "XPT", "XPD", "XCU"),
+    "indices": ("US30", "US500", "USTEC", "NAS", "SPX", "DE30", "DE40", "GER", "UK100",
+                "JP225", "STOXX", "HK50", "AUS200", "FR40"),
+    "energy": ("USOIL", "UKOIL", "XTI", "XBR", "XNG", "WTI", "BRENT"),
+    "fx": ("EUR", "GBP", "USD", "AUD", "NZD", "CAD", "CHF", "JPY"),
+}
+
+
+def in_class(symbol, cls) -> bool:
+    s = str(symbol or "").upper()
+    if cls == "fx":
+        # Six letters of two currencies. A prefix alone would call USTEC a currency.
+        codes = CLASS_PREFIXES["fx"]
+        return len(s) >= 6 and s[:3] in codes and s[3:6] in codes
+    return any(s.startswith(p) for p in CLASS_PREFIXES.get(cls, ()))
+
+
+def allowed(symbol, hard) -> bool:
+    """Does the plan let this goal trade this? One answer, used by the screens and by
+    the guard alike, so the agent is never shown what it may not touch."""
+    s = str(symbol or "").upper()
+    deny = [str(d).upper() for d in (hard.get("instruments_deny") or [])]
+    if any(s.startswith(d) or d in s for d in deny):
+        return False
+    if any(in_class(s, c) for c in (hard.get("deny_classes") or [])):
+        return False
+    allow = [str(a).upper() for a in (hard.get("instruments_allow") or [])]
+    classes = hard.get("allow_classes") or []
+    if allow or classes:
+        return (any(s.startswith(a) or a in s for a in allow)
+                or any(in_class(s, c) for c in classes))
+    return True
+
+
+def universe(goal, t) -> list:
+    """What this goal is allowed to look at, as this broker names it."""
+    import agent
+    plan = goal.get("plan") or {}
+    hard, soft = plan.get("hard") or {}, plan.get("soft") or {}
+    names = list(hard.get("instruments_allow") or []) + list(soft.get("watch_instruments") or [])
+    if not names or hard.get("allow_classes"):
+        names = names + list(DEFAULT_UNIVERSE)
+    have = {str(i.get("symbol")).upper(): i for i in t.instruments()}
+    out = []
+    for n in names:
+        try:
+            r = agent._resolve_symbol(t, n)
+        except Exception:
+            continue
+        if str(r).upper() in have and r not in out and allowed(r, hard):
+            out.append(r)
+    return out[:MAX_SYMBOLS]
+
+
+# ── indicators, on plain lists ────────────────────────────────────────────────
+def ema(vals, n):
+    if len(vals) < n:
+        return None
+    k = 2.0 / (n + 1)
+    out = sum(vals[:n]) / n
+    for v in vals[n:]:
+        out = v * k + out * (1 - k)
+    return out
+
+
+def atr(rows, n=14):
+    if len(rows) < n + 1:
+        return None
+    trs = [max(float(rows[i]["h"]) - float(rows[i]["l"]),
+               abs(float(rows[i]["h"]) - float(rows[i - 1]["c"])),
+               abs(float(rows[i]["l"]) - float(rows[i - 1]["c"]))) for i in range(1, len(rows))]
+    return sum(trs[-n:]) / n
+
+
+def rsi(vals, n=14):
+    if len(vals) < n + 1:
+        return None
+    gains = losses = 0.0
+    for a, b in zip(vals[-n - 1:-1], vals[-n:]):
+        d = b - a
+        gains += max(d, 0.0)
+        losses += max(-d, 0.0)
+    if losses == 0:
+        return 100.0
+    return 100.0 - 100.0 / (1.0 + gains / losses)
+
+
+# ── the measurements ──────────────────────────────────────────────────────────
+def analyse(entry_rows, bias_rows, bid, ask, day_rows=None) -> dict:
+    """Measure one instrument from its candles. Pure: no broker, no database, so it can
+    be tested with made-up bars. `rows` run oldest first with the open bar last."""
+    closed = entry_rows[:-1]
+    if len(closed) < 60:
+        return {"readable": False}
+    a = atr(closed)
+    if not a:
+        return {"readable": False}
+    cs = [float(r["c"]) for r in closed]
+    last = closed[-1]
+    o, h, l, c = float(last["o"]), float(last["h"]), float(last["l"]), float(last["c"])
+    prior = closed[-21:-1]
+    hi20 = max(float(r["h"]) for r in prior)
+    lo20 = min(float(r["l"]) for r in prior)
+    span = max(h - l, 1e-12)
+    spread = max(ask - bid, 0.0)
+    out = {"readable": True, "atr": a, "ema20": ema(cs, 20), "ema50": ema(cs, 50),
+           "high20": hi20, "low20": lo20, "rsi": rsi(cs), "spread_atr": spread / a,
+           "range_pos": (bid - lo20) / max(hi20 - lo20, 1e-12), "bar_time": last.get("t"),
+           "moves": []}
+    higher = bias_rows[:-1]
+    if higher:
+        hc = [float(r["c"]) for r in higher]
+        out.update(htf_close=hc[-1], htf_ema20=ema(hc, 20), htf_ema50=ema(hc, 50))
+
+    # The day, because five-minute bars alone mislead. Nasdaq closing above its 20-bar high
+    # on M5 is a very different thing the morning after a 7% fall, and the first sitting
+    # with this board called exactly that bounce an accelerating downtrend.
+    if day_rows and len(day_rows) >= 2:
+        today, prior_day = day_rows[-1], day_rows[-2]
+        if float(prior_day["c"]):
+            out["day_change_pct"] = round((bid / float(prior_day["c"]) - 1) * 100, 2)
+        if len(day_rows) >= 3 and float(day_rows[-3]["c"]):
+            out["prev_day_change_pct"] = round((float(prior_day["c"]) / float(day_rows[-3]["c"]) - 1) * 100, 2)
+        out.update(day_high=float(today["h"]), day_low=float(today["l"]))
+
+    # What just happened, as statements of fact. Reading them is not done here.
+    if c > hi20:
+        out["moves"].append(f"closed above the 20-bar high {hi20:.5g}")
+    if c < lo20:
+        out["moves"].append(f"closed below the 20-bar low {lo20:.5g}")
+    if bid > hi20 and c <= hi20:
+        out["moves"].append(f"trading above the 20-bar high {hi20:.5g} now")
+    if ask < lo20 and c >= lo20:
+        out["moves"].append(f"trading below the 20-bar low {lo20:.5g} now")
+    if l < lo20 <= c:
+        out["moves"].append(f"traded through the 20-bar low {lo20:.5g} and closed back above it")
+    if h > hi20 >= c:
+        out["moves"].append(f"traded through the 20-bar high {hi20:.5g} and closed back below it")
+    if span >= 1.8 * a:
+        out["moves"].append(f"an outsized bar, {span / a:.1f} ATR")
+    return out
+
+
+def scan(goal, t) -> dict:
+    """Go across the screens once. Returns {board, moves, failed, at, tf}."""
+    style = ((goal.get("plan") or {}).get("soft") or {}).get("style") or "intraday"
+    etf, btf = STYLE_TF.get(style, STYLE_TF["intraday"])
+    board, moves, failed, idle = [], [], 0, []
+    tf = TF_NAME.get(etf, str(etf))
+    for sym in universe(goal, t):
+        try:
+            cat = next((i.get("category") for i in t.instruments()
+                        if str(i.get("symbol")).upper() == str(sym).upper()), None)
+            if not market_hours.is_open(sym, cat):
+                idle.append(sym)
+                continue
+            bid, ask = float(t.price(sym, "bid")), float(t.price(sym, "ask"))
+            read = analyse(t.raw_candles(sym, etf, BARS, "bid"),
+                           t.raw_candles(sym, btf, BARS, "bid"), bid, ask,
+                           t.raw_candles(sym, 1440, 3, "bid"))
+        except Exception:
+            failed += 1
+            idle.append(sym)        # no live prices: its market has not opened, or the feed is down
+            continue
+        if not read.get("readable"):
+            continue
+        digits = _digits(t, sym)
+
+        def rnd(v):
+            return round(v, digits) if v is not None else None
+        row = {"symbol": sym, "bid": rnd(bid), "ask": rnd(ask), "atr": rnd(read["atr"]),
+               "ema20": rnd(read["ema20"]), "ema50": rnd(read["ema50"]),
+               "high20": rnd(read["high20"]), "low20": rnd(read["low20"]),
+               "rsi": round(read["rsi"], 1) if read.get("rsi") is not None else None,
+               "where_in_range": round(read["range_pos"], 2),
+               "spread_atr": round(read["spread_atr"], 3),
+               "day_change_pct": read.get("day_change_pct"),
+               "prev_day_change_pct": read.get("prev_day_change_pct"),
+               "day_high": rnd(read.get("day_high")), "day_low": rnd(read.get("day_low")),
+               "htf_close": rnd(read.get("htf_close")), "htf_ema20": rnd(read.get("htf_ema20")),
+               "htf_ema50": rnd(read.get("htf_ema50")),
+               # What one ATR of stop costs at the smallest size, so "too small an account
+               # for this instrument" is a number it can see rather than a refusal it hits.
+               "min_lot_risk_per_atr": _min_lot_risk(t, sym, read["atr"]),
+               "moves": [f"{tf} {m}" for m in read["moves"]]}
+        board.append(row)
+        for what in row["moves"]:
+            moves.append({"symbol": sym, "what": what, "bar_time": read["bar_time"]})
+    return {"board": board, "moves": moves, "failed": failed, "style": style, "not_trading": idle,
+            "at": datetime.now(timezone.utc).isoformat(),
+            "tf": tf, "htf": TF_NAME.get(btf, str(btf))}
+
+
+def _digits(t, sym) -> int:
+    try:
+        return int(t.instrument(sym)["digits"])
+    except Exception:
+        return 5
+
+
+def _min_lot_risk(t, sym, risk_price):
+    """Money at risk at this broker's smallest size for this stop distance."""
+    try:
+        ins = t.instrument(sym)
+        vol = float(ins.get("volume_min") or 0.01)
+        mpu = float(t.point_value(sym, vol)["money_per_price_unit"])
+        return round(float(risk_price) * mpu, 2)
+    except Exception:
+        return None

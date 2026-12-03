@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { Newspaper, CalendarClock, Megaphone, BarChart3, X, Volume2, VolumeX } from 'lucide-react'
+import { Newspaper, CalendarClock, Megaphone, BarChart3, X, Volume2, VolumeX,
+         ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import * as api from '../services/api.js'
 import { flagsFor, countryFlag } from '../data/flags.js'
-import { alertsChanged } from '../services/alertBus.js'
+import { alertsChanged, onToast } from '../services/alertBus.js'
 import { ask, promptForAlert } from '../services/askAgent.js'
 import { useNavigate } from 'react-router-dom'
 
-// Toasts for things that HAPPEN: a market-moving Truth post, a high-impact news
-// story, a big economic release five minutes out, and that release printing.
+// Toasts for things that HAPPEN while you are looking: a market-moving Truth
+// post, a high-impact news story, a big release five minutes out, that release
+// printing, and HMR notices.
 //
-// The watermark is ours, not the server's: we send back the `now` the server
-// gave us last time, so a browser opened an hour later still gets what it
-// missed. A pure broadcast would have lost it.
+// Two rules keep them from being a wall:
+//   Only what happens while the app is open and on screen gets a card. What
+//   arrived while it was closed or in a background tab is counted on the bell,
+//   which is where it waits. Opening the app used to replay everything since the
+//   browser was last open, one card on top of another.
+//   One card per kind. Five news stories are one News card showing the newest,
+//   with a count, the edges of the others behind it, and "+4 more" to read them.
 const POLL_MS = 30000
 const SHOW_MS = 20000
 const MUTE_KEY = 'market_alerts_muted'
-const SEEN_KEY = 'market_alerts_since'
 
 const ICON = {
   truth: Megaphone,
@@ -24,10 +29,11 @@ const ICON = {
   calendar_soon: CalendarClock,
   calendar_out: BarChart3,
 }
+const MARKET = new Set(Object.keys(ICON))
 
 // Browsers refuse to play audio until the page has been interacted with. Rather
 // than let the first alert fail silently, the element is primed on the first
-// click or key anywhere — by which time an alert can actually be heard.
+// click or key anywhere, by which time an alert can actually be heard.
 function useChime(muted) {
   const ready = useRef(false)
   const cache = useRef({})
@@ -77,26 +83,63 @@ function Flags({ alert }) {
   )
 }
 
+const iconFor = (a) => (a.kind === 'hmr' ? (a.tone === 'ok' ? ShieldCheck : ShieldAlert) : ICON[a.kind] || Megaphone)
+
 export default function MarketAlerts() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const [toasts, setToasts] = useState([])
+  const [toasts, setToasts] = useState([])          // newest last
+  const [open, setOpen] = useState({})              // kind -> expanded
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === '1')
-  const sinceRef = useRef(localStorage.getItem(SEEN_KEY) || '')
-  const timers = useRef({})
+  // Per session, not remembered: the first answer only sets where "new" starts.
+  const sinceRef = useRef('')
+  const timers = useRef({})                         // kind -> auto-hide timer
   const chime = useChime(muted)
 
-  // Auto-hide just takes the toast off screen; it stays in the bell. Pressing X
-  // is the deliberate "I am done with this", so that one clears it for good.
-  const remove = (key) => {
-    setToasts((ts) => ts.filter((t) => t.key !== key))
-    if (timers.current[key]) { clearTimeout(timers.current[key]); delete timers.current[key] }
+  // Off screen after a while, kind by kind; the bell still has them. A stack
+  // someone has opened stays until they close it.
+  const openRef = useRef({})
+  openRef.current = open
+  const hideLater = (kind) => {
+    clearTimeout(timers.current[kind])
+    timers.current[kind] = setTimeout(() => {
+      if (!openRef.current[kind]) setToasts((ts) => ts.filter((t) => t.kind !== kind))
+    }, SHOW_MS)
   }
 
-  const dismiss = (key) => {
-    remove(key)
-    api.marketAlertDismiss(key).then(alertsChanged).catch(() => {})
+  const add = (list) => {
+    const fresh = list.filter((a) => a && a.key)
+    if (!fresh.length) return
+    setToasts((ts) => {
+      const have = new Set(ts.map((t) => t.key))
+      return [...ts, ...fresh.filter((a) => !have.has(a.key))]
+    })
+    for (const k of new Set(fresh.map((a) => a.kind))) hideLater(k)
   }
+
+  // Pressing X is the deliberate "I am done with these", so the whole stack is
+  // cleared for good, from the bell as well.
+  const dismissKind = (kind) => {
+    const keys = toasts.filter((t) => t.kind === kind).map((t) => t.key)
+    setToasts((ts) => ts.filter((t) => t.kind !== kind))
+    setOpen((o) => ({ ...o, [kind]: false }))
+    clearTimeout(timers.current[kind])
+    if (MARKET.has(kind)) {
+      Promise.all(keys.map((k) => api.marketAlertDismiss(k).catch(() => {}))).then(alertsChanged)
+    }
+  }
+
+  const removeKind = (kind) => {
+    setToasts((ts) => ts.filter((t) => t.kind !== kind))
+    setOpen((o) => ({ ...o, [kind]: false }))
+  }
+
+  // Cards from elsewhere (HMR), only while the app is on screen.
+  useEffect(() => onToast((t) => {
+    if (document.hidden) return
+    add([t])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [])
 
   useEffect(() => {
     if (!user) return
@@ -106,61 +149,108 @@ export default function MarketAlerts() {
       let r
       try { r = await api.marketAlerts(sinceRef.current) } catch { return }
       if (!alive || !r) return
-
-      // First run on a fresh browser: take the watermark and show nothing. Three
-      // days of backlog arriving at once is noise, not news.
       const first = !sinceRef.current
-      if (r.now) { sinceRef.current = r.now; localStorage.setItem(SEEN_KEY, r.now) }
-      if (first || !r.alerts?.length) return
+      if (r.now) sinceRef.current = r.now
+      // On opening the app, or in a background tab: counted on the bell, no cards.
+      if (first || document.hidden || !r.alerts?.length) return
 
-      let loudest = null
-      for (const a of r.alerts) {
-        setToasts((ts) => (ts.some((t) => t.key === a.key) ? ts : [...ts, a]))
-        timers.current[a.key] = setTimeout(() => remove(a.key), SHOW_MS)
-        if (a.sound === 'alert') loudest = 'alert'
-        else loudest = loudest || 'notice'
-      }
-      if (loudest) chime(loudest)
+      add(r.alerts)
+      chime(r.alerts.some((a) => a.sound === 'alert') ? 'alert' : 'notice')
     }
 
     poll()
     const iv = setInterval(poll, POLL_MS)
     return () => { alive = false; clearInterval(iv) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, muted])
+
+  useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), [])
 
   if (!user || !toasts.length) return null
 
+  // One stack per kind, the most recently active kind nearest the corner.
+  const groups = []
+  for (const t of toasts) {
+    let g = groups.find((x) => x.kind === t.kind)
+    if (!g) { g = { kind: t.kind, items: [] }; groups.push(g) }
+    g.items.push(t)
+  }
+  groups.sort((a, b) => toasts.lastIndexOf(a.items[a.items.length - 1]) - toasts.lastIndexOf(b.items[b.items.length - 1]))
+
   return (
     <div className="ma-wrap" role="status" aria-live="polite">
-      {toasts.map((a) => {
-        const Icon = ICON[a.kind] || Megaphone
+      {groups.slice().reverse().map(({ kind, items }) => {
+        const top = items[items.length - 1]
+        const rest = items.slice(0, -1).reverse()
+        const Icon = iconFor(top)
+        const depth = Math.min(2, items.length - 1)
+        const hot = items.some((a) => a.sound === 'alert') || (kind === 'hmr' && top.tone !== 'ok')
+        const expanded = !!open[kind]
         return (
-          <div key={a.key} className={'ma-toast' + (a.sound === 'alert' ? ' ma-toast--hot' : '')}>
-            <div className="ma-head">
-              <Icon size={15} strokeWidth={1.9} />
-              <Flags alert={a} />
-              <span className="ma-title">{a.title}</span>
-              <button className="ma-x" onClick={() => dismiss(a.key)} title="Dismiss">
-                <X size={14} strokeWidth={2} />
-              </button>
-            </div>
-            {a.body ? <p className="ma-body">{a.body}</p> : null}
-            <div className="ma-foot">
-              <button className="ma-link" onClick={() => {
-                remove(a.key)
-                navigate('/dashboard')
-                ask(promptForAlert(a))
-              }}>Analyse this</button>
-              <button
-                className="ma-mute"
-                title={muted ? 'Alert sounds are off' : 'Alert sounds are on'}
-                onClick={() => {
-                  const v = !muted
-                  setMuted(v)
-                  localStorage.setItem(MUTE_KEY, v ? '1' : '0')
-                }}>
-                {muted ? <VolumeX size={13} strokeWidth={1.9} /> : <Volume2 size={13} strokeWidth={1.9} />}
-              </button>
+          <div key={kind} className={`ma-stack ma-stack--${expanded ? 0 : depth}`}>
+            {!expanded && depth >= 2 && <span className="ma-layer ma-layer--2" />}
+            {!expanded && depth >= 1 && <span className="ma-layer ma-layer--1" />}
+            <div className={'ma-toast' + (hot ? (kind === 'hmr' ? ' ma-toast--warn' : ' ma-toast--hot') : '')}>
+              <div className="ma-head">
+                <Icon size={15} strokeWidth={1.9} />
+                <Flags alert={top} />
+                <span className="ma-title">{top.title}</span>
+                {items.length > 1 && <span className="ma-count">{items.length}</span>}
+                <button className="ma-x" onClick={() => dismissKind(kind)}
+                        title={items.length > 1 ? `Dismiss all ${items.length}` : 'Dismiss'}>
+                  <X size={14} strokeWidth={2} />
+                </button>
+              </div>
+              {top.body ? <p className="ma-body">{top.body}</p> : null}
+
+              {expanded && rest.length > 0 && (
+                <ul className="ma-more">
+                  {rest.map((a) => (
+                    <li key={a.key}>
+                      <span className="ma-more-title">{a.title}</span>
+                      {MARKET.has(kind) && (
+                        <button className="ma-link" onClick={() => {
+                          removeKind(kind)
+                          navigate('/dashboard')
+                          ask(promptForAlert(a))
+                        }}>Analyse</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="ma-foot">
+                {MARKET.has(kind) && (
+                  <button className="ma-link" onClick={() => {
+                    removeKind(kind)
+                    navigate('/dashboard')
+                    ask(promptForAlert(top))
+                  }}>Analyse this</button>
+                )}
+                {rest.length > 0 && (
+                  <button className="ma-link ma-link--quiet" onClick={() => {
+                    const v = !expanded
+                    setOpen((o) => ({ ...o, [kind]: v }))
+                    if (v) clearTimeout(timers.current[kind])
+                    else hideLater(kind)
+                  }}>
+                    {expanded ? 'Show less' : `+${rest.length} more`}
+                  </button>
+                )}
+                {MARKET.has(kind) && (
+                  <button
+                    className="ma-mute"
+                    title={muted ? 'Alert sounds are off' : 'Alert sounds are on'}
+                    onClick={() => {
+                      const v = !muted
+                      setMuted(v)
+                      localStorage.setItem(MUTE_KEY, v ? '1' : '0')
+                    }}>
+                    {muted ? <VolumeX size={13} strokeWidth={1.9} /> : <Volume2 size={13} strokeWidth={1.9} />}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )

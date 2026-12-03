@@ -1,7 +1,7 @@
 // Hand a question to the chat agent from anywhere in the app.
 //
-// The asker is usually not on the dashboard — a toast in the corner, a row in
-// the notification bell — so this cannot be a direct call. It is also not enough
+// The asker is usually not on the dashboard, a toast in the corner, a row in
+// the notification bell: so this cannot be a direct call. It is also not enough
 // to fire an event: navigating to the chat MOUNTS it, which happens after the
 // event would have been dispatched, and the question would land in an empty
 // room. So the question is PARKED, and the dashboard drains it when it is ready
@@ -16,7 +16,7 @@ export function ask(text) {
   window.dispatchEvent(new Event(EVENT))
 }
 
-/** The parked question, if any. Reading it clears it — it is asked once. */
+/** The parked question, if any. Reading it clears it, it is asked once. */
 export function takePending() {
   const t = pending
   pending = null
@@ -46,7 +46,7 @@ export function promptForAlert(a) {
   if (a.at) bits.push(`When: ${a.at}`)
   bits.push('')
   bits.push('Be specific: which instruments, which direction, and where the trade '
-    + 'would be invalidated. Check live prices before you answer — this may '
+    + 'would be invalidated. Check live prices before you answer, this may '
     + 'already be priced in, and if it is, say so instead of inventing a trade.')
   return bits.join('\n')
 }

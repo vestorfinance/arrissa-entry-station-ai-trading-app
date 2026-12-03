@@ -18,14 +18,18 @@ export default function AnalysisModelPicker({ compact = false }) {
   const [saved, setSaved] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
+  // Both answers in. Before that it said "no model available yet", which was
+  // never true: it simply had not heard back.
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
-    api.getAIConfig().then((r) => setModels((r.models || []).filter((m) => m.available)))
-      .catch(() => {})
-    api.getPrefs().then((p) => {
-      setValue(p.analysis_model || ''); setSaved(p.analysis_model || '')
-      setChatModel(p.chat_model || '')
-    }).catch(() => {})
+    Promise.allSettled([
+      api.getAIConfig().then((r) => setModels((r.models || []).filter((m) => m.available))),
+      api.getPrefs().then((p) => {
+        setValue(p.analysis_model || ''); setSaved(p.analysis_model || '')
+        setChatModel(p.chat_model || '')
+      }),
+    ]).finally(() => setLoaded(true))
   }, [])
 
   async function save() {
@@ -42,10 +46,14 @@ export default function AnalysisModelPicker({ compact = false }) {
   // an unset preference falls through chat model → first model they connected.
   const nameOf = (key) => models.find((m) => m.key === key)?.name || key
   const effective = chatModel || models[0]?.key || ''
-  const select = (
+  const select = !loaded ? (
+    <select className="input" disabled value="">
+      <option value="">Loading models…</option>
+    </select>
+  ) : (
     <select className="input" value={value} onChange={(e) => setValue(e.target.value)}>
       <option value="">
-        {effective ? `Default — ${nameOf(effective)}` : 'Default (no model available yet)'}
+        {effective ? `Default: ${nameOf(effective)}` : 'Default (no model available yet)'}
       </option>
       {models.map((m) => <option key={m.key} value={m.key}>{m.name}</option>)}
     </select>
@@ -73,7 +81,7 @@ export default function AnalysisModelPicker({ compact = false }) {
         <div>
           <h2 className="card-title">Model for analysis agents</h2>
           <p className="card-sub">
-            Which model your analysis agents run on — the ones you build, the ones on a schedule,
+            Which model your analysis agents run on, the ones you build, the ones on a schedule,
             and the ones an EA polls through the API. Separate from the model you pick in chat,
             because a model chosen for a conversation should not quietly become the one your
             trading signals depend on.
@@ -93,7 +101,7 @@ export default function AnalysisModelPicker({ compact = false }) {
         {msg && <p className="card-sub" style={{ marginTop: 8 }}>{msg}</p>}
         <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.6, marginTop: 10 }}>
           Pick something dependable here. A model that is rate-limited or experimental does not
-          fail loudly — an agent that cannot reach its model falls back to defaults and returns a
+          fail loudly: an agent that cannot reach its model falls back to defaults and returns a
           no-trade verdict, which reads exactly like a quiet market.
         </p>
       </div>

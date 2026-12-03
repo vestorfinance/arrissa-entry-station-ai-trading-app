@@ -1,10 +1,10 @@
 """
-The module system — discover, validate, load.
+The module system: discover, validate, load.
 
 A module is one capability, whole: its fetcher, its routes, its agent tool, its
 flow node, its guide page and its tables, in one directory under `modules/`.
 It announces itself through `registry`, which is also how core announces itself,
-so a module is not a second-class citizen — it is the same citizen, arriving
+so a module is not a second-class citizen, it is the same citizen, arriving
 later.
 
     modules/fedwatch/
@@ -15,7 +15,7 @@ later.
 
 WHAT THIS FILE WILL NOT DO
 
-  · It will not import a module whose `requires` are unmet — HMR without Exness
+  · It will not import a module whose `requires` are unmet: HMR without Exness
     is a page that 500s, and refusing is kinder than shipping that.
   · It will not let one bad module stop the app. A module that raises on load is
     recorded as failed WITH the reason and skipped; everything else still boots.
@@ -48,12 +48,12 @@ MANIFEST = "module.json"
 # The app's own version, and the ONLY thing that makes the update ribbon fire.
 #
 # An instance compares this against what the store reports. Ship without raising
-# it and every self-hosted box stays silent no matter how much changed — which is
+# it and every self-hosted box stays silent no matter how much changed, which is
 # exactly what happened after a day of work: both ends said 1.0.0, so there was
 # nothing to notice.
 #
 # Raise it in the same commit as the change. See FINDINGS.md.
-CORE_VERSION = "1.4.120"
+CORE_VERSION = "1.4.121"
 
 # Loaded this boot: id -> {"manifest", "path", "status", "error"}
 _loaded: dict = {}
@@ -65,7 +65,7 @@ REQUIRED_FIELDS = ("id", "name", "version")
 
 def read_manifest(path: Path) -> dict:
     """Parse and check one manifest. Raises ValueError with a sentence a human
-    can act on — these are read at install time, where the error is the product."""
+    can act on: these are read at install time, where the error is the product."""
     f = path / MANIFEST
     if not f.exists():
         raise ValueError(f"no {MANIFEST} in {path.name}")
@@ -84,7 +84,7 @@ def read_manifest(path: Path) -> dict:
     # here". A catalogued module declaring it lands under a heading that
     # contradicts the fact it is on sale, which is what happened to MCP.
     if m.get("group") == "other":
-        raise ValueError("group 'other' is reserved for modules installed from a file — "
+        raise ValueError("group 'other' is reserved for modules installed from a file, "
                          "use broker, trading, analysis or connect")
     return m
 
@@ -118,7 +118,7 @@ def check_requires(manifest: dict, installed: set) -> str | None:
         return f"needs core {core}, this is {CORE_VERSION}"
     missing = [m for m in (req.get("modules") or []) if m not in installed]
     if missing:
-        return ("needs " + ", ".join(missing) + " — install "
+        return ("needs " + ", ".join(missing) + "install "
                 + ("it" if len(missing) == 1 else "those") + " first")
     return None
 
@@ -169,7 +169,7 @@ def record(manifest: dict, *, enabled=True, error=None, schema_version=None):
 
 
 def set_enabled(module_id: str, enabled: bool) -> dict:
-    """Switch a module on or off — and actually do it, now.
+    """Switch a module on or off, and actually do it, now.
 
     Disabling used to only write a flag and ask for a restart. It never needed
     one: every registry a module writes into is a dict or a list read per
@@ -218,7 +218,7 @@ def apply_live(module_id: str, enabled: bool) -> dict:
 
         # Symmetry with the disable cascade: anything that was switched off only
         # because THIS went away comes back with it. Without this, turning Exness
-        # back on would leave HMR — still enabled, still on disk — sitting dark
+        # back on would leave HMR, still enabled, still on disk, sitting dark
         # until someone noticed and clicked it too.
         back = []
         enabled_now = {r["id"] for r in installed() if r.get("enabled", True)}
@@ -232,7 +232,7 @@ def apply_live(module_id: str, enabled: bool) -> dict:
         return {"applied": True, "status": "loaded", "also_enabled": back,
                 "provides": registry.provided_by(module_id), "note": note}
 
-    # Off. Its dependents go first — leaving one running against a module that
+    # Off. Its dependents go first, leaving one running against a module that
     # has gone is worse than switching both off and saying so.
     also = [d for d in dependents_of(module_id)
             if _loaded.get(d, {}).get("status") == "loaded"]
@@ -242,7 +242,7 @@ def apply_live(module_id: str, enabled: bool) -> dict:
     lingering = registry.unstoppable_workers(module_id)
     registry.forget(module_id)
     _loaded.pop(module_id, None)
-    note = "disabled — its endpoints, tools and pages are gone now"
+    note = "disabled: its endpoints, tools and pages are gone now"
     if also:
         note += f" (also stopped: {', '.join(also)}, which needed it)"
     if lingering:
@@ -261,7 +261,7 @@ def forget_record(module_id: str):
 
 # ── loading ────────────────────────────────────────────────────────────────────
 def _run_schema(path: Path, manifest: dict):
-    """A module's own tables. Run once per version — re-running IF NOT EXISTS
+    """A module's own tables. Run once per version, re-running IF NOT EXISTS
     statements is harmless, but a module that ships a migration is not."""
     sql = path / (manifest.get("provides", {}).get("schema") or "schema.sql")
     if not sql.exists():
@@ -356,7 +356,7 @@ def load_one(path: Path, installed_ids: set) -> dict:
         registry.forget(mid)          # half-registered is worse than not at all
         err = f"{type(e).__name__}: {e}"
         print(f"[modules] {mid} failed to load: {err}\n{traceback.format_exc()}", flush=True)
-        # Stays ENABLED. A failure is a status, not a decision — so a module fixed
+        # Stays ENABLED. A failure is a status, not a decision, so a module fixed
         # between restarts simply loads, rather than needing someone to remember
         # it was switched off on its behalf.
         record(manifest, enabled=True, error=err)

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowUpCircle, X, Check, Copy } from 'lucide-react'
 import * as api from '../services/api.js'
 
-// "There is a new version" — said once, at the top, where it cannot be missed.
+// "There is a new version", said once, at the top, where it cannot be missed.
 //
 // Two kinds of update and they are not equally easy, which is the whole reason
 // this component is more than a link.
@@ -48,7 +48,7 @@ export default function UpdateRibbon() {
   const mods = (info.modules || []).filter((m) => m.can_update)
   // Updates that exist and cannot be taken. Counting only the takeable ones and
   // then printing the count produced "0 module updates available" on a box that
-  // was showing "v1.0.3 available" against a module — true, unhelpful, and
+  // was showing "v1.0.3 available" against a module, true, unhelpful, and
   // impossible to act on because it does not say what is in the way.
   const stuck = (info.modules || []).filter((m) => !m.can_update)
   const coreNew = info.core?.update_available
@@ -66,7 +66,7 @@ export default function UpdateRibbon() {
     }
     setBusy(false)
     // Not "reload". Modules load at import time, so a browser refresh shows
-    // exactly the same code — it is the app that has to come back, not the page.
+    // exactly the same code, it is the app that has to come back, not the page.
     setDone(`${ok} of ${mods.length} updated. They apply when the app restarts.`)
   }
 
@@ -77,7 +77,7 @@ export default function UpdateRibbon() {
       <ArrowUpCircle size={16} strokeWidth={2} />
       <span className="upd-text">
         {coreNew
-          ? <>A new version of the app is available — <strong>{info.core.latest}</strong>, you
+          ? <>A new version of the app is available, <strong>{info.core.latest}</strong>, you
              are on {info.core.version}.</>
           : mods.length > 0
             ? <>{mods.length} module update{mods.length === 1 ? '' : 's'} available.</>

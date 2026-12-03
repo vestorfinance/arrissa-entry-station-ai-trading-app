@@ -1,6 +1,6 @@
 """Alerts about the market, not about the app.
 
-`notifications.py` answers "is anything set up wrongly here" — a standing list of
+`notifications.py` answers "is anything set up wrongly here", a standing list of
 problems, checked when someone opens the page. This is the opposite kind: things
 that happen at a moment and are worth interrupting somebody for.
 
@@ -14,9 +14,9 @@ builder, reading the same module providers. What is different is who they are
 for: a trigger starts an agent, this puts a toast on a screen with a sound. So
 the sources are shared and the delivery is not.
 
-Rows are the record, not the notification. A row exists once per event — the
+Rows are the record, not the notification. A row exists once per event, the
 `key` is a natural id from the source, so two workers, a restart mid-pass, or an
-overlapping poll cannot produce it twice — and each client asks what has appeared
+overlapping poll cannot produce it twice, and each client asks what has appeared
 since it last looked. That way a browser opened an hour later still sees what it
 missed, which a broadcast-only design loses.
 """
@@ -98,7 +98,7 @@ def _truth_alerts():
             continue
         body = (post.get("content") or "").strip()
         _emit(f"truth:{post.get('post_id')}", "truth",
-              f"{post.get('handle') or 'Truth Social'} — market-moving post",
+              f"{post.get('handle') or 'Truth Social'}, market-moving post",
               body[:500],
               at=_parse(post.get("datetime")), impact="high", country="us",
               sound="alert")
@@ -116,7 +116,7 @@ def _news_alerts():
         # HIGH only, and the vocabulary matters: the news module grades
         # high/medium/low while the calendar says high/moderate/low. Testing for
         # "moderate" here silently matches nothing, and testing for both would
-        # have let every mid-tier story ring the alarm — roughly eighty a day,
+        # have let every mid-tier story ring the alarm, roughly eighty a day,
         # which teaches people to ignore the sound.
         if imp != "high":
             continue
@@ -128,7 +128,7 @@ def _news_alerts():
                 raw = [x.strip(" []'\"") for x in raw.split(",")]
         syms = [str(x).upper() for x in (raw or [])][:6]
         # `description` is what the news module actually calls it. Reading only
-        # summary/text left every news alert with an empty body — which is the
+        # summary/text left every news alert with an empty body, which is the
         # half the agent needs, since a headline alone is rarely enough to say
         # what is tradable.
         _emit(f"news:{a.get('id') or a.get('url') or a.get('title')}", "news",
@@ -146,7 +146,7 @@ def _calendar_alerts():
         return
     now = _now()
 
-    # — about to land —
+    # about to land,
     try:
         r = p.next_events(limit=60)
     except Exception:
@@ -159,7 +159,7 @@ def _calendar_alerts():
             continue
         delta = (at - now).total_seconds()
         # The window is the lead time back one tick, not "anything sooner than
-        # five minutes" — otherwise an event four minutes out qualifies on every
+        # five minutes"otherwise an event four minutes out qualifies on every
         # pass and only the dedup key stops a stream of them.
         if not (LEAD_S - TICK * 2 <= delta <= LEAD_S):
             continue
@@ -171,7 +171,7 @@ def _calendar_alerts():
               + (f" Forecast {e.get('forecast')}." if e.get("forecast") else ""),
               at=at, impact="high", country=CCY_COUNTRY.get(ccy), sound="notice")
 
-    # — printed —
+    # printed,
     try:
         r2 = p.query(released=True, limit=60,
                      since=(now - timedelta(hours=2)).isoformat(),
@@ -191,7 +191,7 @@ def _calendar_alerts():
         if e.get("previous"):
             bits.append(f"previous {e['previous']}")
         _emit(f"out:{e.get('event')}|{e.get('time')}", "calendar_out",
-              f"{e.get('event')} — {actual}",
+              f"{e.get('event')}, {actual}",
               ", ".join(bits) + ".",
               at=_parse(e.get("time")) or now, impact="high",
               country=CCY_COUNTRY.get(ccy), sound="alert")
@@ -221,7 +221,7 @@ def since(iso=None, limit=30) -> dict:
     """Alerts newer than `iso`. The client's own watermark, not a server cursor.
 
     Returned newest-last so a client can toast them in the order they happened,
-    and `now` comes back for the client to send next time — a clock read on the
+    and `now` comes back for the client to send next time, a clock read on the
     client would drift against the database's."""
     args, where = [], []
     at = _parse(iso)
@@ -284,7 +284,7 @@ def stop():
 
 
 # ── per-user state: what is unread, and what has been cleared ────────────────
-# The alerts are global — one row per happening — so "have I seen this" cannot
+# The alerts are global, one row per happening, so "have I seen this" cannot
 # live on them. Seen and dismissed are deliberately different: opening the bell
 # marks everything seen (the badge clears) without throwing anything away, and
 # history stays readable. Dismissing is the explicit "I am done with this one".

@@ -99,7 +99,7 @@ export default function ChartWindow({ id, symbol, account, index = 0, onClose })
            : { left: pos.left, top: pos.top, ...(size ? { width: size.width, height: size.height } : {}) }}>
       <div className="chart-window-head" onMouseDown={onDragStart}>
         <input className="chart-window-sym" value={draft} spellCheck={false}
-               title="Change instrument — type a symbol and press Enter"
+               title="Change instrument: type a symbol and press Enter"
                onChange={(e) => setDraft(e.target.value)}
                onKeyDown={(e) => { if (e.key === 'Enter') { commitSym(); e.currentTarget.blur() } }}
                onBlur={commitSym} />

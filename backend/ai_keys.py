@@ -1,11 +1,11 @@
 """
-Whose AI key, and which model — the one place both questions are answered.
+Whose AI key, and which model, the one place both questions are answered.
 
 Two editions want opposite things here, and pretending otherwise is what makes
 this messy:
 
   · **cloud** sells a product. The user picks `arrissa-chat` or `arrissa-pro`,
-    the app runs it on OUR key, and the real provider is never exposed — the
+    the app runs it on OUR key, and the real provider is never exposed, the
     branding IS the offering, and it is what the credit price is quoted against.
 
   · **community** sells nothing. The user brings their own OpenAI, Anthropic or
@@ -17,18 +17,20 @@ So `resolve()` returns (provider, model, key) and each edition answers it its
 own way. Nothing else in the app needs to know which edition it is in.
 
 The model list is NOT hardcoded. It is fetched from the provider, live, with the
-user's own key — because a list compiled today is wrong by the next release, and
+user's own key: because a list compiled today is wrong by the next release, and
 a user who pays for a model they cannot select has been told a small lie by
 their own software.
 """
 from __future__ import annotations
+
+import re
 
 import auth
 import db
 import edition
 
 # Anthropic has its own wire format. EVERY other provider speaks OpenAI's, so
-# what distinguishes them is a base URL and nothing else — which is why adding
+# what distinguishes them is a base URL and nothing else, which is why adding
 # one is a line in this table rather than a branch in five files. It was five:
 # run_agent, the analysis engine's _llm, the memory extractor, the model list
 # and the settings page each asked "which provider is this" separately.
@@ -44,7 +46,7 @@ OPENAI_WIRE = {
 PROVIDERS = ("openai", "anthropic", *(p for p in OPENAI_WIRE if p != "openai"))
 
 # The three that predate connections and still have a column on ai_settings.
-# A newer provider has no column and does not need one — a connection is where
+# A newer provider has no column and does not need one, a connection is where
 # a key lives now, and `user_key` reads that first.
 _COL = {"openai": "openai_key_enc", "anthropic": "anthropic_key_enc",
         "deepseek": "deepseek_key_enc"}
@@ -53,7 +55,7 @@ _COL = {"openai": "openai_key_enc", "anthropic": "anthropic_key_enc",
 # How long to wait on a model before giving up.
 #
 # The OpenAI SDK's default is 600 seconds. A flow makes many calls, so one stalled
-# provider turned a 90-second agent run into something that never came back — which
+# provider turned a 90-second agent run into something that never came back, which
 # is exactly what "it just says running" looks like from the outside. Failing in a
 # minute and a half with a reason beats hanging for ten with none.
 LLM_TIMEOUT = 90
@@ -110,7 +112,7 @@ def own_key(user_id, provider) -> str | None:
     """A key the user DELIBERATELY CONNECTED. Connections only.
 
     `user_key` also reads the legacy ai_settings column, which is right for
-    running a call — a community user who entered a key before the Connections
+    running a call: a community user who entered a key before the Connections
     page existed should not have to enter it again. It is wrong for deciding
     whose key it is: a value that has been sitting in that column since before
     the page existed is not a deliberate act, and now that "their key" changes
@@ -136,7 +138,7 @@ def set_user_key(user_id, provider, raw: str) -> bool:
 
 
 def admin_key(provider) -> str | None:
-    """The app-level key — what the cloud edition runs everything on."""
+    """The app-level key: what the cloud edition runs everything on."""
     col = _COL.get(provider)
     if not col:
         return None
@@ -150,11 +152,47 @@ def admin_key(provider) -> str | None:
         return None
 
 
+# ── never naming the house model ───────────────────────────────────────────────
+# Which company and model sit behind the branded names is ours, not the user's. Errors and
+# notes are where that leaked, because they repeat what the provider said. On the user's
+# OWN key the real name is fine: it is what they picked and pay for.
+_VENDORS = re.compile(
+    r"https?://\S+|\b(?:deepseek|openai|anthropic|claude|gemini|google ai|gpt|grok|groq|openrouter|llama|"
+    r"mistral|kimi|moonshot|qwen|chatgpt|o[134]-(?:mini|preview))[\w:./-]*", re.I)
+
+
+def is_house_key(provider, key) -> bool:
+    """Is this run on the app's key rather than one the user connected? The key the run
+    actually used is the test, not whether they own one: they can hold a key and still
+    have picked the branded model. No key at all counts as the house's: nothing of theirs."""
+    if not key:
+        return True
+    try:
+        return key == admin_key(provider)
+    except Exception:
+        return True
+
+
+def mask_names(text, provider=None, model=None) -> str:
+    """Text with every vendor and model name taken out, for a user on the house model."""
+    s = str(text or "")
+    for name in (f"{provider}:{model}", f"{provider}/{model}", model, provider):
+        if name and "None" not in str(name):
+            # Whole names only: taking out every "m" in a sentence helps nobody.
+            s = re.sub(r"(?<![\w-])" + re.escape(str(name)) + r"(?![\w-])", "the model", s, flags=re.I)
+    return _VENDORS.sub("the model", s)
+
+
+def safe_error(text, provider=None, model=None, key=None) -> str:
+    """What a user may be told about a failed run."""
+    return str(text or "") if not is_house_key(provider, key) else mask_names(text, provider, model)
+
+
 # ── bring your own key, on a metered edition ──────────────────────────────────
 #
 # A cloud user may connect their own provider key. We then spend nothing on
 # tokens, and charge a markup on what the request WOULD have cost instead of the
-# cost itself — the model is theirs, everything around it is still ours.
+# cost itself: the model is theirs, everything around it is still ours.
 #
 # Both knobs live in admin_settings so the operator sets them, not the code.
 BYOK_DEFAULT_ENABLED = True
@@ -164,7 +202,7 @@ _byok_cache: tuple = (0.0, None)
 
 
 def byok_policy() -> dict:
-    """{'enabled', 'markup_pct'} — admin-set, memoised 10s like the other
+    """{'enabled', 'markup_pct'}, admin-set, memoised 10s like the other
     admin-tunable numbers. Meaningless where nothing is metered."""
     global _byok_cache
     import time as _t
@@ -222,7 +260,7 @@ def on_own_key(user_id, provider) -> bool:
 def key_for(user_id, provider) -> str | None:
     """The key this call should run on.
 
-    Community takes the user's own and stops there — falling back to an app key
+    Community takes the user's own and stops there, falling back to an app key
     would mean an operator silently spending the vendor's money, or a key that
     is not there on a self-hosted box anyway.
 
@@ -261,7 +299,7 @@ def _provider_message(r) -> str:
     """Whatever the provider said, out of whichever envelope it used.
 
     Seven providers, three shapes: {"error": {"message": …}}, {"error": …} and
-    {"message": …}. Their own words beat ours — "API key not valid" is a fix,
+    {"message": …}. Their own words beat ours, "API key not valid" is a fix,
     "rejected" is a shrug."""
     try:
         b = r.json() or {}
@@ -284,7 +322,7 @@ def list_models(user_id, provider) -> dict:
         return {"error": f"unknown provider {provider}", "models": []}
     # The user's OWN key first, in either edition. The question this answers is
     # "what can this key run", and the key being asked about is the one they
-    # just typed into the form — falling straight through to the app key would
+    # just typed into the form, falling straight through to the app key would
     # show a cloud user a list their key had no part in.
     key = user_key(user_id, provider) or key_for(user_id, provider)
     if not key:
@@ -293,13 +331,13 @@ def list_models(user_id, provider) -> dict:
     try:
         from curl_cffi import requests as creq
         r = creq.get(url, headers=headers(key), impersonate="chrome", timeout=20)
-        # 401/403 is the usual "bad key", but Gemini and xAI answer 400 — and on
+        # 401/403 is the usual "bad key", but Gemini and xAI answer 400, and on
         # a GET whose only input IS the key, every one of those means the same
         # thing. Reporting it as "could not reach" would send someone to check
         # their network over a typo in a key.
         if r.status_code in (400, 401, 403):
             return {"error": f"that key was rejected by {provider}"
-                             + (f" — {_provider_message(r)}" if _provider_message(r) else ""),
+                             + (f"{_provider_message(r)}" if _provider_message(r) else ""),
                     "models": []}
         r.raise_for_status()
         body = r.json() or {}
@@ -320,7 +358,7 @@ def list_models(user_id, provider) -> dict:
 
     # The provider has just told us what it can run, so this is the one moment we
     # can tell a stale pick from a live one. A selection is stored per
-    # (provider, model) and outlives the model itself — deepseek-chat was
+    # (provider, model) and outlives the model itself, deepseek-chat was
     # retired and went on being offered in the picker, because nothing ever
     # asked. Pruned ONLY on a successful listing: a transient failure must never
     # look like "the provider dropped everything".
@@ -375,6 +413,27 @@ def resolve(user_id, alias: str):
     return chosen["provider"], chosen["model"], user_key(user_id, chosen["provider"])
 
 
+def default_alias(user_id) -> str | None:
+    """The model to use when nobody named one, which is what the chat's picker lands on: what
+    they last chose if it can still run, otherwise the first thing on offer that can. None if
+    this account can run nothing.
+
+    The branded default alone is not the answer. An operator may hold no key for it while this
+    user has a working key of their own, and then the chat works and everything that asked for
+    the default says no model is configured. The Telegram bot did exactly that."""
+    try:
+        with db.connect() as conn:
+            row = conn.execute("SELECT chat_model FROM user_prefs WHERE user_id = %s", (user_id,)).fetchone()
+        saved = (row["chat_model"] if row else None) or None
+        offered = [m["key"] for m in config(user_id)["models"] if m.get("available")]
+        for alias in ([saved] if saved else []) + offered:
+            if resolve(user_id, alias)[2]:
+                return alias
+    except Exception:
+        pass
+    return None
+
+
 def may_bring_own(user_id=None) -> bool:
     """May this instance's users connect their own provider keys and pick models
     from them? Always on a community box; on a metered one only while the
@@ -385,7 +444,7 @@ def may_bring_own(user_id=None) -> bool:
 def _own_models(user_id) -> list:
     """The user's picks, MINUS any whose provider they no longer have a key for.
 
-    A pick is stored per (provider, model) and survives the key being removed —
+    A pick is stored per (provider, model) and survives the key being removed,
     so a stale row kept offering models from a provider the user had never
     connected. Selecting a model you cannot run is not a choice, it is a trap.
     On a metered edition only a connected key counts; on a community box the

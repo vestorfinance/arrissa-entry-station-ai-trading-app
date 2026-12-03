@@ -1,5 +1,5 @@
 """
-Admin backend — owner-only console API (mounted at /api/admin).
+Admin backend: owner-only console API (mounted at /api/admin).
 
 Self-contained auth (its own bearer → user dependency) so it doesn't import from
 main.py (which imports this router). Access = one of the hardcoded super-owners
@@ -19,7 +19,7 @@ import registry
 
 router = APIRouter(prefix="/api/admin")
 
-# Unremovable super-owners. The single answer to "is this person an owner" —
+# Unremovable super-owners. The single answer to "is this person an owner",
 # core asks `_is_admin`, which also honours the delegated `admins` table.
 SUPER_OWNERS = {"davidrichchild@gmail.com", "egracemedia@gmail.com"}
 
@@ -42,7 +42,7 @@ def _is_admin(email):
 
 
 def require_console(user=Depends(_current_user)):
-    """The admin CONSOLE — managing other people. It does not exist on a
+    """The admin CONSOLE: managing other people. It does not exist on a
     single-user instance, so its routes are not merely hidden, they are gone."""
     import edition
     if not edition.has_admin_console():
@@ -146,7 +146,7 @@ def system_health(user=Depends(require_console)):
         try:
             st = mod.status()
             # Take the heartbeat from whichever key the module offers. They did
-            # not all use the same one — the calendar reported `last_listing_at`
+            # not all use the same one, the calendar reported `last_listing_at`
             # and was rendered as "no pull" for a fetcher that had never missed
             # one. Reading the module's own word beats making it wrong.
             last = next((st[k] for k in ("last_fetch_at", "last_poll_at", "last_listing_at",
@@ -163,7 +163,7 @@ def system_health(user=Depends(require_console)):
                         "age_seconds": int(a) if a is not None else None,
                         "last": last, "error": st.get("last_error")})
         except AttributeError:
-            # No status() at all — as Truth Social had. It is installed and its
+            # No status() at all, as Truth Social had. It is installed and its
             # thread may be running perfectly; what it cannot do is say so.
             out.append({"source": name, "running": None, "fresh": False,
                         "age_seconds": None, "last": None,
@@ -172,7 +172,7 @@ def system_health(user=Depends(require_console)):
             out.append({"source": name, "running": False, "fresh": False, "age_seconds": None, "last": None, "error": str(e)[:120]})
 
     # hmr writes a per-poll timestamp, so max() IS the heartbeat. Only asked for
-    # when the module is installed — its table does not exist otherwise, and a
+    # when the module is installed, its table does not exist otherwise, and a
     # panel row saying a capability you never bought is "not fresh" is noise.
     if registry.has("hmr"):
         with db.connect() as conn:
@@ -321,7 +321,7 @@ def audit_log(user=Depends(require_console), limit: int = Query(100, le=500)):
     return {"log": [dict(r) for r in rows]}
 
 
-# ── settings (consolidated — everything the admin manages) ──────────────────────
+# ── settings (consolidated: everything the admin manages) ──────────────────────
 _AI_COLS = {"deepseek": "deepseek_key_enc", "openai": "openai_key_enc", "anthropic": "anthropic_key_enc"}
 
 
@@ -436,7 +436,7 @@ def add_admin(body: AdminBody, user=Depends(require_console)):
     with db.connect() as conn:
         u = conn.execute("SELECT id FROM users WHERE email = %s", (email,)).fetchone()
         if not u:
-            raise HTTPException(400, "No user with that email — they must sign up first.")
+            raise HTTPException(400, "No user with that email, they must sign up first.")
         conn.execute("INSERT INTO admins (user_id, email, role, added_by) VALUES (%s, %s, %s, %s) "
                      "ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role",
                      (u["id"], email, body.role, user["email"]))
@@ -500,7 +500,7 @@ def byok_settings(user=Depends(require_console)):
 def set_byok_settings(body: ByokBody, user=Depends(require_console)):
     """When a user connects their own OpenAI/Anthropic/… key, their requests go
     out on it and we spend nothing on tokens. `markup_pct` is what we charge
-    instead — a percentage of what those tokens WOULD have cost us, debited from
+    instead: a percentage of what those tokens WOULD have cost us, debited from
     their credits as usual. 40% means a run that would have cost us $0.010 costs
     them the credit equivalent of $0.004.
 
@@ -558,7 +558,7 @@ def watch_list_admin(user=Depends(require_console)):
 @router.put("/watch-list/schedule")
 def set_watch_schedule(body: WatchScheduleBody, user=Depends(require_console)):
     """Change WHEN the watch list is built (UTC hours). Takes effect within a
-    minute — the worker re-reads the schedule on every tick, no restart needed."""
+    minute: the worker re-reads the schedule on every tick, no restart needed."""
     import watchlist
     try:
         hours = watchlist.set_hours(body.hours)

@@ -1,7 +1,9 @@
 import { useEffect, useState, useCallback } from 'react'
+import { confirmDialog } from '../components/AppDialog.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import * as api from '../services/api.js'
 import { useBilling, billingChanged } from '../services/billing.js'
+import Loader from '../components/Loader.jsx'
 
 const fmt = (n) => Number(n || 0).toLocaleString()
 const cap = (s) => (s || '').replace(/^\w/, (c) => c.toUpperCase())
@@ -29,7 +31,7 @@ export default function Billing() {
 
 function BillingBody() {
   const billing = useBilling()
-  const [catalog, setCatalog] = useState(null)
+  const [catalog, setCatalog] = useState(() => api.peekBillingCatalog())
   const [interval, setInterval] = useState('monthly')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState('')
@@ -81,12 +83,14 @@ function BillingBody() {
   }, [payPaystack])
 
   async function cancelPlan() {
-    if (!confirm('Cancel your subscription? Your account becomes view-only with 0 credits until you resubscribe.')) return
+    if (!await confirmDialog({ title: 'Cancel your subscription?',
+                               message: 'Your account becomes view-only with 0 credits until you subscribe again.',
+                               confirm: 'Cancel subscription', cancel: 'Keep my plan', danger: true })) return
     setBusy('cancel'); setError(null)
     try { await api.billingCancel(); billingChanged() } catch (e) { setError(e.message) } finally { setBusy('') }
   }
 
-  if (!catalog || !billing) return <p className="muted" style={{ padding: 20 }}>Loading…</p>
+  if (!catalog || !billing) return <Loader />
 
   const plans = catalog.plans
   const currentOrder = billing.active ? (plans.find((p) => p.key === billing.plan)?.order || 0) : 0
@@ -104,7 +108,7 @@ function BillingBody() {
             <p className="card-sub">
               {billing.active
                 ? `You're on ${billing.plan_name}${billing.interval === 'annual' ? ' (annual)' : ''}. Credits reset each cycle.`
-                : 'No active subscription — your account is view-only until you subscribe.'}
+                : 'No active subscription: your account is view-only until you subscribe.'}
             </p>
           </div>
           {billing.active
@@ -119,11 +123,6 @@ function BillingBody() {
             </div>
             <div className="credit-bar"><span style={{ width: `${pct}%` }} /></div>
           </div>
-          {billing.active && (
-            <button className="btn btn--danger btn--sm" disabled={busy === 'cancel'} onClick={cancelPlan} style={{ marginTop: 14 }}>
-              {busy === 'cancel' ? 'Cancelling…' : 'Cancel subscription'}
-            </button>
-          )}
         </div>
       </section>
 
@@ -136,7 +135,12 @@ function BillingBody() {
       {/* plan grid */}
       <div className="plan-grid">
         {plans.map((p) => {
-          const price = interval === 'annual' ? p.price_zar_annual : p.price_zar
+          // Dollars, the same numbers the home page shows. Paystack charges in
+          // rand, so the rand amount is stated under it: the page used to show
+          // only rand, which made the plan look like a different price from the
+          // one on the home page.
+          const price = interval === 'annual' ? p.price_annual_usd : p.price_usd
+          const charged = interval === 'annual' ? p.price_zar_annual * 12 : p.price_zar
           const isCurrent = billing.active && billing.plan === p.key
           const label = isCurrent ? 'Current plan'
             : !billing.active ? 'Subscribe'
@@ -148,10 +152,11 @@ function BillingBody() {
                 {p.developer && <span className="plan-dev-pill">Developer</span>}
               </div>
               <div className="plan-price">
-                <span className="plan-amount">R{fmt(price)}</span><span className="plan-per">/mo</span>
+                <span className="plan-amount">${fmt(price)}</span><span className="plan-per">/mo</span>
               </div>
               <div className="plan-billed">
-                {interval === 'annual' ? `billed R${fmt(p.price_zar_annual * 12)}/yr` : `or R${fmt(p.price_zar_annual)}/mo billed yearly`}
+                {interval === 'annual' ? `billed $${fmt(p.price_annual_usd * 12)}/yr` : `or $${fmt(p.price_annual_usd)}/mo billed yearly`}
+                <span className="plan-zar">Paystack charges R{fmt(charged)}{interval === 'annual' ? ' a year' : ' a month'}</span>
               </div>
               <div className="plan-credits">{fmt(p.credits)} credits / mo</div>
               <p className="plan-blurb">{p.blurb}</p>
@@ -161,7 +166,7 @@ function BillingBody() {
                 <li>{p.limits.agents == null ? 'Unlimited' : p.limits.agents} custom analysis agents</li>
                 <li>{p.limits.monitors == null ? 'Unlimited' : p.limits.monitors} monitors · min {p.limits.monitor_min_interval_min}-min</li>
                 <li className={p.developer ? '' : 'plan-feat--off'}>
-                  {p.developer ? 'Developer mode + programmatic API' : 'Developer mode — Elite only'}
+                  {p.developer ? 'Developer mode + programmatic API' : 'Developer mode: Elite only'}
                 </li>
               </ul>
               <button
@@ -180,7 +185,7 @@ function BillingBody() {
         <div className="card-head">
           <div>
             <h2 className="card-title">Top up credits</h2>
-            <p className="card-sub">Out of credits before your cycle resets? Add a one-off pack — keeps your monitors running.</p>
+            <p className="card-sub">Out of credits before your cycle resets? Add a one-off pack, keeps your monitors running.</p>
           </div>
         </div>
         <div className="card-body">
@@ -189,7 +194,8 @@ function BillingBody() {
               <div className="pack-card" key={pk.key}>
                 <div className="pack-name">{pk.name}</div>
                 <div className="pack-credits">{fmt(pk.credits)} credits</div>
-                <div className="pack-price">R{fmt(pk.price_zar)}</div>
+                <div className="pack-price">${fmt(pk.price_usd)}</div>
+                <div className="plan-zar">Paystack charges R{fmt(pk.price_zar)}</div>
                 <button className="btn btn--sm btn--block pack-buy"
                   disabled={!billing.active || busy === 'pack:' + pk.key}
                   onClick={() => startCheckout({ pack: pk.key }, 'pack:' + pk.key)}>
@@ -201,6 +207,17 @@ function BillingBody() {
           {!billing.active && <p className="muted" style={{ marginTop: 10 }}>Subscribe to a plan before buying top-up packs.</p>}
         </div>
       </section>
+
+      {/* Leaving is allowed and easy to find, but it is not the loudest thing on
+          the page. The red is kept for the confirmation, where it means something. */}
+      {billing.active && (
+        <div className="billing-leave">
+          <span>Cancelling makes your account view-only with 0 credits until you subscribe again.</span>
+          <button className="btn btn--ghost btn--sm" disabled={busy === 'cancel'} onClick={cancelPlan}>
+            {busy === 'cancel' ? 'Cancelling…' : 'Cancel subscription'}
+          </button>
+        </div>
+      )}
 
       {payStatus && <PayStatusModal state={payStatus} onClose={() => setPayStatus(null)} />}
       {simTx && <SimulateModal tx={simTx} onClose={() => setSimTx(null)} />}
@@ -267,7 +284,7 @@ function SimulateModal({ tx, onClose }) {
             <div className="paystack-what">{what}</div>
             <div className="paystack-ref">Ref: {tx.reference}</div>
             {error && <div className="alert alert--danger">{error}</div>}
-            <p className="modal-body" style={{ marginTop: 14 }}>No Paystack keys for the current environment — choose an outcome to simulate.</p>
+            <p className="modal-body" style={{ marginTop: 14 }}>No Paystack keys for the current environment, choose an outcome to simulate.</p>
             <div className="paystack-actions">
               <button className="btn plan-cta btn--block" disabled={!!busy} onClick={() => pay('success')}>{busy === 'success' ? 'Processing…' : 'Simulate successful payment'}</button>
               <button className="btn btn--danger btn--block" disabled={!!busy} onClick={() => pay('declined')}>{busy === 'declined' ? 'Processing…' : 'Simulate declined payment'}</button>

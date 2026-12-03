@@ -15,7 +15,7 @@ const RANGE_DESC = 'today | yesterday | this_week | last_week | last_2_weeks | l
 
 const ENDPOINTS = [
   { id: 'account', path: '/api/v1/account', title: 'Account info + P/L', desc: 'Account details, balance/equity/floating profit, and realised P/L totals over a period.', params: [{ name: 'range', example: 'last_month', level: O, desc: RANGE_DESC }] },
-  { id: 'balance', path: '/api/v1/balance', title: 'Account stats', desc: 'Balance, equity, margin, free margin — plus floating profit (equity − balance).', params: [] },
+  { id: 'balance', path: '/api/v1/balance', title: 'Account stats', desc: 'Balance, equity, margin, free margin, plus floating profit (equity − balance).', params: [] },
   { id: 'total-profit', path: '/api/v1/total-profit', title: 'Total floating profit', desc: 'Account-wide unrealised P/L (equity − balance).', params: [] },
   { id: 'history', path: '/api/v1/history', title: 'Trade history', desc: 'Closed trades for a period + a P/L summary. Pick a range preset.', params: [
     { name: 'range', example: 'today', level: O, desc: RANGE_DESC },
@@ -40,7 +40,7 @@ export default function AccountGuide() {
           <div className="card-body">
             <h2 className="card-title">Account Info API</h2>
             <p className="card-sub">
-              Account details, live balance, and realised profit &amp; loss totals from trade history —
+              Account details, live balance, and realised profit &amp; loss totals from trade history,
               choose any period. Every example is a real, working URL.
             </p>
             {loaded && !apiKey && (
@@ -136,7 +136,7 @@ function AccountOverview({ apiKey, base }) {
               <Stat label="Trades" value={p.trades} />
               <Stat label="Wins" value={p.wins} />
               <Stat label="Losses" value={p.losses} />
-              <Stat label="Win rate" value={p.win_rate != null ? p.win_rate + '%' : '—'} />
+              <Stat label="Win rate" value={p.win_rate != null ? p.win_rate + '%' : '-'} />
               <Stat label="Swap" value={p.swap} />
             </div>
           </>
@@ -151,7 +151,7 @@ function Stat({ label, value, tone }) {
     <div className="stat">
       <span className="stat-label">{label}</span>
       <span className={`stat-value ${tone === 'ok' ? 'stat-ok' : tone === 'bad' ? 'stat-bad' : ''}`}>
-        {String(value ?? '—')}
+        {String(value ?? '-')}
       </span>
     </div>
   )

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import AdminLayout from '../../components/AdminLayout.jsx'
 import * as api from '../../services/api.js'
+import Loader from '../../components/Loader.jsx'
 
 const fmt = (n) => Number(n || 0).toLocaleString()
 
@@ -16,7 +17,7 @@ export default function AdminOverview() {
   return (
     <AdminLayout title="Overview">
       {err && <div className="alert alert--danger">{err}</div>}
-      {!d ? <p className="muted">Loading…</p> : (
+      {!d ? <Loader /> : (
         <>
           <div className="kpi-grid">
             <Kpi label="Users" value={fmt(d.users.total)} sub={`+${d.users.new_7d} this week · +${d.users.new_30d} this month`} />
@@ -59,12 +60,12 @@ export default function AdminOverview() {
 
           <section className="card">
             <div className="card-head"><div><h2 className="card-title">System health</h2>
-              <p className="card-sub">Time since each background fetcher last <strong>pulled</strong> (its heartbeat) — green fresh, amber stale, red not running.</p></div></div>
+              <p className="card-sub">Time since each background fetcher last <strong>pulled</strong> (its heartbeat), green fresh, amber stale, red not running.</p></div></div>
             <div className="card-body">
               {!h ? <p className="muted">Checking…</p> : (
                 <div className="health-grid">
                   {h.sources.map((s) => {
-                    // null means the module never said — not the same as "no".
+                    // null means the module never said, not the same as "no".
                     const state = s.running === false ? 'down'
                       : s.running === null ? 'unknown'
                       : s.fresh ? 'ok' : 'stale'

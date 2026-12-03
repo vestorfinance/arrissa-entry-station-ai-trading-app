@@ -2,18 +2,18 @@ import { Handle, Position } from 'reactflow'
 import { Zap, Repeat, Trash2, Copy } from 'lucide-react'
 import { scheduleLabel } from './schedule.js'
 
-// A flow's entry point: no target handle, one source handle. Two of them exist —
-// "when called by another agent" and "on a schedule" — and they differ only in
+// A flow's entry point: no target handle, one source handle. Two of them exist,
+// "when called by another agent" and "on a schedule", and they differ only in
 // what they show, so they share one component rather than two near-copies.
 export default function TriggerNode({ id, data, selected }) {
   const scheduled = data.kind === 'trigger-interval'
   const values = data.values || {}
 
-  // What the node is set to do. Unset reads as an instruction, not as an error —
+  // What the node is set to do. Unset reads as an instruction, not as an error,
   // a trigger you have not configured yet is normal, it is just not finished.
   const value = scheduled ? scheduleLabel(values) : (values.requirement || '').trim()
-  const unset = scheduled ? 'set an interval — click to configure'
-                          : 'describe the input — click to configure'
+  const unset = scheduled ? 'set an interval: click to configure'
+                          : 'describe the input: click to configure'
   const request = scheduled ? (values.text || '').trim() : ''
 
   return (

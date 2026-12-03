@@ -1,4 +1,4 @@
-// Arrissa brand mark. Uses currentColor so it inherits the surrounding color.
+// EntryStation brand mark. Uses currentColor so it inherits the surrounding color.
 export default function BrandMark({ size = 38, className }) {
   return (
     <svg width={size} height={size} viewBox="0 0 7000 7000"

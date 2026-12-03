@@ -1,5 +1,5 @@
 """
-Module manager API — install, remove, enable, and the guides modules contribute.
+Module manager API: install, remove, enable, and the guides modules contribute.
 
 Two audiences, two access levels:
 
@@ -10,8 +10,8 @@ Two audiences, two access levels:
   · everything that CHANGES anything is OWNER-ONLY, and deliberately so. A module
     is arbitrary code running in this process. On a self-hosted box the operator
     and the user are the same person, so that is their business. In a hosted,
-    multi-tenant deployment it never can be — a tenant-uploaded module would run
-    beside other tenants' data — which is why installation is gated on the
+    multi-tenant deployment it never can be, a tenant-uploaded module would run
+    beside other tenants' data, which is why installation is gated on the
     console's own admin check rather than on a plan or a role.
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ def module_palette(user=Depends(_current_user)):
 
 @router.get("/{module_id}/asset/{name:path}")
 def module_asset(module_id: str, name: str):
-    """A static file from a module's own assets directory — a broker logo, an
+    """A static file from a module's own assets directory, a broker logo, an
     image in its guide.
 
     UNAUTHENTICATED, deliberately. An `<img src>` cannot carry a bearer token, so
@@ -102,7 +102,7 @@ async def install_module(file: UploadFile = File(...), force: bool = False,
 # ── the shop window ────────────────────────────────────────────────────────────
 @router.get("/catalog")
 def catalog_view(user=Depends(require_admin)):
-    """Everything on offer merged with everything installed — one row per module."""
+    """Everything on offer merged with everything installed, one row per module."""
     import catalog
     return catalog.view()
 
@@ -117,7 +117,7 @@ def set_licence(body: LicenceBody, user=Depends(require_admin)):
     a person: a self-hosted box has to be able to fetch an update with nobody
     logged in.
 
-    The fallback path now, not the main one — `/claim` is how a purchase normally
+    The fallback path now, not the main one, `/claim` is how a purchase normally
     arrives. This is for moving to a new server, and for a box the store cannot
     reach to verify."""
     import catalog
@@ -131,7 +131,7 @@ def instance_check(request: Request):
     """The challenge this box is currently proving, for the store to come and read.
 
     UNAUTHENTICATED of necessity: the caller is entrystation.com, which has no
-    account here — that is the whole point of it being an outside check. It
+    account here: that is the whole point of it being an outside check. It
     discloses nothing. Between claims it is an empty string, and during one it is
     a random value the store itself has just issued and is about to throw away.
     Serving it proves only that whoever started the claim controls this host,
@@ -169,7 +169,7 @@ def claim_entitlements(body: ClaimBody, request: Request, user=Depends(require_a
     Two names are tried, in this order:
 
     This installation's own id first. It is unique and it is provable from
-    anywhere, including a laptop on `localhost` behind NAT — which the hostname
+    anywhere, including a laptop on `localhost` behind NAT: which the hostname
     never was, on either count.
 
     Then the host the request came in on, because licences bought before there
@@ -199,7 +199,7 @@ def claim_entitlements(body: ClaimBody, request: Request, user=Depends(require_a
         if first is None:
             first = out
     else:
-        # Nothing applied. Report the FIRST attempt — the instance's own id —
+        # Nothing applied. Report the FIRST attempt, the instance's own id,
         # not the last. The last is the hostname, and on a local install its
         # answer is "localhost is not a routable host", which is true, useless,
         # and tells somebody to fix a thing that is no longer how this works.
@@ -229,7 +229,7 @@ def claim_entitlements(body: ClaimBody, request: Request, user=Depends(require_a
 def install_remote(module_id: str, force: bool = False, user=Depends(require_admin)):
     """Buy-then-click: fetch the module from the store and install it live.
 
-    The download is not trusted for being a download — it goes through the same
+    The download is not trusted for being a download, it goes through the same
     installer as an uploaded file, signature check included."""
     import catalog
     with tempfile.TemporaryDirectory() as tmp:
@@ -262,7 +262,7 @@ def update_module(module_id: str, user=Depends(require_admin)):
     Deliberately not just install-remote with a different name: it refuses to
     run unless the store is actually offering something newer, and unless the
     licence still entitles this instance to it. A module whose subscription has
-    lapsed keeps running exactly as it is — what stops is the supply of new
+    lapsed keeps running exactly as it is, what stops is the supply of new
     versions.
 
     The schema comes with it. `_run_schema` is gated on the module's VERSION, so
@@ -277,7 +277,7 @@ def update_module(module_id: str, user=Depends(require_admin)):
     if not row:
         raise HTTPException(404, f"{module_id} is not in the store")
     if not row.get("installed"):
-        raise HTTPException(409, f"{module_id} is not installed — install it first")
+        raise HTTPException(409, f"{module_id} is not installed, install it first")
     if not versions.newer(row.get("version"), row.get("installed_version")):
         raise HTTPException(409,
             f"{module_id} is already at {row.get('installed_version')}; "
@@ -318,7 +318,7 @@ class AutoBody(BaseModel):
 @router.post("/auto-update")
 def set_auto_update(body: AutoBody, user=Depends(require_admin)):
     """Turn automatic updates off, for an operator who wants nothing installing
-    itself. Entitlement is unaffected either way — this decides whether an
+    itself. Entitlement is unaffected either way, this decides whether an
     update they are already owed arrives on its own or waits for the button."""
     import db
     with db.connect() as conn:
@@ -334,7 +334,7 @@ def set_auto_update(body: AutoBody, user=Depends(require_admin)):
 def update_all(user=Depends(require_admin)):
     """Take every update this instance is entitled to, now, in one press.
 
-    The same work the six-hourly worker does and the same rule deciding it —
+    The same work the six-hourly worker does and the same rule deciding it,
     this is only the impatient path. Modules load at import time, so what is
     installed here is inert until the process comes back; the restart is
     scheduled rather than immediate so it waits for the instance to go quiet
@@ -358,7 +358,7 @@ def updates(user=Depends(_current_user)):
     rather than as a surprise at the moment of pressing the button."""
     import catalog
     # A minute, not five. This is the endpoint behind the ribbon, and somebody
-    # told there is a new version refreshes the page — which, against a
+    # told there is a new version refreshes the page, which, against a
     # five-minute cache, shows them the same answer that sent them looking.
     view = catalog.view(max_age=60)
     rows = [m for m in view["modules"] if m.get("update_available")]
@@ -366,7 +366,7 @@ def updates(user=Depends(_current_user)):
     return {
         "core": core,
         # The ribbon counts BOTH, because a user does not think in terms of
-        # "core" and "modules" — they think the app has an update or it does not.
+        # "core" and "modules", they think the app has an update or it does not.
         "count": len(rows) + (1 if core.get("update_available") else 0),
         "blocked": sum(1 for m in rows if not m.get("can_update")),
         # Whether they will arrive on their own. The page says "update
@@ -400,7 +400,7 @@ def enable_module(module_id: str, user=Depends(require_admin)):
 
 @router.post("/{module_id}/disable")
 def disable_module(module_id: str, user=Depends(require_admin)):
-    """Switch a module off — immediately. Its files and tables stay, so turning
+    """Switch a module off, immediately. Its files and tables stay, so turning
     it back on loses nothing."""
     res = module_system.set_enabled(module_id, False)
     audit(user["email"], "module.disable", "module", module_id,

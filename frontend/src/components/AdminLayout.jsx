@@ -4,9 +4,10 @@ import { LayoutDashboard, Users, Receipt, Settings, ScrollText, ArrowLeft, LogOu
 import { useAuth } from '../context/AuthContext.jsx'
 import { useAppName } from '../services/appConfig.js'
 import * as api from '../services/api.js'
+import Loader from './Loader.jsx'
 
 // Owner-only admin shell with a vertical sidebar. Server enforces every /api/admin
-// route; this gate is convenience — non-admins are redirected to the app.
+// route; this gate is convenience, non-admins are redirected to the app.
 export default function AdminLayout({ title, children }) {
   const { logout } = useAuth()
   const navigate = useNavigate()
@@ -42,7 +43,7 @@ export default function AdminLayout({ title, children }) {
       </aside>
       <main className="admin-main">
         <div className="admin-content">
-          {admin === null ? <p className="muted">Loading…</p> : (
+          {admin === null ? <Loader /> : (
             <>
               {title && <h1 className="admin-title">{title}</h1>}
               {children}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import * as api from '../services/api.js'
 import * as moduleBus from '../services/moduleBus.js'
 
-// Brokers are modules, so their names and logos come FROM them — core does not
+// Brokers are modules, so their names and logos come FROM them, core does not
 // know what Exness looks like any more than it knows how Exness authenticates.
 // This fetches the list once, shares it across every mount, and refreshes when a
 // module is switched on or off.
@@ -37,7 +37,7 @@ export function useBrokers() {
  * A broker's mark, always a circle.
  *
  * The logos are square and edge-to-edge, so they are cropped to a circle here
- * rather than trusted to be round themselves — a new broker can drop in any
+ * rather than trusted to be round themselves, a new broker can drop in any
  * square image and it will match the others.
  */
 export default function BrokerLogo({ broker, size = 22, className = '' }) {
@@ -63,7 +63,7 @@ export default function BrokerLogo({ broker, size = 22, className = '' }) {
   )
 }
 
-/** The mark and the name together — for headings and status lines. */
+/** The mark and the name together, for headings and status lines. */
 export function BrokerMark({ broker, size = 22, showName = true }) {
   const brokers = useBrokers()
   const b = brokers.find((x) => x.id === broker)

@@ -1,0 +1,110 @@
+/* The Hexapus page. Built from the home page's tokens and language: pills, no shadows, no
+   outlines, separation by elevation, and colour tied to the bot's arms. */
+.bot-arm { transition: opacity 0.35s ease; }
+.bot-arm.is-dim { opacity: 0.22; }
+
+.hx { --hx-on: 26%; }
+[data-theme="light"] .hx { --hx-on: 17%; }
+
+/* hero */
+.hx-hero { padding-top: clamp(20px, 4vw, 44px); text-align: center; }
+.hx-hero-bot { width: clamp(250px, 32vw, 430px); height: clamp(250px, 32vw, 430px); }
+.hx-now {
+  display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap;
+  width: fit-content; max-width: 100%; min-height: 34px; margin: 8px auto 0; padding: 7px 15px;
+  border-radius: var(--radius-pill); background: var(--hp-1);
+  font-size: 12.5px;
+}
+.hx-now i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--hp-up); animation: sc-pulse 1.8s ease-in-out infinite; }
+.hx-now strong { font-weight: 600; }
+.hx-now span { color: var(--text-secondary); animation: hp-rise 0.45s ease both; }
+.hx-h1 { margin-top: 18px; font-size: clamp(56px, 10vw, 128px); line-height: 1; font-weight: 700; letter-spacing: normal; }
+.hx-hero .hp-cta { justify-content: center; }
+
+/* six arms: three cards either side of the body, clockwise from the top right */
+.hx-arms {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 33vw, 440px) minmax(0, 1fr);
+  gap: clamp(10px, 2vw, 24px); align-items: center;
+  margin-top: clamp(24px, 4vw, 44px);
+}
+.hx-col { display: flex; flex-direction: column; gap: 10px; order: 3; min-width: 0; }
+.hx-col--back { flex-direction: column-reverse; order: 1; }
+.hx-body { order: 2; min-width: 0; }
+.hx-body .bot { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+.hx-arm {
+  display: block; width: 100%; padding: 15px 17px; text-align: left; cursor: pointer;
+  border-radius: 22px; background: var(--hp-1); color: var(--text-primary);
+  transition: background 0.35s ease;
+}
+.hx-arm.is-on { background: color-mix(in srgb, var(--c) var(--hx-on), var(--bg-primary)); }
+.hx-arm-n {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px;
+  border-radius: 50%; background: var(--c); color: #fff;
+  font-size: 11.5px; font-weight: 700; vertical-align: 1px;
+}
+.hx-arm strong { font-size: 15.5px; font-weight: 600; }
+.hx-arm p { margin-top: 7px; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
+
+/* reads */
+.hx-reads {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+  margin-top: clamp(24px, 4vw, 44px);
+}
+.hx-read {
+  display: flex; flex-direction: column; padding: clamp(20px, 2.4vw, 28px); border-radius: 26px;
+  background: color-mix(in srgb, var(--c) var(--hp-tint), var(--bg-primary));
+}
+.hx-read header { display: flex; align-items: center; gap: 12px; }
+.hx-read header div { display: flex; flex-direction: column; line-height: 1.25; }
+.hx-read header strong { font-size: 19px; font-weight: 700; }
+.hx-read header span { font-size: 13px; color: var(--text-secondary); }
+.hx-read > p { flex: 1; margin-top: 14px; font-size: 14.5px; line-height: 1.55; }
+.hx-read footer { margin-top: 14px; padding: 10px 13px; border-radius: 14px; background: var(--bg-primary); font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+.hx-read footer b { color: var(--text-primary); font-weight: 600; }
+
+.hx .hp-caption { text-align: center; }
+
+/* ways of working */
+.hx-ways {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+  margin-top: clamp(24px, 4vw, 44px);
+}
+.hx-ways > div { padding: 24px; border-radius: 24px; background: var(--hp-1); }
+.hx-ways h3 { margin-top: 14px; font-size: 17px; font-weight: 600; }
+.hx-ways p { margin-top: 7px; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+
+/* limits */
+.hx-rope {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+  margin-top: clamp(24px, 4vw, 44px);
+}
+.hx-panel { padding: clamp(22px, 3vw, 34px); border-radius: 28px; background: var(--hp-1); }
+.hx-panel h3 { font-size: 18px; font-weight: 700; }
+.hx-panel h3:not(:first-child) { margin-top: 24px; }
+.hx-pills { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.hx-pills span { padding: 7px 13px; border-radius: var(--radius-pill); background: var(--hp-2); font-size: 13.5px; }
+.hx-panel ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 14px; margin-top: 12px; }
+.hx-panel li { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 8px; font-size: 14px; line-height: 1.4; }
+.hx-panel li svg { margin-top: 2px; }
+.hx-refused { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 24px; padding: 14px 16px; border-radius: 18px; background: var(--bg-primary); }
+.hx-refused p { font-size: 14px; line-height: 1.5; }
+.hx-cannot { margin-top: 18px; }
+.hx-cannot strong { font-size: 15.5px; font-weight: 600; }
+.hx-cannot p { margin-top: 5px; font-size: 14.5px; line-height: 1.55; color: var(--text-secondary); }
+
+/* small screens */
+@media (max-width: 980px) {
+  .hx-arms { grid-template-columns: minmax(0, 1fr); }
+  .hx-body { order: 1; max-width: 360px; width: 100%; margin: 0 auto; }
+  .hx-col { order: 2; }
+  /* In reading order, 4 5 6, now that they are not going round the body. */
+  .hx-col--back { order: 3; flex-direction: column; }
+  .hx-reads, .hx-ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .hx-reads, .hx-ways, .hx-rope { grid-template-columns: minmax(0, 1fr); }
+  .hx-panel ul { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-now i, .hx-now span { animation: none; }
+}

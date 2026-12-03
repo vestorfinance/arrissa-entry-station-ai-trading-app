@@ -1,4 +1,4 @@
-"""The name a conversation carries in the sidebar — read out of the reply.
+"""The name a conversation carries in the sidebar, read out of the reply.
 
 A chat used to be titled with the first thing typed into it. "analyse gold for
 me now" records what was ASKED, not what the conversation turned out to be
@@ -8,8 +8,8 @@ The answer is where the subject actually is, so the answer is what gets read.
 No model call: a title is not worth a request, a token or a second of waiting.
 Three passes, in order of how much they know:
 
-  1. The reply's own heading. Agents open with one — "## XAUUSD Fundamental
-     Analysis", "**Gold — the case for a long**" — and a heading the model
+  1. The reply's own heading. Agents open with one, "## XAUUSD Fundamental
+     Analysis", "**Gold: the case for a long**"and a heading the model
      already wrote beats anything reconstructed from keywords.
   2. Instrument + subject. The ticker as it appears (or the word for it: gold,
      cable, nasdaq), plus what was being done with it, giving "XAUUSD
@@ -90,7 +90,7 @@ def _tidy(text: str) -> str | None:
 
 
 def _sentence(text: str) -> str:
-    """Upper-case the first letter and nothing else — .capitalize() lowers the
+    """Upper-case the first letter and nothing else, .capitalize() lowers the
     rest, and would turn XAUUSD into Xauusd."""
     return text[:1].upper() + text[1:] if text else text
 
@@ -103,13 +103,13 @@ def _first(messages, role):
 
 
 def _instrument(text: str) -> str | None:
-    """The ticker this is about — written as one, or named in words."""
+    """The ticker this is about, written as one, or named in words."""
     if not text:
         return None
     hits = [h.group(0).upper() for h in _TICKER.finditer(text)]
     if hits:
         # The one it keeps coming back to. A reply that names three instruments
-        # once each — "closed XAUUSD, GBPUSD and US30" — is about all of them,
+        # once each: "closed XAUUSD, GBPUSD and US30", is about all of them,
         # so picking whichever sorted first would put a lie in the sidebar.
         ranked = sorted({h: hits.count(h) for h in hits}.items(), key=lambda kv: -kv[1])
         if len(ranked) == 1 or ranked[0][1] > ranked[1][1]:
@@ -132,7 +132,7 @@ def _subject(text: str) -> str | None:
 
 def _from_heading(reply: str) -> str | None:
     """The title the reply already carries, if it opens with one. Only the top
-    of the message counts — a heading four paragraphs down names a section, not
+    of the message counts, a heading four paragraphs down names a section, not
     the conversation."""
     m = _HEADING.search(reply[:400] or "")
     if not m:
@@ -153,7 +153,7 @@ def suggest(messages) -> str | None:
 
     # The reply names the instrument properly ("XAUUSD"); the question often
     # only gestures at it ("gold"). Ask the reply first, and let the question
-    # answer for what it was about — that is the half the user stated plainly.
+    # answer for what it was about, that is the half the user stated plainly.
     instrument = _instrument(reply) or _instrument(asked)
 
     # "Analysis" is what is left when nothing more specific matched, so a bare

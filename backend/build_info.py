@@ -14,7 +14,7 @@ whether an instance is behind has already changed, because it is the push.
 
 Where the stamp comes from
 --------------------------
-`.git` is not in the image and should not be — it is the repository, not the
+`.git` is not in the image and should not be, it is the repository, not the
 program. So the build reads it once and writes `build.json`, and everything
 afterwards reads that file. A build made outside git (a tarball, an unpacked
 ZIP) has no stamp and says so, rather than inventing one: an instance that
@@ -72,7 +72,7 @@ def newer_than(mine: dict, theirs: dict) -> bool:
 
     Commit dates, compared as strings, because ISO 8601 in UTC sorts correctly
     and parsing gains nothing. Equal shas are the same build whatever the dates
-    say — a rebuild of one commit is not an update, and treating it as one would
+    say: a rebuild of one commit is not an update, and treating it as one would
     hand every instance a permanent notification it could never clear.
 
     Unknown either side is FALSE. An instance that cannot tell should say

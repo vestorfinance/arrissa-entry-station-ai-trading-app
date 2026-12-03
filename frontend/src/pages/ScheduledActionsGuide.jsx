@@ -11,7 +11,7 @@ const O = 'optional'
 const ACTIONS = ['close', 'place_order', 'pending_order', 'break_even', 'lock_profit',
   'delete_sltp', 'modify_position', 'cancel_orders']
 
-// sensible params template per action (versatile — edit freely)
+// sensible params template per action (versatile, edit freely)
 const TEMPLATES = {
   close: '{\n  "symbol": "gold"\n}',
   place_order: '{\n  "symbol": "gold",\n  "side": "sell",\n  "volume": 0.1,\n  "sl_points": 3000,\n  "tp_points": 5000\n}',
@@ -84,7 +84,7 @@ export default function ScheduledActionsGuide() {
           <div className="card-body">
             <h2 className="card-title">Scheduled actions (any action, any time)</h2>
             <p className="card-sub">
-              Schedule <strong>any</strong> trading action to run later on the server — close, place,
+              Schedule <strong>any</strong> trading action to run later on the server, close, place,
               break-even, lock-profit, delete SL/TP, cancel orders. Say <em>“close gold in 30 seconds”</em>
               in chat and the agent schedules it; or build one below. Time can be relative
               (hours/minutes/seconds) or an absolute date &amp; time.
@@ -185,7 +185,7 @@ function ActionScheduler({ apiKey, base }) {
     } catch { /* ignore */ }
   }
 
-  const summarize = (p) => Object.entries(p || {}).map(([k, v]) => `${k}=${v}`).join(' ') || '—'
+  const summarize = (p) => Object.entries(p || {}).map(([k, v]) => `${k}=${v}`).join(' ') || '-'
 
   return (
     <section className="card">

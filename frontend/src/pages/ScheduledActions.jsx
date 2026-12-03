@@ -1,8 +1,10 @@
+import FlaggedText from '../components/FlaggedText.jsx'
 import { useEffect, useState, useCallback } from 'react'
 import { Timer, Trash2, RefreshCw, ChevronDown } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import * as api from '../services/api.js'
+import Loader from '../components/Loader.jsx'
 
 const FILTERS = ['all', 'scheduled', 'executed', 'failed', 'cancelled']
 const STATUS_TONE = { scheduled: '', executing: 'pill--warn', executed: 'pill--ok', failed: 'pill--warn', cancelled: 'pill--muted' }
@@ -18,12 +20,13 @@ function countdown(runAtIso, now) {
   return `in ${sec}s`
 }
 
-const summarize = (p) => Object.entries(p || {}).map(([k, v]) => `${k}=${v}`).join('  ') || '—'
+const summarize = (p) => Object.entries(p || {}).map(([k, v]) => `${k}=${v}`).join('  ') || '-'
 
 export default function ScheduledActions() {
   const [apiKey, setApiKey] = useState(null)
   const [loaded, setLoaded] = useState(false)
   const [list, setList] = useState([])
+  const [listLoaded, setListLoaded] = useState(false)   // first answer in?
   const [filter, setFilter] = useState('all')
   const [now, setNow] = useState(Date.now())
   const [openId, setOpenId] = useState(null)
@@ -39,6 +42,7 @@ export default function ScheduledActions() {
       const res = await fetch(`${base}/api/v1/scheduled-actions?api_key=${encodeURIComponent(apiKey)}`)
       const body = await res.json()
       setList(body.scheduled_actions || [])
+      setListLoaded(true)
     } catch { /* ignore */ }
   }, [apiKey, base])
 
@@ -103,7 +107,9 @@ export default function ScheduledActions() {
             </div>
 
             <div className="key-list">
-              {shown.length === 0 ? (
+              {apiKey && !listLoaded ? (
+                <Loader compact />
+              ) : shown.length === 0 ? (
                 <p className="muted">No {filter === 'all' ? '' : filter + ' '}scheduled actions.</p>
               ) : (
                 shown.map((o) => {
@@ -116,7 +122,7 @@ export default function ScheduledActions() {
                         <div className="key-row-main">
                           <span className="key-name">
                             <span className="sched-action">{o.action}</span>
-                            <span className="sched-params">{summarize(o.params)}</span>
+                            <span className="sched-params"><FlaggedText>{summarize(o.params)}</FlaggedText></span>
                           </span>
                           <span className="key-masked">
                             {o.account ? `acct ${o.account} · ` : ''}{new Date(o.run_at).toLocaleString()}

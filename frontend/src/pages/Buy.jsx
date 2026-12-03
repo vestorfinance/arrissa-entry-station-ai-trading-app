@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import * as Icons from 'lucide-react'
+import { moduleIcon } from '../services/sections.js'
 import { Puzzle, ShieldCheck, ArrowRight, Check, Lock } from 'lucide-react'
 
 // The page a Community operator lands on when they click Buy on their own
-// machine. PUBLIC on purpose: the buyer has no account here and never will —
+// machine. PUBLIC on purpose: the buyer has no account here and never will,
 // what they have is an instance and an email, and that is all a purchase needs.
 // Sending them to a login form was the bug: they were being asked to sign in to
 // a service they were trying to pay for.
@@ -14,14 +14,14 @@ import { Puzzle, ShieldCheck, ArrowRight, Check, Lock } from 'lucide-react'
 // bare input reads as a phishing page, and somebody who hesitates there is
 // somebody the product has already lost. So it names the thing properly, shows
 // the price it is about to charge, says who takes the money and says what
-// happens afterwards. None of that is decoration — each one is a question a
+// happens afterwards. None of that is decoration, each one is a question a
 // person is asking themselves with their hand on the mouse.
 export default function Buy() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const instance = params.get('instance') || ''
   // Where to send them when the payment clears. It travels from their own
-  // Module Store and has to be handed on to the checkout — this page was
+  // Module Store and has to be handed on to the checkout, this page was
   // dropping it, which is the whole reason a buyer ended up looking at a
   // receipt instead of their own modules page. It is never shown or typed:
   // it is the address of the machine that sent them, not an answer they have.
@@ -32,7 +32,7 @@ export default function Buy() {
   const [item, setItem] = useState(null)
 
   // What is being bought, from the store's own catalogue rather than from the
-  // address bar. The id there is a slug — `truth-social` — and showing that to
+  // address bar. The id there is a slug, `truth-social`, and showing that to
   // a buyer as the product name was most of what made this look improvised.
   useEffect(() => {
     fetch('/api/store/catalog')
@@ -63,7 +63,7 @@ export default function Buy() {
     } catch (e) { setErr(e.message); setBusy(false) }
   }
 
-  const Icon = (item && Icons[item.icon]) || Puzzle
+  const Icon = item ? moduleIcon(item.icon) : Puzzle
   const name = item?.name || id
   const price = item?.price_usd
 
@@ -119,8 +119,8 @@ export default function Buy() {
           they trust is a logo they already recognise.
 
           These are the official files, not drawings of them. Both wordmarks are
-          drawn for light backgrounds — Paystack's is near-black, Visa's is its
-          blue — so each has a reversed copy for the dark theme, changing only
+          drawn for light backgrounds, Paystack's is near-black, Visa's is its
+          blue: so each has a reversed copy for the dark theme, changing only
           that one colour. Mastercard is left exactly as issued: its circles
           read on either background, and altering it would be the one change
           nobody is permitted to make. */}

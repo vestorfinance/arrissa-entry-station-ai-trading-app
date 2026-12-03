@@ -1,5 +1,5 @@
 """
-The broker seam — how core trades without knowing which broker it is trading with.
+The broker seam: how core trades without knowing which broker it is trading with.
 
 Core has exactly two things to say about brokers, and this file holds both.
 
@@ -37,7 +37,7 @@ import registry
 
 
 class SessionExpired(RuntimeError):
-    """The broker session is no longer valid — the user must reconnect."""
+    """The broker session is no longer valid, the user must reconnect."""
 
 
 class AccountRefused(RuntimeError):
@@ -51,7 +51,7 @@ class NoBroker(RuntimeError):
 
 class NoAccount(RuntimeError):
     """A broker is installed but the user has not connected or activated an
-    account on it yet — the ordinary state of a brand-new install, and not an
+    account on it yet, the ordinary state of a brand-new install, and not an
     error in the sense that a 500 implies."""
 
 
@@ -87,7 +87,7 @@ def adapter(broker_id: str, account, user_id=None):
 
 def default_broker() -> str | None:
     """The broker to assume when nothing says otherwise: the only one installed,
-    or None when there are none or several — in which case the caller must know."""
+    or None when there are none or several, in which case the caller must know."""
     names = list(providers())
     return names[0] if len(names) == 1 else None
 
@@ -124,7 +124,7 @@ def unbind_sessions(tokens) -> None:
 
 
 def has_connection(user_id, broker_id=None) -> bool:
-    """Is this user connected to `broker_id` — or to any broker at all?"""
+    """Is this user connected to `broker_id`, or to any broker at all?"""
     items = ([(broker_id, get(broker_id))] if broker_id else list(providers().items()))
     for _bid, p in items:
         fn = getattr(p, "has_connection", None) if p else None
@@ -139,7 +139,7 @@ def has_connection(user_id, broker_id=None) -> bool:
 # ── which accounts the user lets this app touch ────────────────────────────────
 def available(user_id, broker_id):
     """Account ids the user has made available on this broker, or None when they
-    have not chosen — which means all of them.
+    have not chosen: which means all of them.
 
     None and [] are DIFFERENT: none-chosen is "I have not been asked", empty is
     "I looked and picked nothing". Collapsing them would either opt a new user
@@ -208,7 +208,7 @@ def ensure_active_account(user_id, broker_id, accounts) -> dict:
 
     Connecting a broker and then being told "no active trading account" is the
     app asking you to finish a job you thought you had finished. So the first
-    account a broker brings becomes the active one — unless a valid choice is
+    account a broker brings becomes the active one, unless a valid choice is
     already in place, because silently moving a live app onto a different
     account is the one thing worse than not choosing for them.
 

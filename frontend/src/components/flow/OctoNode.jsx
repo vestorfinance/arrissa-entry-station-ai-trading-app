@@ -12,7 +12,7 @@ import { paletteItem } from './palette.js'
 //
 // Two source handles, and BOTH carry an id. React Flow keys its handle bookkeeping
 // on that id, so a node with one identified handle and one anonymous one measures
-// and connects unpredictably — the bottom handle was there in the markup and not
+// and connects unpredictably: the bottom handle was there in the markup and not
 // on the canvas. Both are also attached to the node root rather than nested inside
 // the label strip, because handle geometry is measured against the node.
 export default function OctoNode({ id, data, selected }) {
@@ -63,7 +63,7 @@ export default function OctoNode({ id, data, selected }) {
         ) : (
           <div className="fnode-arg fnode-arg--unset">
             <span className="fnode-arg-name">brief</span>
-            <span className="fnode-arg-type">not set — click to configure</span>
+            <span className="fnode-arg-type">not set: click to configure</span>
           </div>
         )}
       </div>

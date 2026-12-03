@@ -1,7 +1,9 @@
 import { useEffect, useState, useCallback } from 'react'
+import { promptDialog } from '../../components/AppDialog.jsx'
 import { X } from 'lucide-react'
 import AdminLayout from '../../components/AdminLayout.jsx'
 import * as api from '../../services/api.js'
+import Loader from '../../components/Loader.jsx'
 
 const fmt = (n) => Number(n || 0).toLocaleString()
 const PLANS = ['trader', 'pro', 'max', 'elite']
@@ -35,7 +37,7 @@ export default function AdminUsers() {
 
       <section className="card">
         <div className="card-body" style={{ paddingTop: 12 }}>
-          {!data ? <p className="muted">Loading…</p> : data.users.length === 0 ? <p className="muted">No users.</p> : (
+          {!data ? <Loader /> : data.users.length === 0 ? <p className="muted">No users.</p> : (
             <div className="admin-table-wrap">
               <table className="admin-table admin-table--rows">
                 <thead><tr><th>Email</th><th>Name</th><th>Plan</th><th className="admin-right">Credits</th><th>Status</th><th>Joined</th></tr></thead>
@@ -43,7 +45,7 @@ export default function AdminUsers() {
                   {data.users.map((u) => (
                     <tr key={u.id} className="admin-row" onClick={() => setOpenId(u.id)}>
                       <td>{u.email}</td>
-                      <td>{[u.first_name, u.last_name].filter(Boolean).join(' ') || '—'}</td>
+                      <td>{[u.first_name, u.last_name].filter(Boolean).join(' ') || '-'}</td>
                       <td>{u.plan ? <span className="pill pill--ok" style={{ textTransform: 'capitalize' }}>{u.plan}</span> : <span className="pill pill--muted">none</span>}</td>
                       <td className="admin-right">{fmt(u.credits)}</td>
                       <td>{u.status === 'suspended' ? <span className="pill pill--warn">suspended</span> : <span className="muted">active</span>}</td>
@@ -75,11 +77,18 @@ function UserDrawer({ id, onClose, onChanged }) {
     try { await fn(); await reload(); onChanged?.(); setMsg({ t: 'ok', x: 'Done' }) }
     catch (e) { setMsg({ t: 'danger', x: e.message }) } finally { setBusy('') }
   }
-  function adjustCredits() {
-    const v = prompt('Adjust credits (e.g. 25000 to grant, -5000 to deduct):')
+  async function adjustCredits() {
+    const v = await promptDialog({
+      title: 'Adjust credits',
+      message: 'A positive number grants, a negative one deducts.',
+      placeholder: 'e.g. 25000 or -5000',
+      confirm: 'Adjust',
+      // A whole number or nothing: "25k" used to quietly become 25.
+      validate: (t) => (/^-?\d+$/.test(t.replace(/,/g, '')) && parseInt(t.replace(/,/g, ''), 10) !== 0
+        ? '' : 'Enter a whole number, like 25000 or -5000.'),
+    })
     if (!v) return
-    const amount = parseInt(v, 10)
-    if (!amount) return
+    const amount = parseInt(v.replace(/,/g, ''), 10)
     act('credits', () => api.adminAdjustCredits(id, amount, 'admin adjustment'))
   }
 
@@ -88,7 +97,7 @@ function UserDrawer({ id, onClose, onChanged }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="admin-drawer" onClick={(e) => e.stopPropagation()}>
         <button className="modal-x" onClick={onClose} aria-label="Close" style={{ fontSize: 20, lineHeight: 1 }}>×</button>
-        {!d ? <p className="muted">Loading…</p> : (
+        {!d ? <Loader /> : (
           <>
             <h2 className="admin-drawer-title">{u.email}</h2>
             <p className="muted" style={{ marginTop: -4 }}>

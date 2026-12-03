@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
 import { marked } from 'marked'
 import * as api from '../services/appConfig.js'
+import Loader from '../components/Loader.jsx'
 
 // Terms, Privacy and the software licence.
 //
@@ -472,7 +473,7 @@ export function Licence() {
           {text
             ? <div className="legal-licence"
                    dangerouslySetInnerHTML={{ __html: marked.parse(text) }} />
-            : <p className="legal-note">Loading…</p>}
+            : <Loader />}
         </main>
       </div>
 

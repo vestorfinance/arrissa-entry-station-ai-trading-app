@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { confirmDialog } from '../components/AppDialog.jsx'
 import { Link } from 'react-router-dom'
 import { KeyRound, Plus, Trash2, Copy, Check, ShieldCheck, Code2, Sparkles,
          RefreshCw, Eye, EyeOff, SlidersHorizontal } from 'lucide-react'
@@ -9,6 +10,7 @@ import { getDevMode, setDevMode } from '../services/devmode.js'
 import { useBilling } from '../services/billing.js'
 import * as api from '../services/api.js'
 import { useCapabilities } from '../services/capabilities.js'
+import Loader from '../components/Loader.jsx'
 
 export default function Settings() {
   return (
@@ -61,7 +63,7 @@ function Appearance() {
 
 // ── how this instance behaves ──────────────────────────────────────────────────
 // Two settings that used to live in the admin console. They are not about
-// managing other people — they are about how this box runs — so where the
+// managing other people: they are about how this box runs, so where the
 // operator IS the user, they belong here. The rest of the console (users,
 // plans, credits, who may register) has nothing to manage on a single-user
 // instance and is gone.
@@ -108,7 +110,7 @@ function InstanceSettings() {
         <SlidersHorizontal size={18} strokeWidth={1.75} />
         <div>
           <h2 className="card-title">This instance</h2>
-          <p className="card-sub">How your copy runs — repeat analyses, and when the watch list is built.</p>
+          <p className="card-sub">How your copy runs, repeat analyses, and when the watch list is built.</p>
         </div>
       </div>
       <div className="card-body">
@@ -116,7 +118,7 @@ function InstanceSettings() {
         {msg && <div className="alert alert--ok"><Check size={14} strokeWidth={2} /> {msg}</div>}
 
         {/* Shown, not editable. Renaming is the first step of white-labelling,
-            and the server refuses the write regardless — an input that silently
+            and the server refuses the write regardless, an input that silently
             failed would be worse than no input. */}
         <label className="field">
           <span className="field-label">App name</span>
@@ -131,7 +133,7 @@ function InstanceSettings() {
           <input className="input" value={win} onChange={(e) => setWin(e.target.value)} />
         </label>
         <p className="card-sub">
-          Ask for the same instrument and style twice inside this window and it is analysed once —
+          Ask for the same instrument and style twice inside this window and it is analysed once,
           the second caller waits for the first run, or takes its answer. That is your own AI spend
           it is saving. 0 switches it off.
         </p>
@@ -172,7 +174,7 @@ function InstanceSettings() {
 
 function DeveloperMode() {
   const billing = useBilling()
-  // The API surface, gated by capability rather than by plan — a Community
+  // The API surface, gated by capability rather than by plan, a Community
   // instance has no plans and its owner still gets their own API.
   const caps = useCapabilities()
   const isElite = caps ? !!caps.guides : !!billing?.developer
@@ -303,7 +305,9 @@ function ApiKeys() {
   }
 
   async function revoke(id) {
-    if (!confirm('Revoke this API key? Applications using it will stop working.')) return
+    if (!await confirmDialog({ title: 'Revoke this API key?',
+                               message: 'Applications using it stop working.',
+                               confirm: 'Revoke key', danger: true })) return
     try {
       await api.revokeKey(id)
       refresh()
@@ -347,7 +351,7 @@ function ApiKeys() {
         {created && (
           <div className="key-reveal">
             <div className="key-reveal-top">
-              <span className="pill pill--warn">Copy now — shown once</span>
+              <span className="pill pill--warn">Copy now: shown once</span>
             </div>
             <div className="key-reveal-row">
               <code className="key-value">{created.key}</code>
@@ -360,7 +364,7 @@ function ApiKeys() {
 
         <div className="key-list">
           {loading ? (
-            <p className="muted">Loading…</p>
+            <Loader compact />
           ) : keys.length === 0 ? (
             <p className="muted">No API keys yet.</p>
           ) : (

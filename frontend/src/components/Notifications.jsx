@@ -14,7 +14,7 @@ import * as api from '../services/api.js'
 // with no Myfxbook connection returns nothing and says nothing. The Exness
 // module with no account behind it looks exactly like one that works, right up
 // until a trade is attempted. None of that is an error, so none of it appears
-// anywhere an error would — and somebody concludes the product is quiet when it
+// anywhere an error would, and somebody concludes the product is quiet when it
 // is actually waiting on them.
 //
 // The badge counts only what is BLOCKED. A bell that lights up because a module
@@ -25,7 +25,7 @@ const TONE = { blocked: AlertTriangle, todo: Info, info: Info }
 
 // Market alerts live here too, not only in the toasts. A toast is gone in
 // twenty seconds and the browser is often not even open when the thing happens
-// — the worker runs regardless — so the bell is where the history lives.
+// the worker runs regardless, so the bell is where the history lives.
 const KIND_ICON = { truth: Megaphone, news: Newspaper, calendar_soon: CalendarClock, calendar_out: BarChart3 }
 const ago = (iso) => {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)

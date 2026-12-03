@@ -5,8 +5,8 @@ This existed as `a != b` and that is not the same question. `dist/` held
 tradelocker-1.0.0 while 1.1.0 was installed, so "different" read as "newer" and
 the store offered every user a downgrade, labelled as an update.
 
-Semantic versions compare numerically per part — 1.10.0 is above 1.9.0, which
-string comparison gets backwards — and a pre-release (1.2.0-beta.1) ranks BELOW
+Semantic versions compare numerically per part, 1.10.0 is above 1.9.0, which
+string comparison gets backwards, and a pre-release (1.2.0-beta.1) ranks BELOW
 the release it leads to, which is the rule that stops a beta looking like an
 upgrade from the stable build.
 """
@@ -18,7 +18,7 @@ _PART = re.compile(r"^(\d+)(.*)$")
 
 
 def parse(v) -> tuple:
-    """(1, 2, 3, pre) — missing parts are zero, so "1.2" sorts with "1.2.0"."""
+    """(1, 2, 3, pre), missing parts are zero, so "1.2" sorts with "1.2.0"."""
     s = str(v or "0").strip().lstrip("vV")
     core, _, pre = s.partition("-")
     core = core.partition("+")[0]                 # build metadata is not ordering
@@ -50,7 +50,7 @@ def newer(candidate, installed) -> bool:
     """Is `candidate` strictly newer than what is installed?
 
     Strictly: an equal version is not an update, and an older one is a
-    downgrade — neither should be offered as one."""
+    downgrade: neither should be offered as one."""
     if not candidate or not installed:
         return False
     try:

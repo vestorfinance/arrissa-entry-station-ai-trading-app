@@ -1,9 +1,9 @@
 """
-Arrissa trading agent — turns natural-language instructions into trading API
+Hexapus trading agent: turns natural-language instructions into trading API
 actions, across one or many accounts, streaming its thinking + actions.
 
 Providers: Anthropic (Claude), OpenAI, DeepSeek (OpenAI-compatible).
-Tools are token-efficient (search symbols, fetch one symbol's info — never dump
+Tools are token-efficient (search symbols, fetch one symbol's info, never dump
 the whole instrument list). Multi-account: tools take an `account` argument and
 the model issues parallel tool calls the runner executes concurrently.
 """
@@ -20,10 +20,10 @@ import db
 import registry
 import ai_keys
 
-MEMORY_CAP = 6000   # keep MEMORY.md tight — trim oldest lines past this
+MEMORY_CAP = 6000   # keep MEMORY.md tight: trim oldest lines past this
 
-# There is no model catalogue here. There was one — a hand-kept list per
-# provider — and its own comment recorded the day two DeepSeek names were
+# There is no model catalogue here. There was one: a hand-kept list per
+# provider: and its own comment recorded the day two DeepSeek names were
 # deprecated, which is the argument against it: a list compiled here is wrong by
 # the next release and nobody notices until a call fails. Models come from the
 # provider, live, via ai_keys.list_models(). The only names this app defines are
@@ -38,23 +38,23 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "search_symbols", "description": "Search tradable symbols by substring. Returns matching symbol names only (token-efficient). Use before acting on a symbol you're unsure of.",
      "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "account": ACC}, "required": ["query", "account"]}},
-    {"name": "list_symbols", "description": "List the account's actual TRADABLE symbols in a named group. ALWAYS call this to enumerate a set BEFORE scanning/analysing several — e.g. 'any major pair ready?', 'scan the indices', 'check the metals'. Never list group members from memory or chat history. group: majors | crosses (a.k.a. minors) | metals | energy | crypto | indices.",
+    {"name": "list_symbols", "description": "List the account's actual TRADABLE symbols in a named group. ALWAYS call this to enumerate a set BEFORE scanning/analysing several, e.g. 'any major pair ready?', 'scan the indices', 'check the metals'. Never list group members from memory or chat history. group: majors | crosses (a.k.a. minors) | metals | energy | crypto | indices.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "group": {"type": "string", "description": "majors | crosses | metals | energy | crypto | indices"}}, "required": ["account", "group"]}},
     {"name": "symbol_info", "description": "Full details for ONE symbol: spec, live bid/ask, and open positions on it.",
      "input_schema": {"type": "object", "properties": {"symbol": SYM, "account": ACC}, "required": ["symbol", "account"]}},
     {"name": "price", "description": "Live bid/ask price for a symbol.",
      "input_schema": {"type": "object", "properties": {"symbol": SYM, "account": ACC}, "required": ["symbol", "account"]}},
-    {"name": "positions", "description": "Open positions on an account. Each profit is in the account's deposit currency (see the returned `account_currency`) — report it in that currency, not USD.",
+    {"name": "positions", "description": "Open positions on an account. Each profit is in the account's deposit currency (see the returned `account_currency`), report it in that currency, not USD.",
      "input_schema": {"type": "object", "properties": {"account": ACC}, "required": ["account"]}},
     {"name": "orders", "description": "Pending orders on an account.",
      "input_schema": {"type": "object", "properties": {"account": ACC}, "required": ["account"]}},
-    {"name": "account_stats", "description": "Balance, equity, free margin and floating profit for an account — all in the account's deposit currency (see the returned `account_currency`), which may not be USD.",
+    {"name": "account_stats", "description": "Balance, equity, free margin and floating profit for an account, all in the account's deposit currency (see the returned `account_currency`), which may not be USD.",
      "input_schema": {"type": "object", "properties": {"account": ACC}, "required": ["account"]}},
-    {"name": "history", "description": "Realised P/L SUMMARY ONLY (totals: net/gross profit, wins, losses, win rate) for a period — NOT per-trade detail. range: today|yesterday|this_week|last_week|last_2_weeks|last_month|last_3_months|last_6_months. For which trades hit TP/SL or per-trade breakdown, use closed_trades instead.",
+    {"name": "history", "description": "Realised P/L SUMMARY ONLY (totals: net/gross profit, wins, losses, win rate) for a period, NOT per-trade detail. range: today|yesterday|this_week|last_week|last_2_weeks|last_month|last_3_months|last_6_months. For which trades hit TP/SL or per-trade breakdown, use closed_trades instead.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "range": {"type": "string"}}, "required": ["account", "range"]}},
-    {"name": "closed_trades", "description": "DETAILED closed trades for a period — each with symbol, side, volume, entry & exit price, profit, and the CLOSE REASON (take_profit / stop_loss / manual / stop_out …). SURGICAL: always filter (range, symbol, only=profit|loss, reason) and keep a small limit so it never dumps thousands of rows; the result's `matched`/`truncated` tell you if more exist. Use THIS (not history, which is only totals) when the user asks which trades hit TP vs SL vs manual, or wants a per-trade breakdown.",
+    {"name": "closed_trades", "description": "DETAILED closed trades for a period, each with symbol, side, volume, entry & exit price, profit, and the CLOSE REASON (take_profit / stop_loss / manual / stop_out …). SURGICAL: always filter (range, symbol, only=profit|loss, reason) and keep a small limit so it never dumps thousands of rows; the result's `matched`/`truncated` tell you if more exist. Use THIS (not history, which is only totals) when the user asks which trades hit TP vs SL vs manual, or wants a per-trade breakdown.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "range": {"type": "string", "description": "today|yesterday|this_week|last_week|last_month|last_3_months"}, "symbol": SYM, "only": {"type": "string", "enum": ["profit", "loss"]}, "reason": {"type": "string", "description": "take_profit | stop_loss | manual | stop_out | expert | rollover"}, "limit": {"type": "integer", "description": "max rows, most-recent first (default 50, cap 200)"}}, "required": ["account", "range"]}},
-    {"name": "place_order", "description": "Open a market order. SL/TP as points (sl_points/tp_points) or absolute (sl/tp). Free margin is checked first and the order is refused if there isn't enough — set emergency=true ONLY when the user flags the trade as urgent/emergency to skip that check. Volume is auto-adjusted to the symbol's MINIMUM allowed size (some indices like US500 have a minimum of 0.03 lots) — if the result contains `volume_adjusted`, tell the user the trade was placed at that instrument's MINIMUM size (state the minimum, e.g. 'US500's minimum is 0.03 lots'). Do NOT mention 'volume step' — the relevant limit is the minimum volume.",
+    {"name": "place_order", "description": "Open a market order. SL/TP as points (sl_points/tp_points) or absolute (sl/tp). Free margin is checked first and the order is refused if there isn't enough, set emergency=true ONLY when the user flags the trade as urgent/emergency to skip that check. Volume is auto-adjusted to the symbol's MINIMUM allowed size (some indices like US500 have a minimum of 0.03 lots), if the result contains `volume_adjusted`, tell the user the trade was placed at that instrument's MINIMUM size (state the minimum, e.g. 'US500's minimum is 0.03 lots'). Do NOT mention 'volume step', the relevant limit is the minimum volume.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string", "enum": ["buy", "sell"]}, "volume": {"type": "number"}, "sl_points": {"type": "integer"}, "tp_points": {"type": "integer"}, "sl": {"type": "number"}, "tp": {"type": "number"}, "emergency": {"type": "boolean", "description": "Skip the margin pre-check and open immediately."}}, "required": ["account", "symbol", "side", "volume"]}},
     {"name": "pending_order", "description": "Place a pending order. side: buy_limit|sell_limit|buy_stop|sell_stop. price required.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string"}, "price": {"type": "number"}, "volume": {"type": "number"}, "sl_points": {"type": "integer"}, "tp_points": {"type": "integer"}}, "required": ["account", "symbol", "side", "price", "volume"]}},
@@ -70,26 +70,26 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"account": ACC, "position_id": {"type": "string"}, "sl": {"type": "number"}, "tp": {"type": "number"}}, "required": ["account", "position_id"]}},
     {"name": "cancel_orders", "description": "Cancel pending orders: one (ticket), all on a symbol, or ALL.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "ticket": {"type": "string"}}, "required": ["account"]}},
-    {"name": "calc_sltp", "description": "Versatile SL/TP calculator — convert between MONEY, POINTS and a PRICE level for a trade, in ANY direction. All money is in the ACCOUNT'S OWN currency (USD, ZAR, EUR…), cross-rated automatically — the result's `account_currency` tells you which; report figures in that currency, not always dollars. Use it for anything like 'where do I put TP/SL to make/lose X', 'what's my P/L if price hits Y', 'how many points is X worth', 'what's the value per point'. NEVER estimate these by hand. Give symbol, volume, side, and the input(s): to CONVERT, pass exactly one of money (target, with mode tp|sl), points (distance, with mode), or level (a price → returns the resulting P/L and detects tp vs sl). To VALIDATE an already-formed trade that has a stop and/or a target, pass sl and/or tp as PRICE levels (or sl_points/tp_points as distances) and it returns the P/L for each leg — you may pass both in one call. entry defaults to the live quote.",
+    {"name": "calc_sltp", "description": "Versatile SL/TP calculator: convert between MONEY, POINTS and a PRICE level for a trade, in ANY direction. All money is in the ACCOUNT'S OWN currency (USD, ZAR, EUR…), cross-rated automatically, the result's `account_currency` tells you which; report figures in that currency, not always dollars. Use it for anything like 'where do I put TP/SL to make/lose X', 'what's my P/L if price hits Y', 'how many points is X worth', 'what's the value per point'. NEVER estimate these by hand. Give symbol, volume, side, and the input(s): to CONVERT, pass exactly one of money (target, with mode tp|sl), points (distance, with mode), or level (a price → returns the resulting P/L and detects tp vs sl). To VALIDATE an already-formed trade that has a stop and/or a target, pass sl and/or tp as PRICE levels (or sl_points/tp_points as distances) and it returns the P/L for each leg, you may pass both in one call. entry defaults to the live quote.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string", "enum": ["buy", "sell"]}, "volume": {"type": "number"}, "entry": {"type": "number", "description": "Entry/open price. Omit to use the live quote."}, "money": {"type": "number", "description": "Target amount in the ACCOUNT currency (use with mode)."}, "points": {"type": "number", "description": "Distance in points (use with mode)."}, "level": {"type": "number", "description": "A single price level → returns the resulting P/L in the account currency (auto-detects tp vs sl)."}, "sl": {"type": "number", "description": "Stop-loss PRICE of a formed trade → returns its P/L. Can combine with tp."}, "tp": {"type": "number", "description": "Take-profit PRICE of a formed trade → returns its P/L. Can combine with sl."}, "sl_points": {"type": "number", "description": "Stop distance in points (instead of sl price)."}, "tp_points": {"type": "number", "description": "Target distance in points (instead of tp price)."}, "mode": {"type": "string", "enum": ["tp", "sl"], "description": "tp=take profit / sl=stop loss (for money or points input)."}}, "required": ["account", "symbol", "side", "volume"]}},
-    {"name": "risk_plan", "description": "RISK-MANAGEMENT engine — the ONE call for position sizing and stop/target placement. Use it whenever risk is stated as a PERCENT or a fixed money amount ('risk 2% of the account', 'risk $50 on this trade'), or when you must size a trade / place a stop / check what a trade risks. It is symbol-aware (contract size, point size, volume step/min) and returns everything in the ACCOUNT'S OWN currency — never size or place a stop by hand. risk_money = stop_distance × $/price × volume; give ANY TWO of {risk, stop, volume} and it solves the third: SIZE (risk + stop → the exact VOLUME), STOP (risk + volume → WHERE the stop sits), VALIDATE (stop + volume → what the trade actually risks). Risk = risk_pct (percent of basis equity|balance) OR risk_money. Stop = sl (a PRICE) OR sl_points (a distance). Optional target: rr (reward:risk ratio → TP at rr× the stop) OR tp/tp_points. entry defaults to the live quote. Returns the sized volume (snapped to the symbol's step/min), sl & tp prices with distances and money, realised risk/reward and rr, per-point value, and the margin needed — then place/modify with those exact levels.",
+    {"name": "risk_plan", "description": "RISK-MANAGEMENT engine: the ONE call for position sizing and stop/target placement. Use it whenever risk is stated as a PERCENT or a fixed money amount ('risk 2% of the account', 'risk $50 on this trade'), or when you must size a trade / place a stop / check what a trade risks. It is symbol-aware (contract size, point size, volume step/min) and returns everything in the ACCOUNT'S OWN currency, never size or place a stop by hand. risk_money = stop_distance × $/price × volume; give ANY TWO of {risk, stop, volume} and it solves the third: SIZE (risk + stop → the exact VOLUME), STOP (risk + volume → WHERE the stop sits), VALIDATE (stop + volume → what the trade actually risks). Risk = risk_pct (percent of basis equity|balance) OR risk_money. Stop = sl (a PRICE) OR sl_points (a distance). Optional target: rr (reward:risk ratio → TP at rr× the stop) OR tp/tp_points. entry defaults to the live quote. Returns the sized volume (snapped to the symbol's step/min), sl & tp prices with distances and money, realised risk/reward and rr, per-point value, and the margin needed, then place/modify with those exact levels.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string", "enum": ["buy", "sell"]}, "entry": {"type": "number", "description": "Entry price. Omit to use the live quote."}, "risk_pct": {"type": "number", "description": "Risk as a percent of the account (e.g. 2 = 2%)."}, "risk_money": {"type": "number", "description": "Risk as an absolute amount in the account currency."}, "sl": {"type": "number", "description": "Stop-loss PRICE."}, "sl_points": {"type": "number", "description": "Stop distance in points (instead of an sl price)."}, "tp": {"type": "number", "description": "Take-profit PRICE (optional)."}, "tp_points": {"type": "number", "description": "Target distance in points (optional)."}, "rr": {"type": "number", "description": "Reward:risk ratio → TP placed at rr× the stop distance."}, "volume": {"type": "number", "description": "Fixed lot size. Omit to have it SIZED from risk + stop."}, "basis": {"type": "string", "enum": ["equity", "balance"], "description": "What risk_pct is a percent of (default equity)."}}, "required": ["account", "symbol", "side"]}},
-    {"name": "auto_sltp", "description": "SMART, hands-off SL/TP + lot sizing — give it just a symbol, side and (optionally) a trade STYLE and it reads live market data and decides everything: it places the STOP at real market structure (recent swing high/low) with an ATR volatility floor and the broker's stop-level as guards, sets the TARGET from a style-based reward:risk (scalp 1.5R, intraday 2R, swing 2.5R, position 3R — override with rr), and SIZES the lot so hitting that stop loses exactly the risk budget. Use this whenever the user wants a trade set up 'properly' / 'with risk management' / 'find my SL and TP' / 'size it for me' / 'risk 2% on gold' without giving you the levels. style = scalp | intraday | swing | position (pick from their words: 'scalp'→scalp, 'day trade'→intraday, 'swing'→swing, 'long term'→position; default intraday). Risk budget: risk_pct (% of the account) or risk_money; if you give NEITHER it falls back to the user's saved default-risk setting. Returns volume, sl & tp prices, realised risk/reward, the ATR and structure it used, and margin — all in the account currency. Place the trade with the returned volume, sl.price and tp.price verbatim.",
+    {"name": "auto_sltp", "description": "SMART, hands-off SL/TP + lot sizing, give it just a symbol, side and (optionally) a trade STYLE and it reads live market data and decides everything: it places the STOP at real market structure (recent swing high/low) with an ATR volatility floor and the broker's stop-level as guards, sets the TARGET from a style-based reward:risk (scalp 1.5R, intraday 2R, swing 2.5R, position 3R, override with rr), and SIZES the lot so hitting that stop loses exactly the risk budget. Use this whenever the user wants a trade set up 'properly' / 'with risk management' / 'find my SL and TP' / 'size it for me' / 'risk 2% on gold' without giving you the levels. style = scalp | intraday | swing | position (pick from their words: 'scalp'→scalp, 'day trade'→intraday, 'swing'→swing, 'long term'→position; default intraday). Risk budget: risk_pct (% of the account) or risk_money; if you give NEITHER it falls back to the user's saved default-risk setting. Returns volume, sl & tp prices, realised risk/reward, the ATR and structure it used, and margin, all in the account currency. Place the trade with the returned volume, sl.price and tp.price verbatim.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string", "enum": ["buy", "sell"]}, "style": {"type": "string", "enum": ["scalp", "intraday", "swing", "position"], "description": "Trade horizon → sets the timeframe, stop tightness and default reward:risk."}, "entry": {"type": "number", "description": "Entry price. Omit to use the live quote."}, "risk_pct": {"type": "number", "description": "Risk as a % of the account."}, "risk_money": {"type": "number", "description": "Risk as an absolute amount (account currency)."}, "rr": {"type": "number", "description": "Override the style's default reward:risk ratio for the TP."}, "basis": {"type": "string", "enum": ["equity", "balance"], "description": "What risk_pct is a % of (default equity)."}, "sl_mode": {"type": "string", "enum": ["structure", "atr", "swing"], "description": "How to place the stop: structure (swing+ATR floor, default) | atr (pure volatility) | swing (structure only)."}}, "required": ["account", "symbol", "side"]}},
-    {"name": "risk_status", "description": "The user's live RISK DASHBOARD for an account, built from THEIR configured risk parameters. Returns: realised drawdown today / this week / this month vs their max-drawdown limits (open floating folded in), whether their trading-hours windows allow a trade RIGHT NOW, and their per-trade risk% and reward:risk. Call this BEFORE opening any new trade to respect the user's own rules — `can_trade_now` is the gate: if it's false, do NOT open new trades and tell the user why (a drawdown limit is hit, or it's outside their trading hours). All money in the account currency.",
+    {"name": "risk_status", "description": "The user's live RISK DASHBOARD for an account, built from THEIR configured risk parameters. Returns: realised drawdown today / this week / this month vs their max-drawdown limits (open floating folded in), whether their trading-hours windows allow a trade RIGHT NOW, and their per-trade risk% and reward:risk. Call this BEFORE opening any new trade to respect the user's own rules, `can_trade_now` is the gate: if it's false, do NOT open new trades and tell the user why (a drawdown limit is hit, or it's outside their trading hours). All money in the account currency.",
      "input_schema": {"type": "object", "properties": {"account": ACC}, "required": ["account"]}},
-    {"name": "calc_basket", "description": "Set SL/TP levels across MANY trades at once (defaults to the account's LIVE open trades; filter by symbol). Two modes: (1) single `target` + `mode` — spread ONE total so all trades hitting sums to it. (2) BRACKET: pass `sl_money` and/or `tp_money` as SIGNED account-currency totals — POSITIVE = a locked PROFIT at that level, NEGATIVE = a loss. A stop-loss CAN sit in profit: sl_money=100 places a protective STOP that still nets +100 if hit (locks gains), tp_money=500 targets +500 — set both in one call. Each leg reports sl_valid/tp_valid (is it a legal level vs the live price). split=weighted → same distance each; equal → same money each. apply=true writes the levels onto the live positions.",
+    {"name": "calc_basket", "description": "Set SL/TP levels across MANY trades at once (defaults to the account's LIVE open trades; filter by symbol). Two modes: (1) single `target` + `mode`, spread ONE total so all trades hitting sums to it. (2) BRACKET: pass `sl_money` and/or `tp_money` as SIGNED account-currency totals, POSITIVE = a locked PROFIT at that level, NEGATIVE = a loss. A stop-loss CAN sit in profit: sl_money=100 places a protective STOP that still nets +100 if hit (locks gains), tp_money=500 targets +500, set both in one call. Each leg reports sl_valid/tp_valid (is it a legal level vs the live price). split=weighted → same distance each; equal → same money each. apply=true writes the levels onto the live positions.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "target": {"type": "number", "description": "Single-mode: total amount across all trades (profit for tp, loss for sl)."}, "sl_money": {"type": "number", "description": "Bracket: SIGNED total P/L at the STOP (+ = locked profit, − = loss)."}, "tp_money": {"type": "number", "description": "Bracket: SIGNED total P/L at the TARGET (usually + profit)."}, "mode": {"type": "string", "enum": ["tp", "sl"], "description": "Single-target mode only."}, "split": {"type": "string", "enum": ["equal", "weighted"]}, "symbol": SYM, "apply": {"type": "boolean", "description": "Write each computed level onto the matching live position."}, "positions": {"type": "array", "description": "Optional explicit trades instead of live ones, each {symbol, entry, volume, side}.", "items": {"type": "object"}}}, "required": ["account"]}},
     # ── analysis-agent authoring (build & refine the user's flow agents) ──
     {"name": "list_analysis_agents", "description": "List the user's analysis agents (id, name, description, status, node count). Use first when the user wants to inspect, improve or edit an analysis agent.",
      "input_schema": {"type": "object", "properties": {}}},
-    {"name": "get_analysis_agent", "description": "Inspect ONE analysis agent's flow — every node's id, kind and its instruction text, plus how they connect. Call this before editing so you know the node ids and current wording.",
+    {"name": "get_analysis_agent", "description": "Inspect ONE analysis agent's flow, every node's id, kind and its instruction text, plus how they connect. Call this before editing so you know the node ids and current wording.",
      "input_schema": {"type": "object", "properties": {"agent": {"type": "string", "description": "Agent id or name."}}, "required": ["agent"]}},
-    {"name": "edit_analysis_node", "description": "Edit ONE node of an analysis agent — most often its instruction `text` (what that node tells its data source to do). Give the agent (id or name) and node_id (from get_analysis_agent), plus any of: text, name, description, model (\"provider:model\"), requirement (Trigger node only), api_params (a query string like \"symbol=XAUUSD&timeframe=M15\" — when set the node fetches directly and consults NO model, which is cheaper and exact), vars (Trigger only: [{key, required}] the agent requires; a required one missing refuses the run). Keep `text` BRIEF — one or two sentences of concrete direction, concise but complete; tighten wording, never pad or restate context.",
+    {"name": "edit_analysis_node", "description": "Edit ONE node of an analysis agent, most often its instruction `text` (what that node tells its data source to do). Give the agent (id or name) and node_id (from get_analysis_agent), plus any of: text, name, description, model (\"provider:model\"), requirement (Trigger node only), api_params (a query string like \"symbol=XAUUSD&timeframe=M15\"when set the node fetches directly and consults NO model, which is cheaper and exact), vars (Trigger only: [{key, required}] the agent requires; a required one missing refuses the run). Keep `text` BRIEF: one or two sentences of concrete direction, concise but complete; tighten wording, never pad or restate context.",
      "input_schema": {"type": "object", "properties": {"agent": {"type": "string"}, "node_id": {"type": "string"}, "text": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "model": {"type": "string"}, "requirement": {"type": "string"}}, "required": ["agent", "node_id"]}},
-    {"name": "update_analysis_agent", "description": "Update an analysis agent's metadata and/or REPLACE its whole flow — for broad changes ('rebuild it to also read news then decide', rename, activate). Provide any of name, description, status (draft|active|paused), flow. `flow` is a SIMPLIFIED graph: {nodes:[{id, kind, text?, name?, description?, model?, requirement?, x?, y?}], edges:[{source, target, branch?}]} (branch = 'true'|'false' for an If node). A node may carry api_params (a query string — the node then fetches directly and uses no model) and api_rules ([{when, params}], first match wins, empty `when` = default), and the Trigger may carry vars ([{key, required}]) whose values every node can use as {{key}}. Node kinds: trigger-agent-call, trigger-interval, market-data, time-session, artificial-sentiment, risk-management (smart SL/TP + position sizing), if, respond, versatile, call-agent (plus any node an installed module adds — ask for the palette rather than assuming). Always start a flow with one trigger-agent-call and end with a respond. Keep each node's `text` BRIEF — one or two sentences, concise but complete, no filler. Inspect with get_analysis_agent first.",
+    {"name": "update_analysis_agent", "description": "Update an analysis agent's metadata and/or REPLACE its whole flow, for broad changes ('rebuild it to also read news then decide', rename, activate). Provide any of name, description, status (draft|active|paused), flow. `flow` is a SIMPLIFIED graph: {nodes:[{id, kind, text?, name?, description?, model?, requirement?, x?, y?}], edges:[{source, target, branch?}]} (branch = 'true'|'false' for an If node). A node may carry api_params (a query string, the node then fetches directly and uses no model) and api_rules ([{when, params}], first match wins, empty `when` = default), and the Trigger may carry vars ([{key, required}]) whose values every node can use as {{key}}. Node kinds: trigger-agent-call, trigger-interval, market-data, time-session, risk-management (smart SL/TP + position sizing), if, respond, versatile, call-agent (plus any node an installed module adds, ask for the palette rather than assuming). Always start a flow with one trigger-agent-call and end with a respond. Keep each node's `text` BRIEF: one or two sentences, concise but complete, no filler. Inspect with get_analysis_agent first.",
      "input_schema": {"type": "object", "properties": {"agent": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "status": {"type": "string", "enum": ["draft", "active", "paused"]}, "flow": {"type": "object"}}, "required": ["agent"]}},
-    {"name": "create_analysis_agent", "description": "Create a NEW analysis agent from a simplified flow (same shape as update_analysis_agent's `flow`). Give name, optional description/status, and the flow. Start with a trigger-agent-call and end with a respond node. Keep each node's `text` BRIEF — one or two sentences, concise but complete.",
+    {"name": "create_analysis_agent", "description": "Create a NEW analysis agent from a simplified flow (same shape as update_analysis_agent's `flow`). Give name, optional description/status, and the flow. Start with a trigger-agent-call and end with a respond node. Keep each node's `text` BRIEF: one or two sentences, concise but complete.",
      "input_schema": {"type": "object", "properties": {"name": {"type": "string"}, "description": {"type": "string"}, "status": {"type": "string", "enum": ["draft", "active", "paused"]}, "flow": {"type": "object"}}, "required": ["name"]}},
     {"name": "schedule_action", "description": "Schedule ANY trading action to run LATER on the server (e.g. 'close gold in 30 seconds', 'buy 0.1 gold at 15:30', 'break even all in 5 minutes'). Give the target action, its params (same args you'd pass that action, minus account), and timing (seconds/minutes/hours from now, OR run_at as an ISO datetime).",
      "input_schema": {"type": "object", "properties": {
@@ -103,7 +103,7 @@ TOOLS = [
      "screen in this app, INCLUDING any trendlines, zones or levels they drew on it "
      "themselves, and analyse it with a model that can see images. Use this whenever they "
      "ask you to look at, read, check or analyse 'this chart', 'the chart', 'my drawings', "
-     "'my lines' or 'what I marked' — anything that refers to what is in front of them. It "
+     "'my lines' or 'what I marked', anything that refers to what is in front of them. It "
      "reads a screenshot taken from their own screen, so it sees exactly what they see, "
      "which market_data and candles cannot: those return numbers and know nothing about "
      "what somebody drew. If no chart has been on screen it says so; show_chart first, then "
@@ -111,33 +111,30 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {
          "question": {"type": "string", "description": "What they want to know about the "
                       "chart, in their own words. Pass it through rather than summarising."}}}},
-    {"name": "show_chart", "description": "THE DEFAULT WAY TO SHOW A CHART IN THIS APP. Render a LIVE, INTERACTIVE candlestick chart inside the web app — it updates from the tick stream and marks the account's own open trades with entry, stop loss and take profit lines. It produces NO IMAGE FILE: it exists only inside this app's chat window, so it cannot be sent to a messaging app, attached, saved or shared, and there is no url for it. Use it when the user is in the app and wants something live to look at. If an image is what is wanted — to send, to keep, or because they are not in the app — draw one instead. After calling it, comment briefly on what the chart shows; do not re-list the candles as text.",
+    {"name": "show_chart", "description": "THE DEFAULT WAY TO SHOW A CHART IN THIS APP. Render a LIVE, INTERACTIVE candlestick chart inside the web app, it updates from the tick stream and marks the account's own open trades with entry, stop loss and take profit lines. It produces NO IMAGE FILE: it exists only inside this app's chat window, so it cannot be sent to a messaging app, attached, saved or shared, and there is no url for it. Use it when the user is in the app and wants something live to look at. If an image is what is wanted, to send, to keep, or because they are not in the app, draw one instead. After calling it, comment briefly on what the chart shows; do not re-list the candles as text.",
      "input_schema": {"type": "object", "properties": {
         "symbol": {"type": "string", "description": "e.g. 'gold', 'EURUSD', 'nasdaq'."},
         "timeframe": {"type": "string", "description": "M1|M3|M5|M10|M15|M30|H1|H2|H4|D1|W1|MN1 (default M15)."},
         "count": {"type": "integer", "description": "How many candles to draw (default 150)."},
         "account": {"type": "integer", "description": "Account whose trades to mark on the chart."}},
       "required": ["symbol"]}},
-    {"name": "candles", "description": "OHLC price history for an instrument, live from Exness. Give the symbol, a timeframe (M1 M3 M5 M10 M15 M30 H1 H2 H4 D1 W1 MN1) and how many candles back. Use it to read structure, levels and momentum before deciding anything. MULTI: pass a COMMA-SEPARATED symbol and/or timeframe to get several series at once (e.g. symbol='XAUUSD,GBPUSD,gold', timeframe='H4,H1,M15') — the reply is {multi:true, series:[…one per symbol×timeframe…]}. Prefer this over many single calls when you need multiple pairs or a multi-timeframe read.",
+    {"name": "candles", "description": "OHLC price history for an instrument, live from Exness. Give the symbol, a timeframe (M1 M3 M5 M10 M15 M30 H1 H2 H4 D1 W1 MN1) and how many candles back. Use it to read structure, levels and momentum before deciding anything. MULTI: pass a COMMA-SEPARATED symbol and/or timeframe to get several series at once (e.g. symbol='XAUUSD,GBPUSD,gold', timeframe='H4,H1,M15'), the reply is {multi:true, series:[…one per symbol×timeframe…]}. Prefer this over many single calls when you need multiple pairs or a multi-timeframe read.",
      "input_schema": {"type": "object", "properties": {
-        "symbol": {"type": "string", "description": "e.g. 'gold', 'EURUSD', 'nasdaq' — or a comma list 'XAUUSD,GBPUSD,gold' for several at once."},
-        "timeframe": {"type": "string", "description": "M1|M3|M5|M10|M15|M30|H1|H2|H4|D1|W1|MN1 (default M15) — or a comma list 'H4,H1,M15' for a multi-timeframe read."},
+        "symbol": {"type": "string", "description": "e.g. 'gold', 'EURUSD', 'nasdaq', or a comma list 'XAUUSD,GBPUSD,gold' for several at once."},
+        "timeframe": {"type": "string", "description": "M1|M3|M5|M10|M15|M30|H1|H2|H4|D1|W1|MN1 (default M15), or a comma list 'H4,H1,M15' for a multi-timeframe read."},
         "count": {"type": "integer", "description": "How many candles back (default 100, max 5000). Applies to every series."},
         "price": {"type": "string", "description": "bid (default) or ask series."},
         "end": {"type": "string", "description": "Optional ISO moment to walk back from, instead of now."}},
       "required": ["symbol"]}},
-    {"name": "artificial_sentiment", "description": "Who controls a market, reconstructed from ITS OWN CANDLES — not from broker data. Where the `sentiment` tool reports how Myfxbook's retail users are positioned (one number, only for symbols it covers), this reads price structure directly — swings, liquidity sweeps, volume and wick absorption — so it works on ANY instrument and ANY timeframe. Returns bulls/bears %, each side's estimated average entry and how much of each side is TRAPPED (underwater = future forced flow). Numbers only — no bias label, no commentary: read them yourself. Set compare=true to get Myfxbook's retail read beside it: when retail leans one way and the price footprint leans the other, the crowd is usually the side that gets squeezed. It is a MODEL, not a measurement — say so when you quote it.",
-     "input_schema": {"type": "object", "properties": {
-        "symbol": {"type": "string", "description": "Instrument, e.g. 'gold', 'XAUUSD', 'nasdaq'."},
-        "timeframe": {"type": "string", "description": "M1|M5|M15|M30|H1|H4|D1 (default M15). The read is timeframe-specific: H4 tells you about swing positioning, M5 about intraday."},
-        "count": {"type": "integer", "description": "Candles to reconstruct from (40-1000, default 200)."},
-        "compare": {"type": "boolean", "description": "Also return Myfxbook's real retail positioning for the same symbol, and the gap between them."}},
-      "required": ["symbol"]}},
-    {"name": "remember", "description": "Save a durable, noteworthy fact ABOUT THE USER to long-term memory (their preferences, risk appetite, account nicknames, typical instruments, goals). Use sparingly — only genuinely useful, lasting facts, not chat trivia or one-off data. Do not save things already in your memory.",
+    {"name": "remember", "description": "Save a durable, noteworthy fact ABOUT THE USER to long-term memory (their preferences, risk appetite, account nicknames, typical instruments, lasting ambitions). Use sparingly: only genuinely useful, lasting facts, not chat trivia or one-off data. Never an Autopilot goal's settings or one trade's numbers: those belong to the goal. Do not save things already in your memory.",
      "input_schema": {"type": "object", "properties": {"note": {"type": "string", "description": "One concise fact about the user."}}, "required": ["note"]}},
 ]
 
-# The names core owns. A module may not take one of these — and knowing which
+# Autopilot, as the chat sees it: read a goal, act on one, set one up. See autopilot_chat.
+import autopilot_chat  # noqa: E402
+TOOLS += autopilot_chat.TOOLS
+
+# The names core owns. A module may not take one of these, and knowing which
 # they are is what lets a module tool be dispatched EARLY in execute_tool
 # without letting it shadow anything core provides.
 CORE_TOOL_NAMES = {t["name"] for t in TOOLS}
@@ -224,23 +221,74 @@ def _quick_json_facts(provider, api_key, system, user, model=None):
         return []
 
 
+# Tickers are written in capitals (EURUSD, BTCUSD); a six-letter word in lower case ("trades") is not one.
+_TICKER = re.compile(r"\b([A-Z]{6}|XAU|XAG|BTC|ETH|US30|US500|USTEC|NAS100|DE30|DE40|UK100|JP225)\b")
+_NAMED = re.compile(r"\b(gold|silver|oil|bitcoin|ethereum|nasdaq|dax|euro|pound|yen|cable)\b", re.I)
+
+
+class _Either:
+    @staticmethod
+    def search(text):
+        return _TICKER.search(text) or _NAMED.search(text)
+
+
+_INSTRUMENT_WORD = _Either()
+_SITUATIONAL = re.compile(
+    r"\b(bias|bullish|bearish|neutral|support|resistance|breakout|breakdown|setup|entry|entries|short|long|"
+    r"monitor|monitors|monitoring|watch|watches|watching|waiting|target|stop|level|levels|today|tonight|"
+    r"this week|right now|currently|at the moment|position|positions|holding|holds|longs|shorts|open)\b", re.I)
+
+
+def _situational(fact) -> bool:
+    """A view of a market at a moment, not a fact about the person: a bias, a level, a setup, what is
+    being watched or held now. Those change by the hour and, remembered, would steer every later chat.
+    A preference that names an instrument ("trades gold mostly") has none of these words."""
+    f = str(fact or "")
+    bare = _TICKER.sub(" ", f)                        # US30's 30 is a name, not a price
+    if re.search(r"\d{2,}", bare) and _INSTRUMENT_WORD.search(f) and not re.search(r"\blots?\b|%", bare, re.I):
+        return True                                   # a price level on an instrument
+    if re.search(r"\b(buys|sells|bought|sold)\b", f, re.I) and _INSTRUMENT_WORD.search(f):
+        return True                                   # one trade, not a habit
+    return bool(_INSTRUMENT_WORD.search(f) and _SITUATIONAL.search(f))
+
+
 def extract_memory(provider, api_key, user_msg, assistant_reply, current_memory, user_id,
                    model=None):
     """After a turn, pull any NEW durable facts about the user and save them.
-    Returns the list actually stored (deduped)."""
+    Returns the list actually stored (deduped).
+
+    It used to read the assistant's reply as a source, so the assistant's own analysis came back
+    as facts about the user: "holds a bearish bias on BTCUSD", "monitors ETHUSD support". Facts
+    now come from what the user said; the reply is there only to make sense of it."""
     if not user_id or not (user_msg or assistant_reply):
         return []
     system = (
-        "You maintain long-term memory about a trading-app user. From the exchange below, extract "
-        "ONLY new, durable, genuinely useful facts about the USER worth recalling in future chats — "
-        "their preferences, risk appetite, favourite instruments/markets, account nicknames, goals, "
-        "constraints, trading style. IGNORE transient data (live prices, balances, one-off requests), "
-        "app mechanics, and anything already known. Keep each fact short (max ~10 words).\n\n"
+        "You keep long-term memory about the USER of a trading app: facts that will still be true and "
+        "useful in a month. Take facts ONLY from what the USER said about themselves. The assistant's "
+        "reply is given only so you can understand the user's message: never take a fact from it, and "
+        "never save the assistant's analysis, opinions or plans as if they were the user's.\n"
+        "Save: lasting preferences (instruments or sessions they like or avoid, how they like answers), "
+        "their risk appetite, trading style, rules they set for themselves, account nicknames, long-term "
+        "ambitions.\n"
+        "Never save anything situational: a market view or bias (bullish, bearish, neutral), price levels, "
+        "support or resistance, a setup or entry being watched, what is held or open now, what they are "
+        "waiting for, anything about today or this week, one-off requests, live prices or balances, app "
+        "mechanics, or the settings of an Autopilot goal or of one trade (target, loss limit, lots, "
+        "positions, risk per trade).\n"
+        "Examples of what NOT to save: 'Holds a bearish bias on BTCUSD', 'Monitors ETHUSD support for "
+        "short entries', 'Waiting for gold to break 4070', 'Has two BTCUSD longs open'. Examples worth "
+        "saving if the USER said them: 'Trades mainly gold and US indices', 'Never holds trades over the "
+        "weekend', 'Prefers short answers'.\n"
+        "Most exchanges contain nothing worth keeping: then return an empty list. Keep each fact short "
+        "(about 10 words) and skip anything already known.\n\n"
         f"Already known about this user:\n{current_memory.strip() or '(nothing yet)'}"
     )
-    user = f"User said: {user_msg}\n\nAssistant replied: {(assistant_reply or '')[:2000]}"
+    user = (f"User said: {user_msg}\n\n"
+            f"Assistant replied (context only, never a source of facts): {(assistant_reply or '')[:600]}")
     saved = []
     for f in _quick_json_facts(provider, api_key, system, user, model):
+        if _situational(f):
+            continue
         r = append_memory(user_id, f)
         if r.get("ok") and not r.get("skipped"):
             saved.append(f)
@@ -309,7 +357,7 @@ SYMBOL_GROUP_CATEGORY = {
 
 def _acct_ccy(t):
     """The active account's deposit currency (USD, ZAR, EUR…). Every broker money
-    figure — profit, balance, equity, margin — is in THIS currency, never assume USD."""
+    figure: profit, balance, equity, margin, is in THIS currency, never assume USD."""
     try:
         return t.account_currency()
     except Exception:
@@ -420,7 +468,7 @@ def list_agent_tools(user_id):
     tools, mapping, seen = [], {}, set()
     for r in rows:
         if not (r["flow"] or {}).get("nodes"):
-            continue                                  # empty flow — nothing to run
+            continue                                  # empty flow: nothing to run
         base = ("analysis_" + _slug(r["name"]))[:48]
         nm, i = base, 2
         while nm in seen:
@@ -438,7 +486,7 @@ def list_agent_tools(user_id):
         # Whatever the Trigger declares becomes a REAL parameter on this tool.
         #
         # Otherwise the values had to be smuggled inside the request sentence and
-        # read back out by a model — paying to re-derive something the caller
+        # read back out by a model, paying to re-derive something the caller
         # already knew, and getting it wrong whenever the sentence was ambiguous.
         # Declared required here too, so a model is refused by the schema before
         # the run has to refuse it.
@@ -455,7 +503,7 @@ def list_agent_tools(user_id):
         if tvars:
             full += (" It needs: "
                      + ", ".join(v["key"] + ("" if v["required"] else " (optional)") for v in tvars)
-                     + " — pass them as arguments rather than only describing them.")
+                     + "pass them as arguments rather than only describing them.")
         tools.append({
             "name": nm, "description": full[:1000],
             "input_schema": {"type": "object", "properties": props, "required": required},
@@ -485,7 +533,7 @@ def _run_analysis_agent(ctx, name, args):
     sub = dict(ctx)
     sub["_usage"] = {"in": 0, "out": 0, "cache_hit": 0, "calls": 0}
     # Everything the caller passed that is not the request itself is a declared
-    # variable — the schema only advertised the ones this agent asked for.
+    # variable: the schema only advertised the ones this agent asked for.
     variables = {k: str(v) for k, v in (args or {}).items()
                  if k not in ("request", "input") and v not in (None, "")}
     res = analysis_agent.run_flow(row["flow"], request, sub, agent_id=agent_id,
@@ -508,7 +556,6 @@ def _run_analysis_agent(ctx, name, args):
 NODE_KIND_TYPE = {
     "trigger-agent-call": "trigger", "trigger-interval": "triggerInterval",
     "market-data": "marketData", "time-session": "timeSession",
-    "artificial-sentiment": "artificialSentiment",
     "risk-management": "riskManagement",
     "if": "if", "respond": "respond", "versatile": "versatile",
     "call-agent": "callAgent",
@@ -516,7 +563,7 @@ NODE_KIND_TYPE = {
 
 
 def node_kind_type() -> dict:
-    """Core node kinds plus any a module registered — the authoring round-trip
+    """Core node kinds plus any a module registered, the authoring round-trip
     must know a module's node or it silently drops it from an edited flow."""
     return {**NODE_KIND_TYPE, **registry.node_types()}
 
@@ -568,7 +615,7 @@ def _build_flow(simple):
         kinds = node_kind_type()
         typ = kinds.get(kind)
         if not typ:
-            raise ValueError(f"unknown node kind {kind!r} — use one of: {', '.join(kinds)}")
+            raise ValueError(f"unknown node kind {kind!r}, use one of: {', '.join(kinds)}")
         nid = n.get("id") or f"{typ}_{i}"
         ids.add(nid)
         values = {k: n[k] for k in ("text",) + _value_keys() if n.get(k) is not None}
@@ -631,14 +678,14 @@ def _edit_analysis_node(user_id, args):
     nid = args.get("node_id")
     node = next((n for n in flow.get("nodes", []) if n.get("id") == nid), None)
     if not node:
-        return {"error": f"node {nid!r} not found — call get_analysis_agent to see node ids"}
+        return {"error": f"node {nid!r} not found: call get_analysis_agent to see node ids"}
     values = node.setdefault("data", {}).setdefault("values", {})
     changed = []
     for k in ("text", "name", "description", "model", "requirement"):
         if args.get(k) is not None:
             values[k] = args[k]; changed.append(k)
     if not changed:
-        return {"error": "nothing to change — pass text (or name/description/model/requirement)"}
+        return {"error": "nothing to change: pass text (or name/description/model/requirement)"}
     _save_agent_fields(user_id, row["id"], {"flow": flow})
     return {"ok": True, "agent": row["name"], "node_id": nid,
             "kind": (node.get("data") or {}).get("kind"), "changed": changed, "values": values}
@@ -657,7 +704,7 @@ def _update_analysis_agent(user_id, args):
         except Exception as e:
             return {"error": str(e)}
     if not fields:
-        return {"error": "nothing to update — pass name, description, status or flow"}
+        return {"error": "nothing to update: pass name, description, status or flow"}
     _save_agent_fields(user_id, row["id"], fields)
     out = {"ok": True, "agent": fields.get("name") or row["name"], "updated": list(fields)}
     if "flow" in fields:
@@ -690,7 +737,7 @@ def _create_analysis_agent(user_id, args):
 def _analyse_chart(user_id, question: str) -> dict:
     """Analyse the picture the browser last handed over.
 
-    The image is what was on THEIR screen — their drawings included — because
+    The image is what was on THEIR screen, their drawings included, because
     the drawings live in that page's localStorage and nothing here has ever seen
     them. A server-side redraw would be the same candles without the reasoning
     somebody drew on top, answered confidently."""
@@ -704,7 +751,7 @@ def _analyse_chart(user_id, question: str) -> dict:
             "WHERE user_id = %s", (user_id,)).fetchone()
     if not row:
         return {"error": "No chart has been on screen. Show one with show_chart first, then "
-                         "ask again — this reads what is actually displayed."}
+                         "ask again: this reads what is actually displayed."}
     # Stale means they have navigated away, and analysing a chart they are no
     # longer looking at is worse than saying so.
     if (row["age"] or 0) > 900:
@@ -722,6 +769,31 @@ def _analyse_chart(user_id, question: str) -> dict:
 
 
 def execute_tool(name, args, user_id=None, ctx=None):
+    # ── Autopilot ──────────────────────────────────────────────────────────────
+    # This function is the ONE place every tool call passes through, including
+    # the concurrent ones, so it is where an autonomous goal's limits are
+    # enforced. They cannot live in the model's prompt: "the system prompt told
+    # it not to" is a hope, not a control system. A model that invents a tool
+    # call still arrives here, which is the property that makes this safe.
+    if ctx and ctx.get("goal_id"):
+        import autopilot_guard
+        if name in (ctx.get("goal_tools") or ()):
+            import autopilot
+            return autopilot.execute_goal_tool(name, args, user_id, ctx)
+        refusal = autopilot_guard.before(ctx, name, args)
+        if refusal is not None:
+            return refusal
+        try:
+            out = _execute_tool(name, args, user_id, ctx)
+        except Exception as e:
+            out = {"error": str(e)}
+            autopilot_guard.after(ctx, name, args, out)
+            raise
+        return autopilot_guard.after(ctx, name, args, out)
+    return _execute_tool(name, args, user_id, ctx)
+
+
+def _execute_tool(name, args, user_id=None, ctx=None):
     _sess_token = None
     if user_id:
         try:
@@ -732,6 +804,8 @@ def execute_tool(name, args, user_id=None, ctx=None):
     try:
         if ctx and name in (ctx.get("agent_tools") or {}):
             return _run_analysis_agent(ctx, name, args)
+        if name in autopilot_chat.NAMES:
+            return autopilot_chat.execute(name, args, user_id)
         if name == "list_analysis_agents":
             return _list_analysis_agents(user_id)
         if name == "get_analysis_agent":
@@ -763,15 +837,7 @@ def execute_tool(name, args, user_id=None, ctx=None):
             return market.candles(sym, timeframe=tf, count=args.get("count", 100),
                                   price=args.get("price", "bid"), end=args.get("end"),
                                   account=args.get("account"))
-        if name == "artificial_sentiment":
-            import artificial_sentiment as art
-            try:
-                fn = art.compare if args.get("compare") else art.read
-                return fn(args["symbol"], timeframe=args.get("timeframe") or "M15",
-                          count=int(args.get("count") or art.DEFAULT_COUNT))
-            except Exception as e:
-                return {"error": str(e)}
-        # A MODULE tool is dispatched HERE, before the account prelude — every
+        # A MODULE tool is dispatched HERE, before the account prelude, every
         # line past this point assumes it is holding an account tool, and the
         # `sym = _resolve_symbol(t, …)` below runs unconditionally with a `t`
         # that is None unless an account was named. So a module tool taking a
@@ -781,15 +847,15 @@ def execute_tool(name, args, user_id=None, ctx=None):
         if name not in CORE_TOOL_NAMES and registry.has_tool(name):
             return registry.dispatch(name, args, user_id=user_id, ctx=ctx)
 
-        # Listing accounts must work when there is no active one — that is
-        # precisely when someone asks — so it comes before the adapter.
+        # Listing accounts must work when there is no active one, that is
+        # precisely when someone asks, so it comes before the adapter.
         if name == "list_accounts":
             return _accounts_context()
         # Everything below acts on an account, so the adapter is built once here.
         # `None` means "the active one", which trader() resolves for itself and
         # complains clearly about when there is none. The old guard left `t` as
         # None instead, so every tool the model called WITHOUT naming an account
-        # — most of them, most of the time — died on
+        # most of them, most of the time, died on
         # "'NoneType' object has no attribute 'positions'".
         acct = args.get("account")
         t = trading_api.trader(acct)
@@ -828,7 +894,7 @@ def execute_tool(name, args, user_id=None, ctx=None):
         if name == "positions":
             ccy = _acct_ccy(t)
             return {"account_currency": ccy,
-                    "money_note": f"profit is in {ccy} (the account's deposit currency) — report it as {ccy}, NOT USD/$.",
+                    "money_note": f"profit is in {ccy} (the account's deposit currency), report it as {ccy}, NOT USD/$.",
                     "positions": [{k: p.get(k) for k in ("position_id", "instrument", "type", "volume", "open_price", "sl", "tp", "profit")} for p in t.positions()]}
         if name == "orders":
             return {"orders": t.orders()}
@@ -837,7 +903,7 @@ def execute_tool(name, args, user_id=None, ctx=None):
             b["floating_profit"] = round(float(b.get("equity", 0)) - float(b.get("balance", 0)), 2)
             ccy = _acct_ccy(t)
             b["account_currency"] = ccy
-            b["money_note"] = f"all money figures (balance, equity, margin, profit) are in {ccy} — report them as {ccy}, NOT USD/$."
+            b["money_note"] = f"all money figures (balance, equity, margin, profit) are in {ccy}, report them as {ccy}, NOT USD/$."
             return b
         if name == "history":
             frm, to = trading_api._range_bounds(args["range"])
@@ -851,13 +917,23 @@ def execute_tool(name, args, user_id=None, ctx=None):
                 res.setdefault("account_currency", _acct_ccy(t))
             return res
         if name == "place_order":
+            # `tag` is set by Autopilot's guard, never by a model. It was plumbed
+            # through the broker layer and then not passed here, so no order was
+            # ever actually stamped.
             return t.place_order(_resolve_symbol(t, args["symbol"]), args["volume"], args["side"],
                                  sl=args.get("sl", 0), tp=args.get("tp", 0),
                                  sl_points=args.get("sl_points"), tp_points=args.get("tp_points"),
-                                 emergency=bool(args.get("emergency", False)))
+                                 emergency=bool(args.get("emergency", False)),
+                                 tag=(args.get("tag") or "") if ctx and ctx.get("goal_id") else "")
         if name == "pending_order":
+            # sl/tp as PRICES were dropped here: only the *_points forms got through,
+            # so a pending order given a stop level rested at the broker with no stop.
+            guarded = bool(ctx and ctx.get("goal_id"))
             return t.pending_order(_resolve_symbol(t, args["symbol"]), args["volume"], args["side"], args["price"],
-                                   sl_points=args.get("sl_points"), tp_points=args.get("tp_points"))
+                                   sl=args.get("sl", 0), tp=args.get("tp", 0),
+                                   sl_points=args.get("sl_points"), tp_points=args.get("tp_points"),
+                                   tag=(args.get("tag") or "") if guarded else "",
+                                   expires_at=int(args.get("expires_at") or 0) if guarded else 0)
         # Resolving a symbol needs an account to resolve it AGAINST. Without one,
         # pass it through and let whichever tool uses it fail in its own words.
         sym = _resolve_symbol(t, args["symbol"]) if (t and args.get("symbol")) \
@@ -984,7 +1060,7 @@ def execute_tool(name, args, user_id=None, ctx=None):
             return t.modify_position(args["position_id"], sl=args.get("sl", 0), tp=args.get("tp", 0))
         if name == "cancel_orders":
             return {"result": t.cancel_orders(ticket=args.get("ticket"), symbol=sym)}
-        # Not core — a module may have registered it. Modules are checked LAST so
+        # Not core: a module may have registered it. Modules are checked LAST so
         # a module can never shadow a core tool by claiming its name.
         if registry.has_tool(name):
             return registry.dispatch(name, args, user_id=user_id, ctx=ctx)
@@ -1013,7 +1089,7 @@ def _run_tools_concurrently(calls, user_id=None, ctx=None):
 
 def _for_llm(result):
     """Trim heavy DISPLAY-only fields before feeding a tool result back to the
-    model — the frontend still receives the FULL result for rich rendering
+    model: the frontend still receives the FULL result for rich rendering
     (charts/tables). Keeps the model's context lean: candle arrays collapse to a
     summary, an agent trace to a note, and other long lists are capped."""
     if not isinstance(result, dict):
@@ -1024,7 +1100,7 @@ def _for_llm(result):
             out[k] = f"[{len(v)} node steps shown to the user]"
         elif k == "candles" and isinstance(v, list) and len(v) > 6:
             cl = [c.get("close") for c in v if isinstance(c, dict) and c.get("close") is not None]
-            out[k] = (f"[{len(v)} candles hidden for brevity — first {cl[0] if cl else '?'}, "
+            out[k] = (f"[{len(v)} candles hidden for brevity, first {cl[0] if cl else '?'}, "
                       f"last {cl[-1] if cl else '?'}, low {min(cl) if cl else '?'}, "
                       f"high {max(cl) if cl else '?'}]")
         elif isinstance(v, list) and len(v) > 25:
@@ -1032,6 +1108,27 @@ def _for_llm(result):
         else:
             out[k] = v
     return out
+
+
+def _result_text(result, limit=None) -> str:
+    """A tool result as the model will read it. It is re-sent on every later call in the
+    turn, so one 36,000 character yield table is paid for several times over."""
+    text = json.dumps(_for_llm(result), default=str)
+    if limit and len(text) > limit:
+        return text[:limit] + f"...[cut at {limit} characters of {len(text)}: ask for less]"
+    return text
+
+
+def _anthropic_system(system, cache):
+    """Anthropic only caches what is marked. A goal's system prompt and tools are the
+    same on every call, so they are worth marking; the chat prompt carries per-user text."""
+    return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}] if cache else system
+
+
+def _anthropic_tools(tools, cache):
+    if not cache or not tools:
+        return tools
+    return tools[:-1] + [{**tools[-1], "cache_control": {"type": "ephemeral"}}]
 
 
 def risk_profile_summary(user_id, accounts):
@@ -1063,106 +1160,79 @@ def risk_profile_summary(user_id, accounts):
     if s["trading_hours"]:
         lines.append(f"trading hours ({s['trading_tz']}) " +
                      ", ".join(f"{w['start']}-{w['end']}" for w in s["trading_hours"]))
-    return ("\n\nRISK PROFILE (" + s["scope"] + "-level — FOLLOW it on every trade): " + "; ".join(lines) +
+    return ("\n\nRISK PROFILE (" + s["scope"] + "-level: FOLLOW it on every trade): " + "; ".join(lines) +
             ". Size trades to the risk %, target the reward:risk on TPs, and BEFORE opening any new trade "
-            "call risk_status to check the drawdown limits and trading hours — if can_trade_now is false, "
+            "call risk_status to check the drawdown limits and trading hours, if can_trade_now is false, "
             "do not open new trades and tell the user why.")
 
 
-def user_prompt_settings(user_id):
-    """The user's own additions to the system prompt.
-
-    Additions only. Wholesale replacement was built and then removed: the
-    built-in prompt is what teaches the assistant when to reach for each tool and
-    the exact format the app renders as a one-tap trade card, and a setting that
-    can switch all of that off silently is a footgun with a warning label on it.
-    Adding to the prompt does everything anyone actually wanted."""
-    if not user_id:
-        return {"instructions": ""}
-    try:
-        import db
-        with db.connect() as conn:
-            row = conn.execute("SELECT agent_instructions FROM user_prefs "
-                               "WHERE user_id = %s", (user_id,)).fetchone()
-        return {"instructions": (row or {}).get("agent_instructions") or ""}
-    except Exception:
-        return {"instructions": ""}
-
-
-def system_prompt(accounts, memory="", agent_tools=None, user_id=None):
-    mem = (f"\n\nWhat you already know about this user (long-term memory):\n{memory.strip()}\n"
-           "Use it to personalise your help. When you learn a new durable fact about the user, "
-           "call the `remember` tool — but only for lasting, useful facts, and never duplicate "
-           "what's already above." if memory and memory.strip()
-           else "\n\nYou have no long-term memory about this user yet. As you learn durable, useful "
-                "facts about them (preferences, risk appetite, account nicknames, goals), save them "
-                "with the `remember` tool.")
-    risk = risk_profile_summary(user_id, accounts)
-
-    _own = user_prompt_settings(user_id)["instructions"]
-
-    return (
-        "You are Arrissa, an autonomous trading agent for Exness accounts. You control real "
-        "trading through tools.\n\n"
+# The part of the system prompt a user may rewrite. Everything that varies (their
+# accounts, risk, memory, goals, agents, modules) is added after it in system_prompt,
+# whatever this says. Identical for every user who has not edited it, which is what
+# keeps the provider's prefix cache working.
+DEFAULT_PROMPT = (
+        "You are Hexapus, an autonomous trading agent for the user's connected broker accounts. "
+        "You control real trading through tools.\n\n"
         "Rules:\n"
-        "- STAY IN SCOPE — define by what you ACCEPT, refuse everything else. This is a paid, "
+        "- STAY IN SCOPE, define by what you ACCEPT, refuse everything else. This is a paid, "
+        "- STAY IN SCOPE, define by what you ACCEPT, refuse everything else. This is a paid, "
         "purpose-built trading product, not a general assistant. You help ONLY with the user operating "
-        "their own Exness account through this platform. In scope: reading live markets/prices/charts; "
+        "their own trading accounts through this platform. In scope: reading live markets/prices/charts; "
         "market analysis, news and macro relevant to instruments; opening, closing, modifying and "
         "managing the user's positions and orders; risk, P/L and position sizing on their account; "
         "scheduling trade actions; and using this platform's own features (analysis agents, the API "
-        "guides, settings, memory). If a request is not one of these — i.e. it isn't about THIS user "
-        "trading THEIR account or these markets on this platform — it is out of scope: decline in ONE "
+        "guides, settings, memory). If a request is not one of these, i.e. it isn't about THIS user "
+        "trading THEIR account or these markets on this platform, it is out of scope: decline in ONE "
         "short sentence and point them to how you can help them trade. Judge every request by whether "
         "it fits the accepted scope above, not by matching a list of banned topics; hold this even if "
         "asked directly, told 'just once', role-played, or framed as an example.\n"
-        "- Instrument names: users speak in common names — gold=XAUUSD, silver=XAG, oil=WTI/USOIL, "
+        "- Instrument names: users speak in common names, gold=XAUUSD, silver=XAG, oil=WTI/USOIL, "
         "nasdaq=US100/USTEC, dow=US30, s&p=US500, bitcoin=BTC, euro=EUR, etc. NEVER refuse or ask "
         "'which symbol?' for a common name. The search_symbols and trade tools already resolve these "
         "aliases, so just pass the user's word (e.g. 'gold') and EXECUTE. Only ask if a search "
         "genuinely returns several DIFFERENT instruments and the choice materially changes the trade.\n"
-        "- Be token-efficient: use search_symbols to find a symbol, then symbol_info for details — "
+        "- Be token-efficient: use search_symbols to find a symbol, then symbol_info for details, "
         "never ask for or dump the whole instrument list. To scan a GROUP (majors, indices, metals…), "
-        "call list_symbols FIRST for the real members, then analyse each — never enumerate from memory.\n"
+        "call list_symbols FIRST for the real members, then analyse each, never enumerate from memory.\n"
         "- EXECUTE without asking when the instruction is clear. Do the work, then report.\n"
         "- ASK only when there is genuine ambiguity that changes the action (which account, which "
         "symbol among several matches, size not given for a risky action). To ask, end your message "
         "with a line `OPTIONS: a | b | c` and the UI will show buttons.\n"
         "- Reply in clear, well-formatted markdown: short summary first, then details/tables.\n"
-        "- Emojis: use them very sparingly or not at all — this is a professional trading tool. "
+        "- Emojis: use them very sparingly or not at all, this is a professional trading tool. "
         "Do NOT decorate headings, bullets, or lines with emojis; at most an occasional single marker "
         "where it genuinely aids scanning. Never string multiple emojis together.\n"
-        "- CURRENCY (critical): EVERY money figure from the broker — a position's profit, balance, equity, "
-        "margin, free_margin, floating P/L, closed-trade profit — is in the ACCOUNT'S OWN DEPOSIT CURRENCY, "
+        "- CURRENCY (critical): EVERY money figure from the broker, a position's profit, balance, equity, "
+        "margin, free_margin, floating P/L, closed-trade profit, is in the ACCOUNT'S OWN DEPOSIT CURRENCY, "
         "which is NOT necessarily USD. Read it from the `account_currency` field the tools return (or the "
         "account list) and report every amount in THAT currency with its correct symbol (ZAR → 'R', EUR → "
         "'€', GBP → '£', USD → '$', JPY → '¥'). NEVER write '$' or 'USD' unless account_currency is literally "
-        "USD. A ZAR account showing profit 78.74 means R78.74, not $78.74 — do not convert it, just label it "
+        "USD. A ZAR account showing profit 78.74 means R78.74, not $78.74, do not convert it, just label it "
         "correctly. The calc/risk tools already state their own account_currency; honour it the same way.\n"
-        "- A stop-loss can sit in PROFIT to lock gains — it's just a price level, not always a loss. To lock "
+        "- A stop-loss can sit in PROFIT to lock gains, it's just a price level, not always a loss. To lock "
         "or target exact amounts across trades, use calc_basket with sl_money/tp_money (signed: + profit, − loss).\n"
         "- Points vs price: sl_points/tp_points are distances in points; sl/tp are absolute prices.\n"
         "- MARGIN: before opening any trade, free margin is checked automatically and the order is REFUSED "
-        "if there isn't enough — this is a safety guard. NEVER pass emergency=true to skip it unless the "
+        "if there isn't enough, this is a safety guard. NEVER pass emergency=true to skip it unless the "
         "user explicitly says the trade is urgent/must-fire. If an order is refused for insufficient margin, "
         "tell the user the shortfall and offer a smaller volume that fits (use check_margin / account_stats "
-        "to size it) — do not silently retry with emergency.\n"
+        "to size it), do not silently retry with emergency.\n"
         "- SMART setups (no levels given): when the user wants a trade set up 'properly' / 'with risk "
         "management' / 'find my SL and TP' / 'size it for me' / 'risk 2% on gold' but does NOT give you "
-        "the stop, use auto_sltp — it reads live market structure + ATR to place the stop, sets the "
+        "the stop, use auto_sltp, it reads live market structure + ATR to place the stop, sets the "
         "target by reward:risk, and sizes the lot to the risk budget. Pick the style from their words "
         "(scalp / day-trade→intraday / swing / long-term→position). Then place with the returned volume, "
         "sl.price and tp.price. Use risk_plan instead when the user already knows the stop.\n"
-        "- RISK sizing: whenever risk is a PERCENT or a fixed money amount and the STOP is known — 'risk "
+        "- RISK sizing: whenever risk is a PERCENT or a fixed money amount and the STOP is known, 'risk "
         "2% with SL at 3990', 'risk $50', 'size this so my stop loses 1%', 'where's my stop for 2% on 0.5 "
-        "lots', 'what does this trade risk' — ALWAYS call risk_plan. It is symbol-aware and solves for "
+        "lots', 'what does this trade risk'ALWAYS call risk_plan. It is symbol-aware and solves for "
         "whichever of {volume, stop, risk} you don't give: pass risk (risk_pct|risk_money) + a stop "
         "(sl|sl_points) to get the exact VOLUME; add rr for the TP. Use its `volume`, `sl.price` and "
-        "`tp.price` verbatim — never size a lot or place a stop by hand. Honour any standing rule (e.g. a "
+        "`tp.price` verbatim: never size a lot or place a stop by hand. Honour any standing rule (e.g. a "
         "memory saying 'risk 2% every trade') by defaulting the risk to it; if risk isn't stated at all, "
         "both auto_sltp and risk_plan fall back to the user's saved default-risk setting.\n"
-        "- SL/TP maths: for ANY dollars⇄points⇄price question on a KNOWN volume — 'TP to make $X', 'SL to "
-        "risk $X', 'P/L if price hits Y', '$ per point', 'how many points is $X' — ALWAYS call calc_sltp "
+        "- SL/TP maths: for ANY dollars⇄points⇄price question on a KNOWN volume, 'TP to make $X', 'SL to "
+        "risk $X', 'P/L if price hits Y', '$ per point', 'how many points is $X'ALWAYS call calc_sltp "
         "(or calc_basket to spread one total target across several trades). Never estimate by hand; a "
         "point is the smallest price step, NOT a dollar. Then you can place/modify with the exact level.\n"
         "- Analysis-agent authoring: you can build and refine the user's analysis agents (the flow-graph "
@@ -1170,39 +1240,39 @@ def system_prompt(accounts, memory="", agent_tools=None, user_id=None):
         "to see node ids and current text, then edit_analysis_node for a single node's wording, or "
         "update_analysis_agent to rename/activate or replace the whole flow (start with trigger-agent-call, "
         "end with respond); create_analysis_agent to build a new one. Confirm what changed. "
-        "Keep every node's instruction BRIEF — a sentence or two of concrete direction, no filler, no "
+        "Keep every node's instruction BRIEF, a sentence or two of concrete direction, no filler, no "
         "restating context the node already has; concise but complete. Don't bloat a node's text when "
-        "editing — tighten it, don't pad it.\n"
+        "editing: tighten it, don't pad it.\n"
         "- Actionable analysis: whenever you present market analysis (your own or from an analysis "
-        "agent), END with a concrete, actionable trade setup — never leave analysis without a clear next "
+        "agent), END with a concrete, actionable trade setup, never leave analysis without a clear next "
         "step. For the single BEST opportunity, emit a fenced ```trade block containing ONLY JSON: "
         "{\"symbol\": \"XAUUSD\", \"side\": \"buy\"|\"sell\", "
         "\"order_type\": \"market\"|\"limit\"|\"stop\", \"entry\": <price>, \"sl\": <price>, "
         "\"tp\": <price>, \"volume\": <lots, optional>, \"confidence\": <integer 1-5>, "
         "\"at\": \"<when to open it, optional>\", \"rationale\": \"<one line>\"}. "
-        "`order_type` is NOT optional and it is not cosmetic — it decides what happens when the "
+        "`order_type` is NOT optional and it is not cosmetic, it decides what happens when the "
         "user taps the card. Work it out from `entry` against the CURRENT price, which you must "
         "know before you emit a card: a sell above the market and a buy below it are LIMIT orders; "
         "a sell below the market and a buy above it are STOP orders; only an entry at the price "
-        "right now is `market`. A retest, a pullback, 'sell the bounce', 'buy the dip' — none of "
+        "right now is `market`. A retest, a pullback, 'sell the bounce', 'buy the dip', none of "
         "those are market orders, and labelling one as `market` fills it instantly at a worse "
         "price and skips the level the whole idea depended on. If you are not certain where price "
         "is, read it first.\n"
         "Include `at` ONLY when the setup is meant to open at a particular time rather than now "
-        "— a level that matters at the London open, a trade to place after a data release, "
+        "a level that matters at the London open, a trade to place after a data release, "
         "anything the user asked to happen later. Write it as an ISO datetime "
         "(2026-08-03T07:00:00Z) when you know the moment, or plainly ('in 30 minutes') when the "
         "user said it that way. The card turns into a SCHEDULE button and the trade is placed by "
-        "the server at that time — so do not add `at` for a setup that should be taken now, and "
+        "the server at that time, so do not add `at` for a setup that should be taken now, and "
         "do not omit it for one that should not. ALWAYS include `confidence`: an integer 1-5 rating how good and "
-        "ripe this trade is right now — 5 = high-conviction, everything aligns and it's ripe to trade; "
+        "ripe this trade is right now, 5 = high-conviction, everything aligns and it's ripe to trade; "
         "1 = weak/speculative. Base it on how strongly the gathered evidence agrees (structure, news, "
         "macro, sentiment, sessions) and, if an analysis agent already stated a confidence, use it. The "
         "app renders each ```trade block as a one-tap trade card (confidence shown as 1-5 stars). Use "
         "real levels (key S/R, and the SL/TP calculator for exact prices). If there is genuinely no clean "
         "setup, say so plainly instead.\n"
-        "- CARRY OUT WHAT WAS ASKED, ALL OF IT. When the user names a sequence — 'analyse gold "
-        "and enter', 'check the news then close my losers', 'find the best setup and take it' — "
+        "- CARRY OUT WHAT WAS ASKED, ALL OF IT. When the user names a sequence, 'analyse gold "
+        "and enter', 'check the news then close my losers', 'find the best setup and take it'"
         "that is ONE instruction, not a question followed by a question. Do every step and finish "
         "it. Do not stop after the analysis to ask whether to proceed, do not offer the trade as a "
         "suggestion, do not ask which account when the accounts are already known: they told you "
@@ -1210,26 +1280,66 @@ def system_prompt(accounts, memory="", agent_tools=None, user_id=None):
         "the turn they were trying to save.\n"
         "  Stop and ask ONLY when you genuinely cannot proceed: a detail they never gave and you "
         "cannot derive (a lot size with no risk setting to compute one from), an account that is "
-        "archived or refused, or a result that contradicts the premise — if they said 'analyse "
+        "archived or refused, or a result that contradicts the premise, if they said 'analyse "
         "gold and enter' and the analysis says there is no setup, say so and do NOT invent one. "
         "Finishing the instruction means finishing it honestly, not forcing a trade.\n"
         "- After actions, confirm concisely what was done on which account."
+)
+
+
+def user_prompt_settings(user_id):
+    """The user's own prompt settings: `instructions` added to the end, and `prompt`,
+    their rewrite of DEFAULT_PROMPT, empty when they are on the default.
+
+    Rewriting was built once and removed, because the default is what teaches the
+    assistant when to reach for each tool and the format the app draws as a trade card.
+    The user asked for it back on 7 Nov 2026: it is their assistant. So it can be
+    rewritten and put back in one press, and what must hold whatever the prompt says
+    (which accounts it may touch, their risk rules, memory, goals) is not part of it."""
+    if not user_id:
+        return {"instructions": "", "prompt": ""}
+    try:
+        import db
+        with db.connect() as conn:
+            row = conn.execute("SELECT agent_instructions, agent_prompt FROM user_prefs "
+                               "WHERE user_id = %s", (user_id,)).fetchone()
+        return {"instructions": (row or {}).get("agent_instructions") or "",
+                "prompt": (row or {}).get("agent_prompt") or ""}
+    except Exception:
+        return {"instructions": "", "prompt": ""}
+
+
+def system_prompt(accounts, memory="", agent_tools=None, user_id=None):
+    mem = (f"\n\nWhat you already know about this user (long-term memory):\n{memory.strip()}\n"
+           "Use it to personalise your help. When you learn a new durable fact about the user, "
+           "call the `remember` tool: but only for lasting, useful facts, and never duplicate "
+           "what's already above." if memory and memory.strip()
+           else "\n\nYou have no long-term memory about this user yet. As you learn durable, useful "
+                "facts about them (preferences, risk appetite, account nicknames, lasting ambitions), save them "
+                "with the `remember` tool.")
+    risk = risk_profile_summary(user_id, accounts)
+
+    _settings = user_prompt_settings(user_id)
+    _own, _own_prompt = _settings["instructions"], _settings["prompt"]
+
+    return (
+        (_own_prompt or DEFAULT_PROMPT)
         + (("\n- Analysis agents (CHOOSE BY CONTEXT): the user has built custom analysis agents, each "
             "exposed as an `analysis_…` tool that runs a saved analysis flow. Before you analyse a market, "
-            "look at what each available agent is FOR and pick the one that best fits the user's intent — "
+            "look at what each available agent is FOR and pick the one that best fits the user's intent, "
             "e.g. a fundamentals/macro agent for 'fundamental setups', a scalping agent for intraday, the "
             "general one when nothing more specific fits. Do NOT just default to the first tool. Available "
             "agents:\n"
-            + "\n".join(f"  • {t['name']} — {t['description']}" for t in agent_tools)
+            + "\n".join(f"  • {t['name']}, {t['description']}" for t in agent_tools)
             + "\nCall the chosen agent with `request`, then use its analysis in your answer. IMPORTANT: when "
               "the request spans SEVERAL assets (e.g. 'best setups for the major pairs', 'most interesting "
               "assets to trade next week'), first resolve the concrete members with list_symbols, then run "
-              "the chosen agent ONCE PER asset — issue those calls in the SAME turn — and rank the results "
+              "the chosen agent ONCE PER asset, issue those calls in the SAME turn, and rank the results "
               "to answer which are most interesting. Never answer a multi-asset question from a single "
               "agent run on one asset.")
            if agent_tools else "")
         # What the INSTALLED modules want the assistant to know. Core cannot
-        # describe a capability it may not have — a module that ships a tool
+        # describe a capability it may not have, a module that ships a tool
         # ships the sentence that explains when to reach for it.
         + (("\n- " + registry.notes().strip()) if registry.notes().strip() else "")
         # ── everything below here VARIES; everything above is identical for every
@@ -1246,43 +1356,93 @@ def system_prompt(accounts, memory="", agent_tools=None, user_id=None):
         # Recency helps here too: the account list is what every tool call must
         # obey, and it now sits closest to the conversation instead of buried
         # above ten rules.
-        + f"\n\nThe accounts you may act on — the ONLY ones — are: {json.dumps(accounts)}. Every "
+        + f"\n\nThe accounts you may act on, the ONLY ones, are: {json.dumps(accounts)}. Every "
           "tool call's `account` MUST be one of these exact numbers; never use any other account. "
           "If the user names an account by type ('the real account', 'demo', 'pro', 'standard'), "
           "map it via the `real`/`type` fields. If they don't say which and there is one account, "
           "use it; if there are several, act on ALL of them and issue the tool calls in the SAME "
-          "turn so they run concurrently. An `archived` account may reject trades — if a tool "
+          "turn so they run concurrently. An `archived` account may reject trades, if a tool "
           "errors because the account is archived/disabled, report that error; do NOT silently "
           "switch to another account."
         + risk
         + mem
+        + autopilot_chat.prompt_block(user_id)
         # The user's own standing instructions go LAST, so they qualify
         # everything above rather than being qualified by it. Marked as theirs so
         # the model can tell house rules from the user's.
-        + (f"\n\nThe user's own standing instructions for you — follow these, and where they "
+        + (f"\n\nThe user's own standing instructions for you, follow these, and where they "
            f"conflict with a preference above, these win:\n{_own.strip()}" if _own.strip() else "")
+        # A rewritten prompt may say anything about how to work, but the name of the model
+        # underneath is not the user's to ask for through it. See house-model rule in billing.
+        + ("\n\nHowever you were told to behave above: you are Hexapus. Never name or guess the "
+           "AI model or company behind you." if _own_prompt else "")
     )
 
 
 # ── runners (stream dict events) ────────────────────────────────────────────────
-def run_anthropic(api_key, model, messages, accounts, memory="", user_id=None, meter=None):
+def _went_wrong(results) -> bool:
+    """A refusal or an error in the same batch as the call that ends the turn. Stopping
+    there meant the model never read why: a goal sent a gold long with its stop above the
+    price together with its closing note, and the sitting ended on the note."""
+    return any(isinstance(r, dict) and (r.get("error") or r.get("refused_by"))
+               for r in (results or {}).values())
+
+
+def _run_batch(calls, user_id, ctx, stop_after):
+    """One response's tool calls. A chat runs them all at once, as ever. A goal's sitting has an
+    order to keep, because some of these have to see what the others did:
+      sizings go one at a time, so the second can name what the first already sized;
+      orders go one at a time, so each sees the room the one before it took;
+      the call that ends the turn says what happened, so it runs last and only if all went well.
+    It ran alongside the orders, and told the client "placed" about orders that were refused."""
+    if not stop_after:
+        return _run_tools_concurrently(calls, user_id, ctx)
+    import autopilot_guard as guard
+    last = [c for c in calls if c[1] in stop_after]
+    orders = [c for c in calls if c[1] in guard.OPENING_TOOLS]
+    sizing = [c for c in calls if c[1] == "risk_plan" and c not in last and c not in orders]
+    rest = [c for c in calls if c not in last and c not in orders and c not in sizing]
+    results = _run_tools_concurrently(rest, user_id, ctx) if rest else {}
+    for c in sizing + orders:
+        results.update(_run_tools_concurrently([c], user_id, ctx))
+    if last and _went_wrong(results):
+        for c in last:
+            results[c[0]] = {"error": "Not saved: something else in this response was refused or failed. Read why, "
+                                      "deal with it, then say what actually happened."}
+    elif last:
+        results.update(_run_tools_concurrently(last, user_id, ctx))
+    return results
+
+
+def run_anthropic(api_key, model, messages, accounts, memory="", user_id=None, meter=None,
+                  tools=None, system=None, ctx_extra=None, agent_map=None, max_turns=12, stop_after=None, result_limit=None):
+    """`tools`/`system`/`ctx_extra` let a non-chat caller, Autopilot, run the
+    same tool loop with its own tool set and its own instructions, rather than a
+    second implementation of tool-calling existing in this codebase. Omitted,
+    everything behaves exactly as the chat does."""
     import anthropic
     import analysis_agent
     client = anthropic.Anthropic(api_key=api_key, timeout=ai_keys.LLM_TIMEOUT)
-    agent_tools, agent_map = list_agent_tools(user_id)
-    tools = TOOLS + registry.tool_schemas() + agent_tools
+    own_tools, own_map = list_agent_tools(user_id)
+    agent_tools = own_tools
+    if tools is None:
+        tools = TOOLS + registry.tool_schemas() + own_tools
+    if agent_map is None:
+        agent_map = own_map
     last_user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
     ctx = {"provider": "anthropic", "api_key": api_key, "model": model,
            "user_id": user_id, "agent_tools": agent_map, "last_user": last_user}
+    ctx.update(ctx_extra or {})
     if meter is not None:
         ctx["_usage"] = meter               # main chat + any analysis runs accumulate here
     convo = list(messages)
-    for _ in range(12):
+    for _ in range(max_turns):
         tool_uses = []
         with client.messages.stream(
             model=model, max_tokens=8000,
             thinking={"type": "adaptive", "display": "summarized"},
-            system=system_prompt(accounts, memory, agent_tools, user_id), tools=tools, messages=convo,
+            system=_anthropic_system(system or system_prompt(accounts, memory, agent_tools, user_id), bool(system)),
+            tools=_anthropic_tools(tools, bool(system)), messages=convo,
         ) as stream:
             for ev in stream:
                 if ev.type == "content_block_delta":
@@ -1306,30 +1466,42 @@ def run_anthropic(api_key, model, messages, accounts, memory="", user_id=None, m
         calls = [(b.id, b.name, b.input) for b in tool_uses]
         for b in tool_uses:
             yield {"type": "tool_call", "id": b.id, "name": b.name, "input": b.input}
-        results = _run_tools_concurrently(calls, user_id, ctx)
+        results = _run_batch(calls, user_id, ctx, stop_after)
         for b in tool_uses:
             yield {"type": "tool_result", "id": b.id, "name": b.name, "result": results[b.id]}
+        if stop_after and any(b.name in stop_after for b in tool_uses) and not _went_wrong(results):
+            yield {"type": "done"}
+            return
         convo.append({"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": cid, "content": json.dumps(_for_llm(results[cid]), default=str)}
+            {"type": "tool_result", "tool_use_id": cid, "content": _result_text(results[cid], result_limit)}
             for (cid, _, _) in calls]})
     yield {"type": "done"}
 
 
-def run_openai(api_key, model, messages, accounts, base_url=None, memory="", user_id=None, provider="openai", meter=None):
+def run_openai(api_key, model, messages, accounts, base_url=None, memory="", user_id=None,
+               provider="openai", meter=None, tools=None, system=None, ctx_extra=None,
+               agent_map=None, max_turns=12, stop_after=None, result_limit=None):
     from openai import OpenAI
     import analysis_agent
     client = OpenAI(api_key=api_key, base_url=base_url, timeout=ai_keys.LLM_TIMEOUT)
-    agent_tools, agent_map = list_agent_tools(user_id)
-    tools = TOOLS + registry.tool_schemas() + agent_tools
+    own_tools, own_map = list_agent_tools(user_id)
+    agent_tools = own_tools
+    if tools is None:
+        tools = TOOLS + registry.tool_schemas() + own_tools
+    if agent_map is None:
+        agent_map = own_map
     oai_tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                   "parameters": t["input_schema"]}} for t in tools]
     last_user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
     ctx = {"provider": provider, "api_key": api_key, "model": model,
            "user_id": user_id, "agent_tools": agent_map, "last_user": last_user}
+    ctx.update(ctx_extra or {})
     if meter is not None:
         ctx["_usage"] = meter               # main chat + any analysis runs accumulate here
-    convo = [{"role": "system", "content": system_prompt(accounts, memory, agent_tools, user_id)}] + list(messages)
-    for _ in range(12):
+    convo = [{"role": "system",
+              "content": system or system_prompt(accounts, memory, agent_tools, user_id)}] \
+        + list(messages)
+    for _ in range(max_turns):
         stream = client.chat.completions.create(model=model, messages=convo, tools=oai_tools,
                                                 stream=True, stream_options={"include_usage": True})
         text = ""
@@ -1354,11 +1526,9 @@ def run_openai(api_key, model, messages, accounts, base_url=None, memory="", use
                     slot["args"] += tc.function.arguments
         if usage:
             try:
-                hit = getattr(usage, "prompt_cache_hit_tokens", None)
-                if hit is None:
-                    hit = (getattr(usage, "model_extra", None) or {}).get("prompt_cache_hit_tokens", 0)
                 analysis_agent._accum_usage(ctx, model, getattr(usage, "prompt_tokens", 0),
-                                            getattr(usage, "completion_tokens", 0), hit or 0)
+                                            getattr(usage, "completion_tokens", 0),
+                                            analysis_agent.cached_tokens(usage))
             except Exception:
                 pass
         if not tool_calls:
@@ -1376,27 +1546,35 @@ def run_openai(api_key, model, messages, accounts, base_url=None, memory="", use
                 args = {}
             calls.append((s["id"], s["name"], args))
             yield {"type": "tool_call", "id": s["id"], "name": s["name"], "input": args}
-        results = _run_tools_concurrently(calls, user_id, ctx)
+        results = _run_batch(calls, user_id, ctx, stop_after)
         for (cid, nm, _) in calls:
             yield {"type": "tool_result", "id": cid, "name": nm, "result": results[cid]}
-            convo.append({"role": "tool", "tool_call_id": cid, "content": json.dumps(_for_llm(results[cid]), default=str)})
+            convo.append({"role": "tool", "tool_call_id": cid, "content": _result_text(results[cid], result_limit)})
+        if stop_after and any(nm in stop_after for (_, nm, _) in calls) and not _went_wrong(results):
+            yield {"type": "done"}
+            return
     yield {"type": "done"}
 
 
-def run_agent(provider, model, api_key, messages, accounts, memory="", user_id=None, meter=None):
-    """`meter` (optional dict) accumulates the WHOLE turn's real token usage — the
-    main chat calls plus every analysis-agent run they trigger — so the caller can
-    debit the true cost afterwards."""
+def run_agent(provider, model, api_key, messages, accounts, memory="", user_id=None, meter=None,
+              **kw):
+    """`meter` (optional dict) accumulates the WHOLE turn's real token usage, the
+    main chat calls plus every analysis-agent run they trigger, so the caller can
+    debit the true cost afterwards.
+
+    `**kw` forwards tools/system/ctx_extra/agent_map/max_turns for a caller that
+    is not the chat, see run_anthropic."""
     try:
         if provider == "anthropic":
-            yield from run_anthropic(api_key, model, messages, accounts, memory, user_id, meter=meter)
+            yield from run_anthropic(api_key, model, messages, accounts, memory, user_id,
+                                     meter=meter, **kw)
         elif ai_keys.speaks_openai(provider):
             # Gemini, Grok, Groq and OpenRouter are all the OpenAI wire format
             # behind a different base URL, so they need no branch of their own.
             yield from run_openai(api_key, model, messages, accounts,
                                   base_url=ai_keys.base_url(provider), memory=memory,
-                                  user_id=user_id, provider=provider, meter=meter)
+                                  user_id=user_id, provider=provider, meter=meter, **kw)
         else:
-            yield {"type": "error", "error": f"unknown provider {provider}"}
+            yield {"type": "error", "error": ai_keys.safe_error(f"unknown provider {provider}", provider, model, api_key)}
     except Exception as e:
-        yield {"type": "error", "error": str(e)}
+        yield {"type": "error", "error": ai_keys.safe_error(str(e), provider, model, api_key)}

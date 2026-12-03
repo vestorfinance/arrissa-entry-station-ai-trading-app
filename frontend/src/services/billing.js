@@ -8,7 +8,7 @@ import { cachedCapabilities, capabilitiesChanged } from './capabilities.js'
 
 let _cache = null
 
-// A deployment that bills nobody has no /api/billing at all — the routes 404 by
+// A deployment that bills nobody has no /api/billing at all, the routes 404 by
 // design. Asking anyway is a 404 in the console on every page load, for an
 // answer we already hold. This is what an unmetered instance would say if it
 // had a billing endpoint: nothing is locked, because nothing is sold.

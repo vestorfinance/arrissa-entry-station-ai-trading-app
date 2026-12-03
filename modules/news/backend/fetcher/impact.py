@@ -138,7 +138,7 @@ _IMPACT_RES = {
 
 # Raw score is an additive tally. To present a bounded, cross-source-comparable
 # 0-100 value we divide by a saturation point and clamp. SATURATION is the sum of
-# the keyword categories (13) — the ceiling reachable from headline text alone.
+# the keyword categories (13), the ceiling reachable from headline text alone.
 # A raw score at or above it reads as "maximally impactful"; sources that also
 # have metadata bonuses simply clamp to 100. This neither understates strong
 # text-only news (13 -> 100, not /21) nor overstates weak news.
@@ -217,7 +217,7 @@ _USD_PRICED = ["DXY", "XAUUSD", "XAGUSD", "USOIL", "UKOIL", "XNGUSD", "BTCUSD", 
 def instruments_for_currency(ccy: str) -> list[str]:
     """Tickers a currency's economic data tends to move, derived dynamically
     from the curated symbol universe (FX pairs containing the currency, its
-    region index, and — for USD — dollar-priced commodities/crypto)."""
+    region index, and: for USD, dollar-priced commodities/crypto)."""
     ccy = (ccy or "").upper()
     if len(ccy) != 3:
         return []

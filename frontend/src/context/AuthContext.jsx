@@ -28,6 +28,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(() => {
+    api.forgetRemembered()   // the remembered account list and preferences go with the session
     setToken(null)
     setUser(null)
     localStorage.removeItem('auth_token')

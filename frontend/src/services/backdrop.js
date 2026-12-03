@@ -1,6 +1,6 @@
 // Backdrop-dismiss for modals, done right.
 //
-// A modal overlay should close when you click the dark backdrop — but NOT when a
+// A modal overlay should close when you click the dark backdrop, but NOT when a
 // drag that began inside the dialog (e.g. selecting input text) happens to release
 // on the backdrop. The browser fires that `click` on the overlay (the common
 // ancestor of press+release), so a naive `onClick={close}` closes the modal mid-

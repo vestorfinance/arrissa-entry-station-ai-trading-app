@@ -1,22 +1,16 @@
 import { useEffect, useState, useCallback } from 'react'
+import { confirmDialog } from '../components/AppDialog.jsx'
 import { Link } from 'react-router-dom'
 import { Wallet, Plug, Plus, Trash2, ShieldCheck, AlertTriangle, CheckCircle2, ExternalLink} from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
-import { useAuth } from '../context/AuthContext.jsx'
 import * as api from '../services/api.js'
 import { backdrop } from '../services/backdrop.js'
 import BrokerLogo, { useBrokers } from '../components/BrokerLogo.jsx'
-
-// Where somebody with no Exness account goes to open one. Named here rather
-// than inline so the two places that offer it cannot drift apart.
-const EXNESS_SIGNUP = 'https://one.exnessonelink.com/a/l5kqp6wwav'
-
-const DEMO_ALLOWED = new Set(['davidrichchild@gmail.com', 'egracemedia@gmail.com'])
+import Loader from '../components/Loader.jsx'
 
 export default function Accounts() {
-  const { user } = useAuth()
-  const allowDemo = user?.email && DEMO_ALLOWED.has(user.email)
-  const [data, setData] = useState(null)
+  // The accounts as they were last time, at once; refreshed straight after.
+  const [data, setData] = useState(() => api.peekAllAccounts())
   const [msg, setMsg] = useState(null)
   const [risk, setRisk] = useState(null)
 
@@ -35,13 +29,18 @@ export default function Accounts() {
   useEffect(() => { api.getRiskSettings().then(setRisk).catch(() => setRisk(null)) }, [])
 
   // Nudge: they have accounts but haven't configured any risk parameters yet.
-  const exAccts = (data?.exness?.accounts || []).filter((a) => !a.is_archived && a.platform === 'mt5')
-  const tlAccts = (data?.tradelocker?.connections || []).flatMap((c) => c.accounts || [])
-  const hasAccounts = exAccts.length > 0 || tlAccts.length > 0
+  // Counted across whatever brokers are installed, through the canonical
+  // `accounts` key every broker returns, naming them one by one here is how
+  // this line kept needing an edit per broker.
+  const hasAccounts = (data?.brokers || []).some(
+    (bid) => (data?.[bid]?.accounts || []).some((a) => !a.is_archived))
   const hasRisk = !!(risk && (risk.profile || (risk.accounts || []).length))
   const showNudge = hasAccounts && risk !== null && !hasRisk
 
-  const active = data?.active || { broker: 'exness', account: null }
+  // The server resolves which broker is active (the only installed one, when
+  // there is only one). Defaulting to a broker name here would be a guess that
+  // is wrong on any instance without that module installed.
+  const active = data?.active || { broker: null, account: null }
   const isActive = (broker, acc) =>
     active.broker === broker && String(active.account) === String(acc)
 
@@ -66,7 +65,7 @@ export default function Accounts() {
               <h2 className="card-title">Account management</h2>
               <p className="card-sub">
                 All your trading accounts across brokers. The <strong>active</strong> account
-                decides which broker protocol the app uses everywhere — trading, charts,
+                decides which broker protocol the app uses everywhere, trading, charts,
                 market data and live streaming.
               </p>
             </div>
@@ -80,7 +79,7 @@ export default function Accounts() {
                   <BrokerBadge broker={active.broker} /> · {active.account}
                 </span>
               ) : (
-                <span className="muted">No active account yet — connect one below.</span>
+                <span className="muted">No active account yet, connect one below.</span>
               )}
             </div>
           </div>
@@ -90,13 +89,13 @@ export default function Accounts() {
           <div className="risk-nudge">
             <div className="risk-nudge-main">
               {/* The icon belongs ON the heading's line, not centred against the
-                  whole two-line block — it labels the heading, not the card. */}
+                  whole two-line block: it labels the heading, not the card. */}
               <div className="risk-nudge-title">
                 <span className="risk-nudge-icon"><ShieldCheck size={18} strokeWidth={1.9} /></span>
                 Set your risk parameters
               </div>
               <div className="risk-nudge-sub">
-                You've added accounts — now set how much to risk per trade, your reward:risk, daily/weekly/monthly
+                You've added accounts: now set how much to risk per trade, your reward:risk, daily/weekly/monthly
                 drawdown limits and trading hours. Until you do, trades default to 2% risk.
               </div>
             </div>
@@ -104,19 +103,22 @@ export default function Accounts() {
           </div>
         )}
 
-        {/* Exness is a module. The server lists the brokers it actually has, so
-            an instance without it shows no Exness card rather than a card that
-            can only ever fail. */}
-        {(data?.brokers || ['exness']).includes('exness') && (
-          <ExnessSection
-            data={data} allowDemo={allowDemo} isActive={isActive}
+
+        {/* The MetaTrader Gateway reaches any MT5 broker, Exness included,
+            over the terminal protocol, so it is listed like any other broker
+            and appears only when the server says it is installed. */}
+        {data === null && <Loader label="Loading your accounts" />}
+
+        {(data?.brokers || []).includes('metatrader') && (
+          <MetaTraderSection
+            data={data} isActive={isActive}
             onActive={makeActive} onChange={load} setMsg={setMsg}
           />
         )}
 
-        {/* Same rule as Exness: TradeLocker is a module, so its card appears
-            only when the server says that broker is actually installed. */}
-        {(data?.brokers || ['tradelocker']).includes('tradelocker') && (
+        {/* Same rule: TradeLocker is a module, so its card appears only when
+            the server says that broker is actually installed. */}
+        {data !== null && (data?.brokers || ['tradelocker']).includes('tradelocker') && (
           <TradeLockerSection
             data={data} isActive={isActive}
             onActive={makeActive} onChange={load} setMsg={setMsg}
@@ -135,7 +137,7 @@ export default function Accounts() {
  * broker should be able to keep four of them out of reach of software that
  * places trades.
  *
- * `available === null` means never chosen — everything is ticked, because a user
+ * `available === null` means never chosen, everything is ticked, because a user
  * who has not opened this page has not opted out of anything.
  */
 function AvailableToggle({ account, available, allAccounts, onChange }) {
@@ -147,7 +149,7 @@ function AvailableToggle({ account, available, allAccounts, onChange }) {
     setBusy(true)
     try {
       // From "never chosen" everything is available, so the FIRST untick means
-      // "all of them except this one" — the user is removing one account, not
+      // "all of them except this one", the user is removing one account, not
       // selecting one. Starting from an empty list would silently switch off
       // every other account they own.
       const base = list === null ? allAccounts.map(String) : list
@@ -159,7 +161,7 @@ function AvailableToggle({ account, available, allAccounts, onChange }) {
 
   return (
     <label className={'avail' + (on ? ' avail--on' : '')} title={
-      on ? 'Available to this app — untick to keep it out of reach'
+      on ? 'Available to this app, untick to keep it out of reach'
          : 'Not available to this app'}>
       <input type="checkbox" checked={on} disabled={busy} onChange={toggle} />
       <span>Available</span>
@@ -168,7 +170,7 @@ function AvailableToggle({ account, available, allAccounts, onChange }) {
 }
 
 function BrokerBadge({ broker }) {
-  // The name comes from the broker module, not from a map in here — core has no
+  // The name comes from the broker module, not from a map in here, core has no
   // business knowing that "tradelocker" is spelled "TradeLocker".
   const b = useBrokers().find((x) => x.id === broker)
   return (
@@ -179,136 +181,214 @@ function BrokerBadge({ broker }) {
   )
 }
 
-// ── Exness ──────────────────────────────────────────────────────────────────────
-function ExnessSection({ data, allowDemo, isActive, onActive, onChange, setMsg }) {
-  const { user } = useAuth()
-  const ex = data?.exness
-  const [showConnect, setShowConnect] = useState(false)
-  const [cEmail, setCEmail] = useState('')
-  const [cPass, setCPass] = useState('')
-  const [cErr, setCErr] = useState('')
+// ── MetaTrader Gateway ──────────────────────────────────────────────────────────
+/**
+ * Any MT5 broker, over the terminal protocol.
+ *
+ * The form asks for four things because the protocol does: which gateway, which
+ * trade server, the account number and its password. The server matters more
+ * than it looks, the right password on the wrong server is indistinguishable
+ * from a wrong password, because the server is the only thing that knows the
+ * account exists. So it is a picker over what the broker actually offers, never
+ * a free-text field.
+ */
+function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
+  const mt = data?.metatrader || {}
+  const accounts = mt.connections || []
+  const brokers = mt.brokers || []
+  const [show, setShow] = useState(false)
+  const [form, setForm] = useState({ broker: '', account: '', password: '', server: '', read_only: false })
+  const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [showDisconnect, setShowDisconnect] = useState(false)
+  const [checking, setChecking] = useState(null)
 
-  const accounts = (ex?.accounts || []).filter(
-    (a) => !a.is_archived && a.platform === 'mt5' && (a.is_real || allowDemo))
+  const picked = brokers.find((b) => b.code === form.broker)
+  const servers = picked?.servers || []
 
-  function openConnect() {
-    setCEmail(ex?.email || user?.email || ''); setCPass(''); setCErr(''); setShowConnect(true)
+  function open() {
+    const first = brokers[0]
+    setForm({
+      broker: first?.code || '', account: '', password: '',
+      server: first?.default_server || '', read_only: false,
+    })
+    setErr(''); setShow(true)
   }
+
+  function pickBroker(code) {
+    const b = brokers.find((x) => x.code === code)
+    // Changing broker must move the server with it: a server name from the
+    // previous broker is guaranteed wrong and would fail as "bad password".
+    setForm((f) => ({ ...f, broker: code, server: b?.default_server || '' }))
+  }
+
   async function doConnect(e) {
-    e.preventDefault(); setBusy(true); setCErr('')
+    e.preventDefault(); setBusy(true); setErr('')
     try {
-      await api.exnessConnect(cEmail.trim(), cPass)
-      setShowConnect(false); setCPass('')
-      setMsg({ type: 'ok', text: 'Exness account connected' })
+      const r = await api.metatraderConnect(form)
+      setShow(false)
+      setMsg({ type: 'ok', text: `${r.broker_name} account ${r.account} connected` })
       onChange()
-    } catch (err) { setCErr(err.message) } finally { setBusy(false) }
+    } catch (e2) { setErr(e2.message) } finally { setBusy(false) }
   }
-  async function doDisconnect() {
-    setBusy(true)
+
+  async function verify(account) {
+    setChecking(account); setMsg(null)
     try {
-      await api.exnessDisconnect()
-      setShowDisconnect(false)
-      setMsg({ type: 'ok', text: 'Exness disconnected — session token deleted.' })
+      const r = await api.metatraderVerify(account)
+      setMsg(r.ok
+        ? { type: 'ok', text: `Account ${account} is connected: ${r.symbol_count} instruments` }
+        : { type: 'danger', text: `Account ${account}: ${r.error}` })
       onChange()
-    } catch (err) { setMsg({ type: 'danger', text: err.message }) } finally { setBusy(false) }
+    } catch (e2) { setMsg({ type: 'danger', text: e2.message }) } finally { setChecking(null) }
+  }
+
+  async function disconnect(account) {
+    if (!await confirmDialog({ title: 'Disconnect this account?',
+                               message: `MetaTrader account ${account} is disconnected and its stored password is deleted.`,
+                               confirm: 'Disconnect', danger: true })) return
+    try {
+      await api.metatraderDisconnect(account)
+      setMsg({ type: 'ok', text: `Account ${account} disconnected` })
+      onChange()
+    } catch (e2) { setMsg({ type: 'danger', text: e2.message }) }
   }
 
   return (
     <section className="card">
       <div className="card-head">
-        <BrokerLogo broker="exness" size={26} />
+        <BrokerLogo broker="metatrader" size={26} />
         <div>
-          <h2 className="card-title">Exness</h2>
-          <p className="card-sub">Your Exness accounts. Password is used once to obtain a session token and is never stored.</p>
+          <h2 className="card-title">MetaTrader Gateway</h2>
+          <p className="card-sub">
+            Connect any MetaTrader 5 account, Exness, FxPro and the rest speak the same
+            protocol. No browser, no app to install; charts and prices stream live.
+          </p>
         </div>
       </div>
       <div className="card-body">
         <div className="conn-status">
-          <span className={`pill ${ex?.connected ? 'pill--ok' : 'pill--warn'}`}>
-            {ex ? (ex.connected ? 'Connected' : 'Not connected') : 'Checking…'}
+          <span className={`pill ${accounts.length ? 'pill--ok' : 'pill--warn'}`}>
+            {accounts.length
+              ? `${accounts.length} account${accounts.length > 1 ? 's' : ''}`
+              : 'Not connected'}
           </span>
-          {ex?.email && <span className="muted">{ex.email}</span>}
           <span className="conn-actions">
-            {ex?.connected ? (
-              <>
-                <button className="btn btn--ghost btn--sm" onClick={openConnect}>Reconnect</button>
-                <button className="btn btn--danger btn--sm" onClick={() => setShowDisconnect(true)}>Disconnect</button>
-              </>
-            ) : (
-              <>
-                <button className="btn btn--primary btn--sm" onClick={openConnect}>Connect Exness</button>
-                {/* Connecting needs an account to connect TO. Offered only while
-                    they are not connected, because afterwards it is an advert. */}
-                <a className="btn btn--ghost btn--sm" href={EXNESS_SIGNUP}
-                   target="_blank" rel="noreferrer">
-                  Open an Exness account <ExternalLink size={12} />
-                </a>
-              </>
-            )}
+            <button className="btn btn--primary btn--sm" onClick={open} disabled={!brokers.length}>
+              <Plus size={15} strokeWidth={2} /> Connect MetaTrader
+            </button>
           </span>
         </div>
 
-        {accounts.length > 0 && (
-          <div className="key-list">
-            {accounts.map((a) => (
-              <div className={`key-row acct-row ${isActive('exness', a.account_number) ? 'acct-row--on' : ''}`}
-                   key={a.account_number}>
-                <BrokerLogo broker="exness" size={30} />
-                <div className="key-row-main">
-                  <span className="key-name">{a.account_number} · {a.account_type}</span>
-                  <span className="key-masked">{a.server} · {a.currency} · {a.balance}</span>
-                </div>
-                <span className="acct-row-side">
-                  <AvailableToggle account={a.account_number} available={ex?.available}
-                    allAccounts={accounts.map((x) => x.account_number)}
-                    onChange={async (next) => {
-                      await api.setAvailableAccounts('exness', next); onChange()
-                    }} />
-                  {isActive('exness', a.account_number) ? (
-                    <span className="pill pill--ok"><CheckCircle2 size={13} strokeWidth={2} /> Active</span>
-                  ) : (
-                    <button className="btn btn--ghost btn--sm"
-                            onClick={() => onActive('exness', a.account_number)}>Set active</button>
-                  )}
-                  <span className={`pill ${a.is_real ? 'pill--warn' : ''}`}>{a.is_real ? 'Real' : 'Demo'}</span>
-                </span>
-              </div>
-            ))}
-          </div>
+        {!brokers.length && (
+          <p className="muted">
+            No MT5 brokers in the catalogue yet. An operator adds one from a captured
+            web-terminal session: no code change needed.
+          </p>
         )}
+
+        <div className="key-list">
+          {accounts.map((a) => (
+            <div className={`key-row acct-row ${isActive('metatrader', a.account) ? 'acct-row--on' : ''}`}
+                 key={a.account}>
+              <BrokerLogo broker="metatrader" size={30} />
+              <div className="key-row-main">
+                <span className="key-name">Account {a.account}</span>
+                <span className="key-masked">
+                  {[a.broker_name, a.server, a.currency].filter(Boolean).join(' · ')}
+                </span>
+                {a.status !== 'active' && a.last_error && (
+                  <span className="key-masked">{a.last_error}</span>
+                )}
+              </div>
+              <span className="acct-row-side">
+                <AvailableToggle account={a.account} available={mt.available}
+                  allAccounts={accounts.map((x) => x.account)}
+                  onChange={async (next) => {
+                    await api.setAvailableAccounts('metatrader', next); onChange()
+                  }} />
+                {isActive('metatrader', a.account) ? (
+                  <span className="pill pill--ok"><CheckCircle2 size={13} strokeWidth={2} /> Active</span>
+                ) : (
+                  <button className="btn btn--ghost btn--sm"
+                          onClick={() => onActive('metatrader', a.account)}>Set active</button>
+                )}
+                {/* An investor password reads everything and can place nothing.
+                    Saying so here is cheaper than a rejected order later. */}
+                {a.read_only && <span className="pill">Read-only</span>}
+                <span className={`pill ${a.is_real ? 'pill--warn' : ''}`}>
+                  {a.is_real ? 'Live' : 'Demo'}
+                </span>
+                {a.live && <span className="pill pill--ok">Streaming</span>}
+                <button className="btn btn--ghost btn--sm" disabled={checking === a.account}
+                        onClick={() => verify(a.account)}>
+                  {checking === a.account ? 'Checking…' : 'Check'}
+                </button>
+                <button className="btn btn--danger btn--icon btn--sm" title="Disconnect"
+                        onClick={() => disconnect(a.account)}><Trash2 size={15} /></button>
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
 
-      {showConnect && (
-        <div className="modal-overlay" {...backdrop(() => setShowConnect(false))}>
+      {show && (
+        <div className="modal-overlay" {...backdrop(() => setShow(false))}>
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={doConnect}>
-            <div className="modal-head"><Plug size={16} strokeWidth={1.9} /><span className="modal-title">Connect Exness account</span></div>
+            <div className="modal-head">
+              <Plug size={16} strokeWidth={1.9} />
+              <span className="modal-title">Connect a MetaTrader account</span>
+            </div>
             <p className="card-sub" style={{ marginBottom: 12 }}>
-              Your password is used <strong>once</strong> to obtain a trading session and is never stored.
+              Use the account number, password and server from your MT5 terminal. The password
+              is stored <strong>encrypted</strong>, MetaTrader has no session token, so it is
+              needed again every time the connection is re-opened.
             </p>
-            {cErr && <div className="alert alert--danger" style={{ marginBottom: 10 }}>{cErr}</div>}
-            <label className="field"><span className="field-label">Exness email</span>
-              <input className="input" type="email" required value={cEmail} onChange={(e) => setCEmail(e.target.value)} /></label>
-            <label className="field"><span className="field-label">Exness password</span>
-              <input className="input" type="password" required autoFocus value={cPass} onChange={(e) => setCPass(e.target.value)} /></label>
+            {err && <div className="alert alert--danger" style={{ marginBottom: 10 }}>{err}</div>}
+
+            <label className="field"><span className="field-label">Broker</span>
+              <select className="input" required value={form.broker}
+                      onChange={(e) => pickBroker(e.target.value)}>
+                {brokers.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+              </select></label>
+
+            <label className="field"><span className="field-label">Trade server</span>
+              {servers.length ? (
+                <select className="input" required value={form.server}
+                        onChange={(e) => setForm((f) => ({ ...f, server: e.target.value }))}>
+                  {servers.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              ) : (
+                <input className="input" type="text" required placeholder="e.g. Exness-MT5Real12"
+                       value={form.server}
+                       onChange={(e) => setForm((f) => ({ ...f, server: e.target.value }))} />
+              )}</label>
+
+            <label className="field"><span className="field-label">Account number</span>
+              <input className="input" type="text" inputMode="numeric" required
+                     placeholder="e.g. 12345678" value={form.account}
+                     onChange={(e) => setForm((f) => ({ ...f, account: e.target.value }))} /></label>
+
+            <label className="field"><span className="field-label">Password</span>
+              <input className="input" type="password" required value={form.password}
+                     onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} /></label>
+
+            <div className="pill-row" style={{ marginBottom: 12 }}>
+              {[false, true].map((ro) => (
+                <button key={String(ro)} type="button"
+                        className={'pill-opt' + (form.read_only === ro ? ' pill-opt--on' : '')}
+                        onClick={() => setForm((f) => ({ ...f, read_only: ro }))}>
+                  {ro ? 'Investor (read-only)' : 'Master (can trade)'}
+                </button>
+              ))}
+            </div>
+
             <div className="modal-actions">
-              <button type="button" className="btn btn--ghost" onClick={() => setShowConnect(false)}>Cancel</button>
-              <button type="submit" className="btn btn--primary" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
+              <button type="button" className="btn btn--ghost" onClick={() => setShow(false)}>Cancel</button>
+              <button type="submit" className="btn btn--primary" disabled={busy}>
+                {busy ? 'Connecting…' : 'Connect'}
+              </button>
             </div>
           </form>
-        </div>
-      )}
-      {showDisconnect && (
-        <div className="modal-overlay" {...backdrop(() => setShowDisconnect(false))}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head"><AlertTriangle className="modal-warn-icon" size={18} strokeWidth={1.75} /><span className="modal-title">Disconnect Exness?</span></div>
-            <p className="modal-body">This deletes your Exness session token. Scheduled actions and live positions stop until you reconnect.</p>
-            <div className="modal-actions">
-              <button className="btn btn--ghost" onClick={() => setShowDisconnect(false)}>Cancel</button>
-              <button className="btn btn--danger" onClick={doDisconnect} disabled={busy}>{busy ? 'Disconnecting…' : 'Disconnect'}</button>
-            </div>
-          </div>
         </div>
       )}
     </section>
@@ -336,7 +416,9 @@ function TradeLockerSection({ data, isActive, onActive, onChange, setMsg }) {
     } catch (e2) { setErr(e2.message) } finally { setBusy(false) }
   }
   async function disconnect(connectionId) {
-    if (!confirm('Disconnect this TradeLocker login? Its accounts will be removed.')) return
+    if (!await confirmDialog({ title: 'Disconnect this TradeLocker login?',
+                               message: 'Its accounts are removed from here.',
+                               confirm: 'Disconnect', danger: true })) return
     try {
       await api.tradelockerDisconnect(connectionId)
       setMsg({ type: 'ok', text: 'TradeLocker login disconnected' })

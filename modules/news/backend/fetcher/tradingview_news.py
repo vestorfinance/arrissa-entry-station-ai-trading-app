@@ -3,11 +3,11 @@
 
 Unlike the FXStreet and Investing scrapers beside this file, this is a REAL API:
 `news-headlines.tradingview.com/v2/headlines` returns 200 stories as JSON, and
-`/v2/story` returns the body. No key, no token, no HTML parsing — the HAR showed
+`/v2/story` returns the body. No key, no token, no HTML parsing, the HAR showed
 the /news/ page is server-rendered, so the endpoints it does NOT call turned out
 to be the useful ones.
 
-Cloudflare fronts it, so requests go through curl_cffi impersonating Chrome —
+Cloudflare fronts it, so requests go through curl_cffi impersonating Chrome,
 the same treatment bond_yields.py needs.
 
 WHAT IT RETURNS AND WHAT WE KEEP
@@ -16,7 +16,7 @@ The three feeds worth having are `forex`, `crypto` and `index`, but each is
 mixed: the crypto feed carries NASDAQ:COIN and MSTR, the index feed is mostly
 AMZN/MSFT/AAPL, the forex feed drags in Russian tickers and USDKRW. TradingView
 tags every story with `relatedSymbols`, so a story is kept ONLY when one of those
-symbols is an instrument this app actually trades — FX, metals, energy, indices
+symbols is an instrument this app actually trades, FX, metals, energy, indices
 and crypto. Single stocks and ETFs are dropped whatever feed they arrive in.
 
 That tagging is also better than guessing: `relatedSymbols` is the publisher's
@@ -45,7 +45,7 @@ TIMEOUT = 25
 # ── what counts as "an instrument I trade" ──────────────────────────────────────
 # Everything six characters and alphabetic in the shared alias table is an FX pair
 # or a metal (EURUSD, XAUUSD); the rest are named here. The mega-cap equities in
-# that table — AAPL, TSLA, NVDA and friends — are excluded by construction, since
+# that table: AAPL, TSLA, NVDA and friends, are excluded by construction, since
 # every one of them is five characters or fewer and not on this list.
 _NON_FX_TRADED = {
     "DXY", "USOIL", "UKOIL", "XNGUSD",
@@ -77,7 +77,7 @@ TV_TICKERS = {
 
 
 def our_ticker(tv_symbol: str) -> str | None:
-    """'BITSTAMP:BTCUSD' -> 'BTCUSD'. None when it isn't something we trade —
+    """'BITSTAMP:BTCUSD' -> 'BTCUSD'. None when it isn't something we trade,
     which is most of them: single stocks, ETFs and the exotic FX tail."""
     if not tv_symbol:
         return None
@@ -153,7 +153,7 @@ def flatten_ast(node) -> str:
 
 
 def fetch_story(story_id: str) -> dict:
-    """One story's text. Returns {} on failure — a headline without its body is
+    """One story's text. Returns {} on failure: a headline without its body is
     still worth keeping, and the description usually carries the substance."""
     try:
         s = _get("story", {"id": story_id, "lang": "en"})

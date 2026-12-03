@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Copy, Check } from 'lucide-react'
 
 // Copyable identifier pill (agent IDs). Rendered as SPANs, never a <button>, so it
-// can live inside the agent cards — which are themselves buttons.
+// can live inside the agent cards, which are themselves buttons.
 export default function CopyId({ value, label = 'ID', short = 8, title = 'Copy ID' }) {
   const [done, setDone] = useState(false)
   const id = String(value || '')

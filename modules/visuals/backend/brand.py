@@ -2,19 +2,18 @@
 The mark that goes on every picture.
 
 WHITE, not grey. These images are drawn on the app's near-black ground, and a
-mid-grey logo on black reads as a smudge — the light version is the one that is
+mid-grey logo on black reads as a smudge, the light version is the one that is
 legible, which is the whole point of putting it there.
 
-Inlined as a data URI because the renderer has no network: a footer that
-depended on fetching a logo would be a footer that vanished the first time the
-box was offline.
+Inlined as a data URI because the renderer has no network: `data:` is the only
+kind of address it will read.
 """
 import fonts
 
 SITE = "www.entrystation.com"
 WORDS = "Powered by EntryStation"
 
-# entry-station-mark.png — ink lifted by luminance (the alpha channel includes
+# entry-station-mark.png: ink lifted by luminance (the alpha channel includes
 # the white plate behind the glyph, so tinting by it yields a blob), painted
 # white, trimmed to the crosshair.
 MARK_B64 = (
@@ -44,6 +43,7 @@ MARK_B64 = (
 MARK = "data:image/png;base64," + MARK_B64
 
 INK = "#c9c9c9"          # legible on black without competing with the content
+SOFT = "#adadad"         # the site name, a step quieter
 
 
 def footer_html(width=None, tone=INK) -> str:
@@ -54,7 +54,8 @@ def footer_html(width=None, tone=INK) -> str:
         f'<div data-brand="1" style="{w}box-sizing:border-box;display:flex;'
         f'align-items:center;gap:8px;padding:12px 16px 13px;'
         f'font:500 13px/1 {fonts.STACK};color:{tone};letter-spacing:.005em">'
-        f'<img src="{MARK}" width="17" height="17" style="display:block;opacity:.95" alt="">'
+        f'<img src="{MARK}" width="17" height="17" '
+        f'style="display:block;width:17px;height:17px;opacity:.95" alt="">'
         f'<span>{WORDS}</span>'
         f'<span style="margin-left:auto;opacity:.85">{SITE}</span>'
         f'</div>')

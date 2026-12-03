@@ -1,4 +1,4 @@
-// App branding (name) — admin-configurable, fetched once and cached. useAppName()
+// App branding (name), admin-configurable, fetched once and cached. useAppName()
 // re-renders when it changes (e.g. the admin edits it). Sets document.title too.
 import { useState, useEffect } from 'react'
 import * as api from './api.js'
@@ -10,6 +10,18 @@ let _name = null
 let _cfg = null
 let _inflight = null
 
+const CLOUD_HOSTS = ['entrystation.com', 'www.entrystation.com']
+export function isCloudHost() { return CLOUD_HOSTS.includes(window.location.hostname) }
+
+// What stops this instance being used at all, or null. `db_problem` comes from
+// a Community server that runs but cannot read its database; `unreachable` from
+// a self-hosted one that is not answering yet.
+export function instanceTrouble(cfg) {
+  if (!cfg) return null
+  if (cfg.db_problem) return cfg.db_problem
+  return cfg.unreachable ? 'starting' : null
+}
+
 export function loadAppConfig() {
   if (_cfg) return Promise.resolve(_cfg)
   if (!_inflight) {
@@ -17,10 +29,16 @@ export function loadAppConfig() {
       .then((c) => { _cfg = c || {}; setAppNameCache(_cfg.app_name); return _cfg })
       .catch(() => {
         // Not cached: an unreachable server now should not decide what this
-        // instance is for the rest of the session. Cloud is the safe guess —
-        // it shows the marketing page rather than a set-up flow.
+        // instance is for the rest of the session.
+        //
+        // Guessing "cloud" is only safe ON the cloud. Anywhere else it put the
+        // entrystation.com landing page on a self-hosted box whose app was
+        // still starting (Docker answers 502 until it is up), so a first-time
+        // owner was sold the product they had just installed and never shown
+        // the set-up. There it is "not answering yet", which says so and
+        // carries on by itself.
         _inflight = null
-        return { edition: 'cloud', setup: false }
+        return isCloudHost() ? { edition: 'cloud', setup: false } : { setup: false, unreachable: true }
       })
   }
   return _inflight

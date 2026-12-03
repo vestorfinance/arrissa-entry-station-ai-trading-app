@@ -1,5 +1,5 @@
 """
-Connections — a named, editable link to something outside this app.
+Connections: a named, editable link to something outside this app.
 
 The AI provider keys were the first of these and they were stored as three
 columns on a settings row: one OpenAI key, one Anthropic, one DeepSeek, none of
@@ -9,7 +9,7 @@ keys the agent actually used.
 
 So a connection is a ROW: a kind, a name the user chose, and the parameters that
 kind needs. Add a second OpenAI key and it is a second connection with its own
-name. The parameters are declared per kind — `TYPES` below — so a new
+name. The parameters are declared per kind, `TYPES` below: so a new
 integration is a dict, not a form.
 
 Secrets never come back out. A field marked `secret` is encrypted on the way in
@@ -18,12 +18,14 @@ leaving it blank means keeping what is there.
 """
 from __future__ import annotations
 
+import psycopg
+
 import auth
 import db
 
 # What can be connected, and what each one needs. `logo` names an asset the
 # frontend may have; where it does not, `mark` (or the first initial) in a
-# coloured circle is the placeholder — deliberately, so a kind can be added
+# coloured circle is the placeholder, deliberately, so a kind can be added
 # before its artwork exists.
 TYPES = [
     {
@@ -49,7 +51,7 @@ TYPES = [
     {
         "kind": "deepseek", "name": "DeepSeek", "group": "ai", "tone": "blue",
         "logo": "/logos/deepseek.webp",
-        "blurb": "DeepSeek models — fast and inexpensive. Your key, your bill.",
+        "blurb": "DeepSeek models: fast and inexpensive. Your key, your bill.",
         "docs": "https://platform.deepseek.com/api_keys",
         "fields": [
             {"key": "api_key", "label": "API key", "secret": True, "required": True,
@@ -85,7 +87,7 @@ TYPES = [
         "kind": "groq", "name": "Groq", "group": "ai", "tone": "orange",
         "logo": "/logos/groq.webp",
         "mark": "Gq",
-        "blurb": "Open models run on Groq's own hardware — the fast one. Your key, your bill.",
+        "blurb": "Open models run on Groq's own hardware, the fast one. Your key, your bill.",
         "docs": "https://console.groq.com/keys",
         "fields": [
             {"key": "api_key", "label": "API key", "secret": True, "required": True,
@@ -96,20 +98,20 @@ TYPES = [
         "kind": "openrouter", "name": "OpenRouter", "group": "ai", "tone": "pink",
         "logo": "/logos/openrouter.webp",
         "mark": "OR",
-        "blurb": "One key, every provider's models — hundreds of them. Your key, your bill.",
+        "blurb": "One key, every provider's models, hundreds of them. Your key, your bill.",
         "docs": "https://openrouter.ai/keys",
         "fields": [
             {"key": "api_key", "label": "API key", "secret": True, "required": True,
              "placeholder": "sk-or-…"},
         ],
     },
-    # Not a model provider — a data source, and the only connection here that
+    # Not a model provider, a data source, and the only connection here that
     # takes a login rather than a key. Retail Sentiment reads Myfxbook's
     # community outlook, and the richer of its two sources (volumes, positions,
     # the full symbol list) requires an account.
     #
     # It lived in MYFXBOOK_EMAIL / MYFXBOOK_PASSWORD, which meant shell access, a
-    # file edit and a restart to change a password — and a plaintext secret
+    # file edit and a restart to change a password, and a plaintext secret
     # sitting beside the code. Here it is encrypted like every other credential
     # and changed from a form. The env vars still work, so nobody's existing
     # install breaks.
@@ -118,11 +120,11 @@ TYPES = [
         "logo": "/logos/myfxbook.webp",
         "mark": "Mf",
         # It exists FOR Retail Sentiment and does nothing without it, so it is
-        # hidden until that module is installed — and, once installed, an
+        # hidden until that module is installed, and, once installed, an
         # unconnected Myfxbook is a module that returns nothing and says
         # nothing. Naming the module it serves is what lets that be noticed.
         "requires_module": "sentiment",
-        "blurb": "Your Myfxbook login, for Retail Sentiment. The free account is enough — "
+        "blurb": "Your Myfxbook login, for Retail Sentiment. The free account is enough, "
                  "it is read-only community positioning, never your own accounts.",
         "docs": "https://www.myfxbook.com/login",
         "docs_label": "Create account",
@@ -147,35 +149,25 @@ TYPES = [
     # table, and `secret: True` never gets to mean "stored, encrypted" for a
     # password that should not exist a second later.
     #
-    # `requires_module` keeps them out of sight until the module is installed —
+    # `requires_module` keeps them out of sight until the module is installed,
     # offering to connect a broker the instance cannot talk to is a dead end
     # dressed as an option.
-    {
-        "kind": "exness", "name": "Exness", "group": "broker", "tone": "amber",
-        "logo": "/logos/exness.png",
-        "mark": "Ex",
-        "requires_module": "exness",
-        "managed_by": {"connect": "/api/exness/connect",
-                       "status": "/api/exness/connection",
-                       "disconnect": "/api/exness/disconnect"},
-        "blurb": "Your own Exness account. The password is used once to obtain a session "
-                 "and never stored.",
-        "docs": "https://my.exness.com/accounts/sign-in",
-        "docs_label": "Sign in",
-        # Where somebody with NO account goes. A broker connection is the one
-        # kind that can be blocked by not having the underlying thing at all,
-        # and "Get a key" pointing at a sign-in form is no use to a person who
-        # has nothing to sign in with. Declared per kind so any broker can name
-        # its own, and core never learns what an Exness is.
-        "signup_url": "https://one.exnessonelink.com/a/entrystati",
-        "signup_label": "Create account",
-        "fields": [
-            {"key": "exness_email", "label": "Exness email", "required": True,
-             "placeholder": "you@example.com"},
-            {"key": "exness_password", "label": "Exness password", "secret": True,
-             "required": True, "transient": True},
-        ],
-    },
+    # Exness used to be declared here. It is not any more: the MetaTrader
+    # Gateway reaches an Exness account over the MT5 terminal protocol, and the
+    # `metatrader` module registers its own connection kind through
+    # `registry.connection_type`, which is where a broker's card belongs, since
+    # core has no business knowing what a trade server is.
+    #
+    # Leaving the old card would have offered two ways to connect the same
+    # account, one of which needs a headed browser that production does not
+    # have. The Exness module keeps its own `/api/exness/*` endpoints and its
+    # section on the Accounts page until connected accounts have been migrated
+    # (METATRADERPLAN.MD §9); it simply no longer advertises itself here.
+    #
+    # NOTE for the next broker: `signup_url` / `signup_options` exist because a
+    # broker connection is the one kind that can be blocked by not having the
+    # underlying thing at all, and "Get a key" pointing at a sign-in form is no
+    # use to someone with nothing to sign in with.
     {
         "kind": "tradelocker", "name": "TradeLocker", "group": "broker", "tone": "blue",
         # TradeLocker is a platform, not a broker: an account is opened with a
@@ -196,7 +188,7 @@ TYPES = [
                  "stored. Every account under the login becomes available.",
         # No `docs`, so no "Get a key" on this card. There is no key to get:
         # tradelocker.com is a product page, and the credential is the login the
-        # BROKER issues — which is what signup_options is for.
+        # BROKER issues: which is what signup_options is for.
         "fields": [
             {"key": "email", "label": "TradeLocker email", "required": True,
              "placeholder": "you@example.com"},
@@ -217,7 +209,7 @@ def types() -> list:
 
     A kind that names `requires_module` is hidden until that module is actually
     loaded. Offering to connect a broker this instance has no code for is a dead
-    end dressed as an option — and worse, its connect endpoint would not exist,
+    end dressed as an option, and worse, its connect endpoint would not exist,
     so the form would fail with a 404 rather than an explanation."""
     import registry
     loaded = set(registry.modules())
@@ -231,6 +223,20 @@ def _spec(kind):
 
 
 def _ensure_table():
+    """Create the table if it is missing, tolerating a concurrent creator.
+
+    `CREATE TABLE IF NOT EXISTS` is not atomic: two threads can both find the
+    table absent and both try to create it, and the loser fails on the implicit
+    row type (`pg_type_typname_nsp_index`), not on the table. On a fresh install
+    that is exactly what happens, module startup threads reach this together,
+    so losing the race is a success, not an error."""
+    try:
+        _create_table()
+    except psycopg.errors.UniqueViolation:
+        pass          # another thread created it a moment ago
+
+
+def _create_table():
     with db.connect() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS connections (
@@ -249,7 +255,7 @@ def _ensure_table():
 
 
 def _public(row) -> dict:
-    """A connection as the UI may see it — every secret reduced to whether it is
+    """A connection as the UI may see it, every secret reduced to whether it is
     set. A key that can be read back is a key that can be taken."""
     spec = _spec(row["kind"]) or {}
     cfg = row["config"] or {}
@@ -274,7 +280,7 @@ def listing(user_id) -> list:
 
 
 def _merge_config(kind, existing, incoming) -> dict:
-    """New values over old, EXCEPT a blank secret — which means "leave it".
+    """New values over old, EXCEPT a blank secret, which means "leave it".
 
     Otherwise opening a connection to rename it would wipe the key, because the
     form cannot show what it is not allowed to read."""
@@ -345,8 +351,8 @@ def delete(user_id, cid) -> bool:
 def users_with(kind) -> list:
     """Everyone who has this kind connected and switched on.
 
-    A module that needs to run something PER connected user — a listener, a
-    poller — asks here rather than writing SQL against this table, so the table
+    A module that needs to run something PER connected user, a listener, a
+    poller: asks here rather than writing SQL against this table, so the table
     stays this file's business and the module keeps working if it changes."""
     _ensure_table()
     with db.connect() as conn:
@@ -359,7 +365,7 @@ def secret_of(user_id, cid, field="api_key") -> str | None:
     """One SPECIFIC connection's secret.
 
     `secret()` answers "the key for this kind", which is right when a kind has
-    one meaningful key. It is not enough once the user can pick — a second
+    one meaningful key. It is not enough once the user can pick, a second
     Telegram bot exists precisely because it talks somewhere the first does
     not, so the thing choosing it must be able to name it."""
     _ensure_table()
@@ -381,7 +387,7 @@ def value(user_id, kind, field) -> str | None:
 
     `secret()` decrypts, which is right for a key and wrong for a username: a
     field the spec did not mark secret was never encrypted, so decrypting it
-    throws and the caller sees None — a credential pair silently becoming half a
+    throws and the caller sees None, a credential pair silently becoming half a
     pair. Same lookup rule as `secret()`: first enabled connection of that kind,
     oldest first."""
     _ensure_table()
@@ -399,7 +405,7 @@ def value(user_id, kind, field) -> str | None:
 def secret(user_id, kind, field="api_key") -> str | None:
     """The value the app should actually USE for this kind.
 
-    The first ENABLED connection of that kind, oldest first — so adding a second
+    The first ENABLED connection of that kind, oldest first, so adding a second
     key never silently changes which one is in use. Switching means disabling the
     one in front of it, which is a visible act."""
     _ensure_table()

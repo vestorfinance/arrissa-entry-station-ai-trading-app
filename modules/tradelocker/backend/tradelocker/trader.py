@@ -1,5 +1,5 @@
 """
-TradeLockerTrader — the canonical Trader adapter for TradeLocker.
+TradeLockerTrader: the canonical Trader adapter for TradeLocker.
 
 It subclasses broker_base.TraderBase (which supplies ALL the shared logic:
 calculators, level auto-detect, NL parser, close/break-even/lock-profit
@@ -13,7 +13,7 @@ accountDetailsConfig). We decode those generically via `_rows()`, then map the
 column ids to canonical keys with defensive multi-key fallbacks below. The exact
 column ids and a couple of endpoint path styles (`/trade/positions` + accNum
 header vs `/trade/accounts/{id}/...`) are the ONE thing that must be checked
-against a live TradeLocker account — everything above this adapter is fixed.
+against a live TradeLocker account, everything above this adapter is fixed.
 Adjust the mapping tables / `_p()` paths here and nothing else changes.
 """
 import time
@@ -114,7 +114,7 @@ class TradeLockerTrader(TraderBase):
                 f"TradeLocker account {self.account} is not connected on this "
                 f"instance. Pick one on the Accounts page.")
         # Kept in the table so an old pointer can explain itself rather than
-        # reading as "never connected" — but it cannot be traded.
+        # reading as "never connected", but it cannot be traded.
         if row["status"] and str(row["status"]).upper() != "ACTIVE":
             import brokers
             raise brokers.NoAccount(
@@ -139,14 +139,14 @@ class TradeLockerTrader(TraderBase):
 
     # account-scoped path (instruments / state / place order)
     def _ap(self, suffix: str) -> str:
-        # account-scoped path — used for LISTS/creates (GET positions, POST orders)
+        # account-scoped path: used for LISTS/creates (GET positions, POST orders)
         return f"/trade/accounts/{self.account}{suffix}"
 
     def _tp(self, suffix: str) -> str:
         # item-level WRITES (close/modify/cancel a specific position or order) live at
-        # /trade/positions/{id} and /trade/orders/{id} — the account comes from the
+        # /trade/positions/{id} and /trade/orders/{id}, the account comes from the
         # accNum header, NOT a /accounts/{id} segment. Using the account-scoped path
-        # here 404s (TradeLocker's two path styles — see the header comment).
+        # here 404s (TradeLocker's two path styles, see the header comment).
         return f"/trade{suffix}"
 
     # ── columnar decode (config-driven) ─────────────────────────────────────────
@@ -199,7 +199,7 @@ class TradeLockerTrader(TraderBase):
     def instrument(self, symbol):
         """One instrument, with the numbers you can actually size a trade from.
 
-        TradeLocker's instrument LIST carries names, ids and routes — and zero
+        TradeLocker's instrument LIST carries names, ids and routes, and zero
         for contract size, lot step and tick size, with a default 5 digits that
         is wrong for gold. Those live on a separate per-instrument endpoint, so
         the risk engine could not value a single symbol on this broker: every
@@ -235,7 +235,7 @@ class TradeLockerTrader(TraderBase):
             body = self.session.get_json(path)
             d = body.get("d") if isinstance(body, dict) and "d" in body else body
             if isinstance(d, dict):
-                # tickSize arrives as a banded list — [{leftRangeLimit, tickSize}] —
+                # tickSize arrives as a banded list, [{leftRangeLimit, tickSize}],
                 # because some instruments tick differently at different prices.
                 # The first band is the one that applies at any normal price.
                 ticks = d.get("tickSize")
@@ -254,7 +254,7 @@ class TradeLockerTrader(TraderBase):
                     "leverage": _num(d.get("leverage")) or None,
                 }.items() if v}
                 if tick > 0:
-                    # Digits FROM the tick, not the feed's default 5 — gold ticks
+                    # Digits FROM the tick, not the feed's default 5, gold ticks
                     # at 0.01 and quoting it to five places is simply wrong.
                     out["digits"] = max(0, len(f"{tick:.10f}".rstrip("0").split(".")[1]))
         except Exception as e:
@@ -310,7 +310,7 @@ class TradeLockerTrader(TraderBase):
 
     # ── quotes / prices ─────────────────────────────────────────────────────────
     # TradeLocker rate-limits, and /trade/quotes returns BOTH sides in one
-    # response. Asking twice for one quote — once for the bid, once for the ask —
+    # response. Asking twice for one quote, once for the bid, once for the ask,
     # doubled every price read in the app for nothing. QUOTE_TTL_S is what makes
     # that structural rather than a fix in one caller: any two reads of the same
     # symbol inside the window share a single request.
@@ -381,7 +381,7 @@ class TradeLockerTrader(TraderBase):
                     "from": from_ms, "to": to_ms})
                 out = self._parse_bars(data)
             except Exception as e:
-                err = e                     # transient? get_json already retried 5x — try a wider window
+                err = e                     # transient? get_json already retried 5x, try a wider window
                 continue
             if len(out) >= count:
                 break
@@ -392,7 +392,7 @@ class TradeLockerTrader(TraderBase):
     # ── account state ───────────────────────────────────────────────────────────
     def _state_row(self):
         # state is a SINGLE flat array of values keyed by accountDetailsConfig,
-        # e.g. {"d":{"accountDetailsData":[8662.76, 3875.99, ...]}} — not rows.
+        # e.g. {"d":{"accountDetailsData":[8662.76, 3875.99, ...]}}, not rows.
         data = self.session.get_json(self._ap("/state"))
         d = data.get("d", data) if isinstance(data, dict) else data
         vals = (d.get("accountDetailsData") if isinstance(d, dict) else None) or []
@@ -507,7 +507,7 @@ class TradeLockerTrader(TraderBase):
     # ── live stream (polling, rate-limit aware) ─────────────────────────────────
     def live_stream(self, on_snapshot, stop_event, refresh_s=3.0, debounce_ms=300):
         """Poll positions every `refresh_s` and account state HALF as often (it
-        changes slowly) — respecting TradeLocker's per-route limits (GET_POSITIONS
+        changes slowly), respecting TradeLocker's per-route limits (GET_POSITIONS
         ~1/s, GET_ACCOUNTS_STATE ~2/s). On a rate-limit (HTTP 429 / Cloudflare 1015)
         we back right off (~60s) so we don't cascade into more 429s, then resume."""
         import time
@@ -540,7 +540,7 @@ class TradeLockerTrader(TraderBase):
             except Exception as e:
                 msg = str(e)
                 if "429" in msg or "1015" in msg or "rate limit" in msg.lower():
-                    stop_event.wait(60)        # rate limited — pause, then resume
+                    stop_event.wait(60)        # rate limited: pause, then resume
                     continue
                 fails += 1
                 if fails >= 3:
@@ -590,7 +590,7 @@ class TradeLockerTrader(TraderBase):
                              if isinstance(d, dict) else "ok"}}
 
     def _submit_modify_position(self, position_id, sl, tp):
-        # only send the levels being set — a takeProfit/stopLoss of 0 is rejected
+        # only send the levels being set, a takeProfit/stopLoss of 0 is rejected
         # (e.g. break-even on a position with no TP would otherwise send takeProfit:0).
         body = {}
         if sl:

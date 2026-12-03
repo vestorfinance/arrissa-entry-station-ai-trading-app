@@ -1,7 +1,7 @@
 """Run an agent when something HAPPENS, rather than when a clock says so.
 
 An interval trigger asks "has fifteen minutes passed". This one asks "has
-anything arrived worth waking up for" — a Truth Social post, a news story, one
+anything arrived worth waking up for"a Truth Social post, a news story, one
 that names an instrument you care about, an economic release about to land, or
 one that has just printed. The difference matters most at exactly the moments
 that matter most: a schedule that fires at :00 and :15 meets an 08:30 NFP print
@@ -14,8 +14,8 @@ the registry for a provider by name and does nothing at all when there isn't
 one, which is what makes an uninstalled module a missing OPTION rather than a
 crash.
 
-Every condition answers the same question — "did something new happen since I
-last looked" — and answers it with the item, not just a yes. The item becomes
+Every condition answers the same question, "did something new happen since I
+last looked"and answers it with the item, not just a yes. The item becomes
 the request the agent runs on, so the flow analyses THE post that fired it
 rather than going and fetching whatever is latest.
 
@@ -25,7 +25,7 @@ comparing timestamps. A restart mid-tick, two workers, a clock that steps
 backwards: none of them can produce a second run for one post.
 
 Conditions combine with `and` or `or`. `and` means every condition produced
-something in the SAME tick — which is the only reading that is both useful and
+something in the SAME tick, which is the only reading that is both useful and
 implementable, since "a new truth AND a new story" has to mean "near enough
 together to be about the same thing" or it means nothing at all.
 """
@@ -114,7 +114,7 @@ def _c_news(cond, since):
 
     The filter lives on the condition rather than in a separate kind. Choosing
     between "a news story" and "a news story about something" before knowing
-    which you want is a decision the builder should not ask for — it is one
+    which you want is a decision the builder should not ask for, it is one
     question with an optional answer, and an empty list means every story."""
     import registry
     p = registry.get("news")
@@ -171,7 +171,7 @@ def _c_before_event(cond, since, now):
     """An economic release is about to land.
 
     Fires once, when the event enters the lead window. The window is the lead
-    time back one tick, not "anything sooner than the lead" — otherwise an event
+    time back one tick, not "anything sooner than the lead", otherwise an event
     30 minutes out would qualify every tick for the next 30 minutes, and the
     dedup key is the only thing that would stop it."""
     import registry
@@ -213,7 +213,7 @@ def _c_after_event(cond, since, now):
     # asking it for the last twelve hours returned the next twelve and could
     # never contain something that had already printed. since/until are the
     # explicit pair, and `released=True` is the module's own test for "the
-    # actual is in" — a truer signal than reading a field and hoping.
+    # actual is in"a truer signal than reading a field and hoping.
     span = max(wait + TICK * 4, 3600)
     try:
         r = p.query(currency=(cond.get("currency") or None), released=True, limit=60,
@@ -281,7 +281,7 @@ def available() -> list:
     """The conditions this instance can actually offer.
 
     A condition whose module is not installed is not offered, rather than
-    offered and silently never firing — which is the worse of the two, because
+    offered and silently never firing, which is the worse of the two, because
     it looks configured."""
     import registry
     return [{**k, "available": bool(registry.get(k["provider"]))} for k in KINDS]
@@ -339,7 +339,7 @@ def _fire(row, hits, log=print):
            "provider": provider, "api_key": key, "model": model,
            "user_id": user_id, "agent_tools": {}, "last_user": request}
 
-    # What fired it, as variables — so a flow can put {{symbol}} in an API call
+    # What fired it, as variables, so a flow can put {{symbol}} in an API call
     # and have it be the instrument the story was about.
     variables = {"event": hits[0]["what"], "text": hits[0]["text"]}
     syms = [s for h in hits for s in (h.get("symbols") or [])]

@@ -1,5 +1,5 @@
 """
-TradeLocker HTTP/auth layer — the low-level transport for the adapter.
+TradeLocker HTTP/auth layer: the low-level transport for the adapter.
 
 Auth model (TradeLocker Trade API):
   - POST {base}/backend-api/auth/jwt/token  {email, password, server}
@@ -85,7 +85,7 @@ def _json_or_error(r, what: str):
     if _is_maintenance(r):
         raise TradeLockerError(
             "TradeLocker appears to be under maintenance right now (their API is "
-            "temporarily unavailable) — please try again shortly.")
+            "temporarily unavailable), please try again shortly.")
     if r.status_code >= 300:
         raise TradeLockerError(f"{what} failed: HTTP {r.status_code} {r.text[:200]}")
     try:
@@ -166,7 +166,7 @@ class TLSession:
                          headers=_headers(json_body=True), timeout=30, allow_redirects=False)
         if r.status_code in (401, 403):
             raise TradeLockerAuthError(
-                "TradeLocker session expired — reconnect your account.")
+                "TradeLocker session expired: reconnect your account.")
         data = _json_or_error(r, "refresh")
         self.access = data.get("accessToken") or data.get("access_token") or self.access
         new_refresh = data.get("refreshToken") or data.get("refresh_token")

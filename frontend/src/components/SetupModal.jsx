@@ -11,7 +11,7 @@ import { backdrop } from '../services/backdrop.js'
 // was wrong twice over: it asked somebody who may have no Exness account for
 // credentials to one, and it asked for the single thing this app is careful
 // never to keep. Meanwhile the two things the app genuinely cannot run without
-// — somewhere to trade and a model to think with — were left to be discovered.
+// somewhere to trade and a model to think with, were left to be discovered.
 //
 // So sign-up is a sign-up, and this is the setup: both in one modal, both
 // skippable, and with the way to OPEN an account for somebody who has none.
@@ -119,11 +119,11 @@ export default function SetupModal() {
             An AI provider
           </span>
           {aiDone ? (
-            <p className="setup-note">Connected. Arrissa and your agents can think.</p>
+            <p className="setup-note">Connected. Hexapus and your agents can think.</p>
           ) : (
             <form className="setup-body" onSubmit={saveAI}>
               <p className="setup-note">
-                Arrissa and every analysis agent run on this. Your key stays on this
+                Hexapus and every analysis agent run on this. Your key stays on this
                 machine.
               </p>
               <div className="setup-providers">

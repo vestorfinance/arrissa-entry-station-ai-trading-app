@@ -2,12 +2,12 @@ import * as Icons from 'lucide-react'
 import {
   Terminal,
   Zap, GitBranch, CornerUpLeft, CandlestickChart, Wand2, Clock,
-  Target, Workflow, Repeat, Radar, Puzzle, Network, Radio} from 'lucide-react'
+  Target, Workflow, Repeat, Puzzle, Network, Radio} from 'lucide-react'
 
 // Nodes the user can drop onto an agent's canvas.
 //
-// CORE nodes only. Every node an installed module adds — bond yields, news,
-// sentiment, the calendar, HMR — arrives from /api/modules/palette and is
+// CORE nodes only. Every node an installed module adds, bond yields, news,
+// sentiment, the calendar, HMR, arrives from /api/modules/palette and is
 // merged in at runtime by `setModulePalette`. It used to be listed here too,
 // which meant the canvas offered a node whose module might not be installed,
 // and kept offering it after one was switched off.
@@ -15,8 +15,8 @@ import {
 // `args` are values the node needs; `configurable` args are filled in by the
 // user in the node settings, the rest arrive at runtime.
 // The field that lets a node STATE its API call instead of paying a model to
-// guess it. `_params` on the server short-circuits on it for every data node —
-// core and module alike — so the field belongs to all of them, and adding it
+// guess it. `_params` on the server short-circuits on it for every data node,
+// core and module alike, so the field belongs to all of them, and adding it
 // here rather than in eleven module manifests means a module published tomorrow
 // gets it without knowing it exists.
 export const API_PARAMS_ARG = {
@@ -24,7 +24,7 @@ export const API_PARAMS_ARG = {
   type: 'text',
   label: 'API parameters (optional)',
   placeholder: 'symbol=XAUUSD&count=15&timeframe=M15',
-  hint: 'State the call and the model is not asked to work it out — the node just '
+  hint: 'State the call and the model is not asked to work it out, the node just '
       + 'fetches. Leave it empty and it reads your instruction as before.',
 }
 
@@ -35,7 +35,7 @@ export const PALETTE = [
     Icon: Zap,
     label: 'Trigger',
     sub: 'When called by another agent',
-    // `requirement` describes what input this agent expects — it becomes part of
+    // `requirement` describes what input this agent expects, it becomes part of
     // the tool description the main chat agent sees.
     args: [{ name: 'requirement', type: 'text', required: false }],
     configurable: true,
@@ -59,7 +59,7 @@ export const PALETTE = [
   },
   {
     // A third way in. The clock trigger asks "has fifteen minutes passed"; this
-    // one asks "has anything arrived worth waking up for" — which is the
+    // one asks "has anything arrived worth waking up for", which is the
     // difference between meeting an 08:30 print and meeting it thirteen minutes
     // late.
     key: 'trigger-data',
@@ -73,27 +73,6 @@ export const PALETTE = [
     args: [],
     configurable: true,
     tone: 'schedule',
-  },
-  {
-    key: 'artificial-sentiment',
-    apiDoc: [
-      { key: 'symbol', values: ['XAUUSD', 'EURUSD'], note: 'required' },
-      { key: 'timeframe', values: ['M15', 'H1', 'H4', 'D1'] },
-      { key: 'count', values: ['200', '500', '1000'], note: 'candles, 40-1000' },
-      { key: 'compare', values: ['true'] },
-    ],
-    apiKeys: 'symbol (required) · timeframe · count (40-1000) · compare',
-    apiExample: 'symbol=XAUUSD&timeframe=H1&count=200',
-    type: 'artificialSentiment',
-    Icon: Radar,
-    label: 'Artificial Sentiment',
-    sub: 'Positioning read from the candles',
-    args: [{ name: 'text', type: 'text', required: true },
-      API_PARAMS_ARG,
-    ],
-    configurable: true,
-    model: true,
-    tone: 'artificial',
   },
   {
     // The other half of the same idea. A dedicated node has its endpoint decided
@@ -110,7 +89,7 @@ export const PALETTE = [
       { name: 'api_params', type: 'text', label: 'Parameters',
         placeholder: 'symbol=XAUUSD&count=15&timeframe=M15' },
       { name: 'text', type: 'text', label: 'Note (optional)',
-        hint: 'Only read if you turn this node’s opinion on. No key is needed — the '
+        hint: 'Only read if you turn this node’s opinion on. No key is needed, the '
             + 'request runs as you.' },
     ],
     configurable: true,
@@ -120,7 +99,7 @@ export const PALETTE = [
   {
     key: 'market-data',
     apiDoc: [
-      { key: 'symbol', values: ['XAUUSD', 'gold', 'XAUUSD,GBPUSD'], note: 'required — one, or a comma list' },
+      { key: 'symbol', values: ['XAUUSD', 'gold', 'XAUUSD,GBPUSD'], note: 'required: one, or a comma list' },
       { key: 'kind', values: ['candles', 'quote'] },
       { key: 'timeframe', values: ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'H4,H1,M15'], note: 'a list reads several at once' },
       { key: 'count', values: ['50', '100', '500'] },
@@ -156,7 +135,7 @@ export const PALETTE = [
       { key: 'position_id', values: ['123456789'] },
       { key: 'account', values: ['1234567'], note: 'defaults to the active one' },
     ],
-    apiKeys: 'tool (required) plus that tool\u2019s own arguments \u2014 leave it empty and the '
+    apiKeys: 'tool (required) plus that tool\u2019s own arguments, leave it empty and the '
            + 'node works the instruction out for itself',
     apiExample: 'tool=close&symbol=XAUUSD&only=loss',
     type: 'tradeActions',
@@ -175,7 +154,7 @@ export const PALETTE = [
     key: 'risk-management',
     apiDoc: [
       { key: 'symbol', values: ['XAUUSD', 'EURUSD'], note: 'required' },
-      { key: 'side', values: ['buy', 'sell'], note: 'required — or inferred from the flow' },
+      { key: 'side', values: ['buy', 'sell'], note: 'required: or inferred from the flow' },
       { key: 'style', values: ['scalp', 'intraday', 'swing', 'position'] },
       { key: 'risk_pct', values: ['0.5', '1', '2'], note: 'percent of the account' },
       { key: 'risk_money', values: ['50', '250'], note: 'an absolute amount instead' },
@@ -271,7 +250,7 @@ export const PALETTE = [
     label: 'Octo Agent',
     sub: 'Give it tools; it decides which to use',
     // One arg, and it is a sentence. Everything else this node does is decided
-    // at run time from the tentacles wired to its bottom handle — which is the
+    // at run time from the tentacles wired to its bottom handle, which is the
     // point: the author says what is AVAILABLE, not what happens.
     args: [{ name: 'text', type: 'text', required: true }],
     configurable: true,
@@ -281,8 +260,8 @@ export const PALETTE = [
 ]
 
 // ── module nodes, merged at runtime ──────────────────────────────────────────
-// A module ships an icon NAME, not a component — it cannot ship React into a
-// bundle that was built without it — so the name is resolved against lucide
+// A module ships an icon NAME, not a component, it cannot ship React into a
+// bundle that was built without it, so the name is resolved against lucide
 // here, with a sensible fallback for a name that does not exist.
 let MODULE_PALETTE = []
 
@@ -305,7 +284,7 @@ export function setModulePalette(entries) {
 export const fullPalette = () => [...PALETTE, ...MODULE_PALETTE]
 
 // A node stores its `kind`, and depending on who created it that is the palette
-// KEY ('market-data') or the node TYPE ('marketData') — the canvas, the AI flow
+// KEY ('market-data') or the node TYPE ('marketData'), the canvas, the AI flow
 // builder and older saved flows have not always agreed. Matching on either means
 // a node found by one name is not treated as unknown by the other, which is how
 // it ended up with a label but no args and no API documentation.

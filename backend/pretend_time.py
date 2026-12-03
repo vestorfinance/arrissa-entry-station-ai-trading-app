@@ -15,7 +15,7 @@ either. These are dropped.
 
 WHAT WAS SCHEDULED is kept, because it WAS known. An economic release due at
 15:30 was on the calendar days beforehand, and hiding it would misrepresent the
-past as badly as revealing the outcome. So the event stays — but its `actual` is
+past as badly as revealing the outcome. So the event stays, but its `actual` is
 blanked, because at 13:12 the number had not printed. Forecast and previous
 survive; those were known.
 
@@ -24,7 +24,7 @@ against: hide the scheduled event and you pretend nobody knew a release was
 coming; keep its actual and you leak the future into the past.
 
 Applied as middleware, so it covers every data endpoint including the ones in
-modules — core cannot import a module, and would otherwise have to trust each
+modules: core cannot import a module, and would otherwise have to trust each
 one to implement this identically.
 """
 import contextvars
@@ -43,7 +43,7 @@ TIME_FIELDS = ("time", "datetime", "posted_at", "created_at", "published_at",
                "fetched_at", "recorded_at", "observed_at",
                "at", "date", "timestamp", "release_time", "event_time")
 
-# A row carrying any of these is a SCHEDULED thing, not a published one — it was
+# A row carrying any of these is a SCHEDULED thing, not a published one, it was
 # on the calendar in advance, so it survives with its outcome removed.
 SCHEDULED_MARKERS = ("actual", "forecast", "previous")
 
@@ -99,7 +99,7 @@ def active() -> bool:
 def now() -> datetime:
     """What any code that asks the time should use.
 
-    Anything computing a window — "the last six hours", "the next event" —
+    Anything computing a window, "the last six hours", "the next event",
     should call this rather than datetime.now(), or a replayed request quietly
     measures from today.
     """

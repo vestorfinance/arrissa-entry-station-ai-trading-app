@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Copy, AlertTriangle, Laptop, Server, ExternalLink, Apple } from 'lucide-react'
+import { Check, Copy, AlertTriangle, Laptop, Server, ExternalLink } from 'lucide-react'
 import * as api from '../services/api.js'
+import EntryBot from '../components/EntryBot.jsx'
+import { SiteHeader, SiteFooter } from '../components/SiteChrome.jsx'
+import { DB_SYNC, DB_SYNC_INSIDE } from '../services/selfHostFixes.js'
 
 // The Community installation guide.
 //
 // Rewritten for Docker, which is how this actually ships. What was here before
-// was the bare-metal runbook — apt, Postgres, a venv, Caddy, a systemd unit —
+// was the bare-metal runbook, apt, Postgres, a venv, Caddy, a systemd unit,
 // and it had drifted past being merely long: it pointed at a repository that
 // 404s, so the guide stopped working at step three and had stayed that way.
 //
@@ -14,11 +17,70 @@ import * as api from '../services/api.js'
 // there is no domain, no certificate and no ssh, and pretending otherwise is
 // what makes a download feel like a deployment. On a VPS all three matter and
 // the commands need YOUR domain in them, so this asks for it and writes them
-// out — a reader substituting placeholders by hand gets one wrong at the step
+// out: a reader substituting placeholders by hand gets one wrong at the step
 // where nothing has started yet and nothing says why.
 
 const REPO = 'https://github.com/vestorfinance/arrissa-entry-station-ai-trading-app.git'
 const DIR = '~/entrystation'
+
+// The clone step's side note. "destination path already exists" means an earlier try left the
+// folder behind. Which fix is right depends on whether that try ever ran: a fresh clone gets new
+// keys at the next step, and new keys cannot open a database the old ones made. So it checks first.
+function cloneFix(windows) {
+  const dir = windows ? '$env:USERPROFILE\\entrystation' : DIR
+  return {
+    q: 'Seeing "fatal: destination path ... already exists and is not an empty directory"?',
+    items: [
+      { p: 'The folder is already there from an earlier try. First check whether that try ever got '
+          + 'the app running:' },
+      { code: windows ? 'docker volume ls | Select-String entrystation' : 'docker volume ls | grep entrystation' },
+      { p: 'If that printed anything, it ran before and your data is there. Do not clone again: update '
+          + 'it in place, and you can skip the rest of these steps.' },
+      { code: `cd ${dir}\ngit pull\ndocker compose up -d --build` },
+      { p: 'If it printed nothing, it never ran. Move the old folder out of the way (nothing is '
+          + 'deleted) and clone again, then carry on with the next step.' },
+      { code: windows
+          ? `Rename-Item ${dir} "entrystation-old-$(Get-Date -Format yyyyMMdd-HHmmss)"\ngit clone ${REPO} ${dir}\ncd ${dir}`
+          : `mv ${dir} ${dir}-old-$(date +%Y%m%d-%H%M%S)\ngit clone ${REPO} ${dir}\ncd ${dir}` },
+    ],
+  }
+}
+
+// The database password fix (why it is needed is written beside it).
+
+function dbItems(windows) {
+  return windows
+    ? [
+        { p: 'If that prints lines, the database was made by an earlier try with another password, and '
+            + 'Settings and keys wrote a new one. Set the database to the new one (nothing is deleted). '
+            + 'This opens a shell inside the database container:' },
+        { code: `cd $env:USERPROFILE\\entrystation\ndocker compose exec db bash` },
+        { p: 'Paste this line inside it, then type exit and restart the app:' },
+        { code: DB_SYNC_INSIDE },
+        { code: 'exit\ndocker compose restart app' },
+      ]
+    : [
+        { p: 'If that prints lines, the database was made by an earlier try with another password, and '
+            + 'Settings and keys wrote a new one. Set the database to the new one (nothing is deleted) '
+            + 'and restart the app:' },
+        { code: `cd ~/entrystation\n${DB_SYNC}\ndocker compose restart app` },
+      ]
+}
+
+function openFix(windows) {
+  return {
+    q: 'Seeing the EntryStation home page or a sign-in page instead of creating your account?',
+    items: [
+      { p: 'The app is running but may not be able to open its own database. Ask its log:' },
+      { code: windows
+          ? `cd $env:USERPROFILE\\entrystation\ndocker compose logs app | Select-String "password authentication failed"`
+          : 'cd ~/entrystation\ndocker compose logs app | grep "password authentication failed"' },
+      ...dbItems(windows),
+      { p: 'Then reload the page: it opens on creating your account. If the log printed nothing, the '
+          + 'app may still be starting; give it a minute and reload.' },
+    ],
+  }
+}
 
 // ── Windows ───────────────────────────────────────────────────────────────────
 const WINDOWS = [
@@ -29,7 +91,7 @@ const WINDOWS = [
         + 'browser it logs into your broker with. You install this one thing and nothing else.',
     link: { label: 'Download Docker Desktop for Windows', url: 'https://www.docker.com/products/docker-desktop/' },
     note: 'Windows 10 or 11, 64-bit. The installer turns on WSL 2 for you. If it complains about '
-        + 'virtualisation, it needs to be enabled in your BIOS — restart, enter setup, and look '
+        + 'virtualisation, it needs to be enabled in your BIOS, restart, enter setup, and look '
         + 'for Intel VT-x or AMD-V.',
     warn: 'Restart the machine after installing, then open Docker Desktop once and wait for the '
         + 'whale icon to stop animating. Nothing below works until it says Engine running.',
@@ -49,6 +111,8 @@ const WINDOWS = [
     link: { label: 'Download Git for Windows', url: 'https://git-scm.com/download/win' },
     code: `git clone ${REPO} $env:USERPROFILE\\entrystation
 cd $env:USERPROFILE\\entrystation`,
+
+    fix: cloneFix(true),
   },
   {
     id: 'w-env',
@@ -89,6 +153,8 @@ Add-Content .env "DB_PASSWORD=$dbpass"`,
         + 'up on your machine afterwards.',
     note: '8477 rather than the usual port 80, so it cannot collide with anything else you run. '
         + 'It answers on this machine only.',
+
+    fix: openFix(true),
   },
 ]
 
@@ -117,12 +183,13 @@ const MACOS = [
     body: 'macOS asks to install the developer tools the first time you run git. Say yes; it is a '
         + 'one-time prompt.',
     code: `git clone ${REPO} ${DIR}\ncd ${DIR}`,
+    fix: cloneFix(false),
   },
   {
     id: 'm-env',
     title: 'Settings and keys',
     body: 'Three secrets, generated on your machine and never leaving it. Paste the whole block '
-        + 'at once — it is one command.',
+        + 'at once: it is one command.',
     code: `cp .env.docker.example .env
 
 cat >> .env <<EOF
@@ -155,6 +222,8 @@ EOF`,
         + 'up on your machine afterwards.',
     note: '8477 rather than the usual port 80, so it cannot collide with anything else you run. '
         + 'It answers on this machine only.',
+
+    fix: openFix(false),
   },
 ]
 
@@ -174,8 +243,8 @@ const TROUBLE = [
   },
   {
     q: 'The site will not load, or the certificate fails',
-    a: 'Three things in order. Does the domain point at the server — `dig +short yourdomain.com` '
-       + 'should print its IP. Are 80 and 443 open — `sudo ufw status`. And is it behind '
+    a: 'Three things in order. Does the domain point at the server, `dig +short yourdomain.com` '
+       + 'should print its IP. Are 80 and 443 open, `sudo ufw status`. And is it behind '
        + 'Cloudflare with the orange cloud on? Turn it to DNS only for the first start, and if '
        + 'you turn it back on set SSL/TLS to Full, never Flexible.',
   },
@@ -194,8 +263,18 @@ const TROUBLE = [
   {
     q: 'A module I bought has not appeared',
     a: 'Open the Module Store. Opening it asks the store what this installation owns and installs '
-       + 'anything missing. If it still says Buy, the licence is bound to a different instance — '
+       + 'anything missing. If it still says Buy, the licence is bound to a different instance, '
        + 'which happens if you reinstalled after purchasing.',
+  },
+  {
+    q: 'password authentication failed for user "entrystation", or it never offers to create the account',
+    a: 'The database was made by an earlier install with another password, and Settings and keys '
+       + 'wrote a new one into .env. Postgres keeps the password it was first given, so the app '
+       + 'cannot sign in to its own database and cannot see that nobody has an account yet. Set '
+       + 'the database to the new password; nothing is deleted.',
+    code: `cd ~/entrystation\n${DB_SYNC}\ndocker compose restart app`,
+    after: 'On Windows, run docker compose exec db bash, paste the line below inside it, type exit, '
+         + 'then docker compose restart app: ' + DB_SYNC_INSIDE,
   },
   {
     q: 'The assistant says no AI model is configured',
@@ -236,8 +315,8 @@ cd ~ && rm -rf ~/entrystation
 # 5. the images and build cache, which is most of the disk
 docker image prune -af
 docker builder prune -af`,
-    after2: 'Step 2 is the one that matters. A volume is named after the FOLDER — '
-          + 'entrystation_pgdata — so if one survives and you reinstall to the same '
+    after2: 'Step 2 is the one that matters. A volume is named after the FOLDER, '
+          + 'entrystation_pgdata: so if one survives and you reinstall to the same '
           + 'folder, Docker hands the new install the old database and it looks like the '
           + 'uninstall did nothing. Nothing warns you, because from Docker\u2019s side '
           + 'reusing a volume that already exists is exactly right.',
@@ -261,6 +340,16 @@ const TOKEN = new RegExp([
 ].join('|'), 'g')
 
 const CLASS = ['tok-c', 'tok-s', 'tok-v', 'tok-f', 'tok-k']
+
+// Apple's own mark, drawn rather than fetched so it can never fail to load. Solid and in
+// full ink: an outline in grey did not read as the logo.
+function AppleLogo() {
+  return (
+    <svg className="ins-apple" viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+    </svg>
+  )
+}
 
 function highlight(code) {
   const out = []
@@ -289,7 +378,7 @@ function Code({ children }) {
               onClick={() => { navigator.clipboard?.writeText(children).then(() => setCopied(true)) }}>
         {copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
       </button>
-      {/* The copy button reads `children`, the raw string — only what is
+      {/* The copy button reads `children`, the raw string, only what is
           rendered is coloured, so nothing markup-shaped ever lands on a
           clipboard. */}
       <pre><code>{highlight(children)}</code></pre>
@@ -312,6 +401,15 @@ function Step({ n, s }) {
       {s.code && <Code>{s.code}</Code>}
       {s.note && <p className="ins-note">{s.note}</p>}
       {s.warn && <p className="ins-warn"><AlertTriangle size={15} /><span>{s.warn}</span></p>}
+      {/* A side note for an error this step is known to hit, closed until it is needed. */}
+      {s.fix && (
+        <div className="ins-faq ins-side">
+          <details>
+            <summary>{s.fix.q}</summary>
+            {s.fix.items.map((it, i) => (it.code ? <Code key={i}>{it.code}</Code> : <p key={i}>{it.p}</p>))}
+          </details>
+        </div>
+      )}
     </section>
   )
 }
@@ -334,8 +432,16 @@ export default function Install() {
   useEffect(() => { api.appConfig().then(setCfg).catch(() => {}) }, [])
   const name = cfg?.app_name || 'EntryStation'
 
+  // A link to one part (/install#trouble, from a box that cannot open its
+  // database) lands on that part. The browser cannot do it alone: the section
+  // does not exist yet when it looks, because this page arrives after the URL.
   useEffect(() => {
-    document.title = `Install ${name} Community — Docker installation guide`
+    const id = window.location.hash.slice(1)
+    if (id) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView())
+  }, [])
+
+  useEffect(() => {
+    document.title = `Install ${name} Community: Docker installation guide`
   }, [name])
 
   const H = host.trim() || 'your-server-ip'
@@ -348,8 +454,8 @@ export default function Install() {
   // The Ubuntu path, in full, with nothing assumed.
   //
   // Caddy runs ON THE MACHINE and the app runs on a port of its own behind it.
-  // That is not the only arrangement that works — the stack ships a Caddy of its
-  // own and can take 80 and 443 directly — but it is the one to teach, because
+  // That is not the only arrangement that works, the stack ships a Caddy of its
+  // own and can take 80 and 443 directly, but it is the one to teach, because
   // it is the one that survives contact with a real server. Adding a second site
   // later, or arriving at a box that already has one, does not require undoing
   // anything.
@@ -374,7 +480,7 @@ dig +short ${D}
 # it should print ${H}`,
       note: 'Give it a few minutes. Do this before starting anything: the HTTPS certificate is '
           + 'issued by proving you control the domain, and that check is made against DNS.',
-      warn: `On Cloudflare set the record to DNS only — the grey cloud — until the site `
+      warn: `On Cloudflare set the record to DNS only, the grey cloud, until the site `
           + 'is up. The orange cloud proxies the certificate check and it can fail. Afterwards you '
           + 'may switch it on, but set SSL/TLS to Full: Flexible makes Cloudflare talk http to a '
           + 'server that redirects to https, and the two loop forever.',
@@ -382,7 +488,7 @@ dig +short ${D}
     {
       id: 'v-ssh',
       title: 'Log in to the server',
-      body: 'Terminal on Mac or Linux, PowerShell on Windows — both have ssh built in. '
+      body: 'Terminal on Mac or Linux, PowerShell on Windows, both have ssh built in. '
           + 'Everything after this runs on the server.',
       code: `ssh ${U}@${H}`,
       note: 'The first time, it asks whether you trust the host. Type yes.',
@@ -420,7 +526,7 @@ sudo apt update
 sudo apt install -y caddy
 caddy version`,
       note: 'Already have nginx or Apache on this server? Keep it. Skip this step and write the '
-          + 'equivalent reverse proxy in that instead — step 8 shows what it has to do.',
+          + 'equivalent reverse proxy in that instead, step 8 shows what it has to do.',
     },
     {
       id: 'v-ports',
@@ -441,13 +547,14 @@ sudo ufw status`,
       body: 'The public edition: core, the free modules, and the store client that fetches '
           + 'anything you buy.',
       code: `git clone ${REPO} ~/entrystation\ncd ~/entrystation`,
+      fix: cloneFix(false),
     },
     {
       id: 'v-env',
       title: 'Settings and keys',
       body: 'The app takes port 8477 instead of 80, bound to the machine itself so nothing '
           + 'outside can reach it. DOMAIN=:80 tells the stack’s own Caddy to serve plain '
-          + 'http internally and not to go looking for a certificate — the Caddy you just '
+          + 'http internally and not to go looking for a certificate, the Caddy you just '
           + 'installed does that part.',
       code: `cp .env.docker.example .env
 
@@ -463,7 +570,7 @@ EOF
 
 cat .env`,
       note: '8477 rather than 3000 or 8080 on purpose: those are the first ports anything else on '
-          + 'the box will already have taken. Leave DOCKER_PLATFORM empty on a server — it '
+          + 'the box will already have taken. Leave DOCKER_PLATFORM empty on a server, it '
           + 'defaults to amd64, which is what Microsoft publishes Edge for, and Edge is what the '
           + 'broker login uses.',
       warn: 'Copy .env somewhere off the server. Losing FERNET_KEY makes every stored broker '
@@ -473,7 +580,7 @@ cat .env`,
       id: 'v-caddyfile',
       title: 'Tell Caddy about your domain',
       body: `One site block: serve ${D}, get its certificate, and pass everything to the app on `
-          + '8477. The headers are the ordinary ones — they stop the site being framed by '
+          + '8477. The headers are the ordinary ones, they stop the site being framed by '
           + 'another, and stop a browser guessing at content types.',
       code: `sudo tee -a /etc/caddy/Caddyfile <<'EOF'
 
@@ -505,7 +612,7 @@ sudo systemctl reload caddy`,
           + 'that it starts in seconds.',
       code: `docker compose up -d --build
 docker compose logs -f app`,
-      note: 'Wait for "Application startup complete", then press Ctrl-C — that stops '
+      note: 'Wait for "Application startup complete", then press Ctrl-C, that stops '
           + 'watching the log, not the app.',
     },
     {
@@ -526,6 +633,8 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
       body: `Go to https://${D}. The first account you create is the owner, and registration `
           + 'closes behind it: a Community instance is single-user, so nobody can sign up on your '
           + 'server afterwards.',
+
+      fix: openFix(false),
     },
   ], [H, U, D])
 
@@ -534,37 +643,19 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
   const dir = where === 'windows' ? '$env:USERPROFILE\\entrystation' : '~/entrystation'
 
   return (
-    <div className="home ins">
-      <header className="home-nav">
-        <div className="home-wrap home-nav-in">
-          <Link className="home-brand" to="/">
-            <img src="/entry-station-mark.png" alt="" width={26} height={26} className="brand-mark" />
-            {name}
-          </Link>
-          <div className="home-nav-cta" style={{ marginLeft: 'auto' }}>
-            <Link className="btn btn--ghost btn--sm" to="/">Home</Link>
-            <Link className="btn btn--primary btn--sm" to="/login">Sign in</Link>
-          </div>
-        </div>
-      </header>
+    <div className="home hp ins">
+      <SiteHeader name={name} />
 
-      <div className="home-wrap ins-body">
-        <aside className="ins-toc">
-          <span className="ins-toc-label">On this page</span>
-          {steps.map((s, i) => <a href={'#' + s.id} key={s.id}><b>{i + 1}</b>{s.title}</a>)}
-          <a href="#first"><b>{after + 1}</b>First run</a>
-          <a href="#modules"><b>{after + 2}</b>Modules</a>
-          <a href="#update"><b>{after + 3}</b>Updating</a>
-          <a href="#trouble"><b>{after + 4}</b>When it goes wrong</a>
-        </aside>
-
-        <main className="ins-main">
-          <h1 className="ins-title">Install {name} Community</h1>
-          <p className="ins-lede">
+      <section className="hp-hero ins-hero">
+        <div className="hp-wrap">
+          <span className="hp-news hp-news--plain">
+            <strong>Community edition</strong> Free, on your own server
+          </span>
+          <h1 className="hp-h1">Install <EntryBot track label="Hexapus, the EntryStation bot" /> {name}</h1>
+          <p className="hp-sub">
             Everything runs in Docker: the app, the database, the browser it logs into your broker
             with. Nothing else has to be installed, configured or kept up to date.
           </p>
-
           {/* Two genuinely different jobs. A local install has no domain, no
               certificate and no ssh, and pretending otherwise is what makes a
               download feel like a deployment. */}
@@ -577,7 +668,7 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
             </button>
             <button className={'ins-where-btn' + (where === 'macos' ? ' ins-where-btn--on' : '')}
                     onClick={() => setWhere('macos')}>
-              <Apple size={17} strokeWidth={1.9} />
+              <AppleLogo />
               <b>macOS</b>
               <span>On your own Mac. No domain needed.</span>
             </button>
@@ -588,7 +679,20 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
               <span>Your own domain, HTTPS, running around the clock.</span>
             </button>
           </div>
+        </div>
+      </section>
 
+      <div className="home-wrap ins-body">
+        <aside className="ins-toc">
+          <span className="ins-toc-label">On this page</span>
+          {steps.map((s, i) => <a href={'#' + s.id} key={s.id}><b>{i + 1}</b>{s.title}</a>)}
+          <a href="#first"><b>{after + 1}</b>First run</a>
+          <a href="#modules"><b>{after + 2}</b>Modules</a>
+          <a href="#update"><b>{after + 3}</b>Updating</a>
+          <a href="#trouble"><b>{after + 4}</b>When it goes wrong</a>
+        </aside>
+
+        <main className="ins-main">
           {where === 'vps' ? (
             <div className="home-panel ins-pre">
               <h2>Your server</h2>
@@ -665,8 +769,8 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
           <section className="ins-step" id="modules">
             <h2><span className="ins-n">{after + 2}</span>Modules</h2>
             <p>
-              The install ships with the free modules already on it. Everything else — Exness,
-              Fed Watch, Retail Sentiment, Bond Yields, Truth Social — is bought from the store
+              The install ships with the free modules already on it. Everything else: Exness,
+              Fed Watch, Retail Sentiment, Bond Yields, Truth Social, is bought from the store
               and arrives on its own.
             </p>
             <p>
@@ -722,17 +826,7 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
         </main>
       </div>
 
-      <footer className="home-foot">
-        <div className="home-wrap">
-          <p className="home-risk">
-            Trading foreign exchange, indices and commodities on margin carries a high level of
-            risk and can result in losses exceeding your deposit. {name} is an analysis and control
-            tool, not a broker; it does not hold client funds and does not provide financial
-            advice. Nothing here is a recommendation to trade.
-          </p>
-          <p className="home-copy">© {new Date().getFullYear()} {name}</p>
-        </div>
-      </footer>
+      <SiteFooter name={name} />
     </div>
   )
 }

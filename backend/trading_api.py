@@ -1,7 +1,7 @@
 """
 Browser-usable trading endpoints (GET + api_key query param).
 
-Every endpoint wraps a real exness_trading.ExnessTrader method so each documented
+Every endpoint wraps a real broker-adapter method so each documented
 URL is a working example. `side` is always REQUIRED (never defaulted).
 
 Auth: `api_key` query param (validated against api_keys.key_hash). All requests
@@ -37,7 +37,7 @@ def resolve_broker(user_id, account_ref):
 
     Each broker answers for itself through `owns_account`; core does not read any
     broker's table. A broker that keeps a definitive list of the accounts it owns
-    — TradeLocker does — settles it. One that cannot, because any number on the
+TradeLocker does: settles it. One that cannot, because any number on the
     login is valid, says yes to anything and so is asked last."""
     if user_id is None or account_ref is None:
         return None
@@ -66,7 +66,7 @@ def resolve_broker(user_id, account_ref):
 
 def trader(account=None, broker=None):
     """Return the canonical Trader adapter for `account` (or the current user's
-    active account). Resolves the broker and builds the matching adapter —
+    active account). Resolves the broker and builds the matching adapter,
     the adapter comes from whichever broker module owns that account, and every
     broker exposes the same canonical interface, so callers are broker-agnostic.
     NEVER falls back to a hardcoded account. Cached per (broker, user, account) so
@@ -81,7 +81,19 @@ def trader(account=None, broker=None):
     if broker is None:
         import brokers
         broker = (resolve_broker(uid, acct) if account is not None else None) \
-            or _active_broker_ctx.get() or brokers.default_broker() or "exness"
+            or _active_broker_ctx.get() or brokers.default_broker()
+    if not broker:
+        # This used to fall back to the literal "exness", which was true while
+        # Exness was the only broker and became a lie the moment it was not: on
+        # an instance without it, every unresolved account was sent to a broker
+        # that is not installed and the user was told to install Exness. With
+        # several brokers installed there is nothing to guess, so say so.
+        import brokers
+        installed = sorted(brokers.providers())
+        have = ", ".join(installed) if installed else "none"
+        raise brokers.NoBroker(
+            f"Could not tell which broker account {acct} belongs to "
+            f"(installed: {have}). Set the active account on the Accounts page.")
 
     key = (broker, str(uid), str(acct))
     t = _traders.get(key)
@@ -184,7 +196,7 @@ def instruments(
 @router.get("/instruments/symbols")
 def instrument_symbols(api_key: str = Query(...), category: str = Query(None),
                        search: str = Query(None)):
-    """Symbols only — a flat list of symbol strings (with optional category /
+    """Symbols only: a flat list of symbol strings (with optional category /
     search filters). Use search for symbol lookup, e.g. search=CAD."""
     api_user(api_key)
     ins = _filter_instruments(category, search, None)
@@ -257,7 +269,7 @@ def calc_sltp(api_key: str = Query(...), symbol: str = Query(...),
               points: float = Query(None), money: float = Query(None),
               mode: str = Query("tp")):
     """
-    Versatile SL/TP ⇄ points ⇄ money calculator — for ANY conversion on a trade.
+    Versatile SL/TP ⇄ points ⇄ money calculator, for ANY conversion on a trade.
     Give `symbol`, `volume`, `side`; `entry` defaults to the live quote; then
     pass EXACTLY ONE of `money` (target $, with mode=tp|sl), `points` (distance,
     with mode), or `level` (a price → resulting $ P/L, mode auto-detected).
@@ -281,20 +293,20 @@ def calc_risk(api_key: str = Query(...), symbol: str = Query(...), side: str = Q
               rr: float = Query(None), volume: float = Query(None),
               basis: str = Query(None)):
     """
-    Complete, symbol-aware risk/reward engine — the ONE call for position sizing
+    Complete, symbol-aware risk/reward engine, the ONE call for position sizing
     and stop/target placement, so the agent never does risk maths by hand.
 
     risk_money = stop_distance · $/price · volume. Give ANY TWO of {risk, stop,
     volume} and it solves the third:
-      • SIZE     — risk_pct|risk_money + sl|sl_points  → the VOLUME to risk that much.
-      • STOP     — risk_pct|risk_money + volume        → WHERE the stop goes.
-      • VALIDATE — sl|sl_points + volume               → what the trade really risks.
+      • SIZE: risk_pct|risk_money + sl|sl_points  → the VOLUME to risk that much.
+      • STOP: risk_pct|risk_money + volume        → WHERE the stop goes.
+      • VALIDATE: sl|sl_points + volume               → what the trade really risks.
 
     Risk: `risk_pct` (% of `basis` = equity|balance) or `risk_money` (account ccy).
     Stop: `sl` (a PRICE) or `sl_points` (distance). Target (optional): `rr`
     (reward:risk → TP at rr× the stop) or `tp`/`tp_points`. `entry` defaults to the
-    live quote. Everything returned — volume (snapped to step/min), sl/tp prices,
-    realised risk/reward, rr, per-point value, margin — is in the account currency.
+    live quote. Everything returned: volume (snapped to step/min), sl/tp prices,
+    realised risk/reward, rr, per-point value, margin, is in the account currency.
     """
     api_user(api_key)
     if side not in ("buy", "sell"):
@@ -314,7 +326,7 @@ def calc_risk(api_key: str = Query(...), symbol: str = Query(...), side: str = Q
         raise HTTPException(400, str(e))
 
 
-RISK_DEFAULT_PCT = 2.0   # the ONLY hardcoded fallback — used only when a user set nothing
+RISK_DEFAULT_PCT = 2.0   # the ONLY hardcoded fallback, used only when a user set nothing
 
 
 def _risk_settings(uid, account=None):
@@ -448,7 +460,7 @@ def risk_status(uid=None, account=None):
         "risk_pct": s["risk_pct"], "reward_rr": s["reward_rr"], "risk_basis": s["risk_basis"],
         "trade_style": s["trade_style"], "drawdown": dd, "trading_hours": hours,
         "breaches": breaches, "can_trade_now": bool(hours["open"] and not breaches),
-        "note": ("Do NOT open new trades — " + "; ".join(parts) + ".") if parts else "Within all risk limits — OK to trade.",
+        "note": ("Do NOT open new trades, " + "; ".join(parts) + ".") if parts else "Within all risk limits, OK to trade.",
     }
 
 
@@ -459,7 +471,7 @@ def calc_auto_sltp(api_key: str = Query(...), symbol: str = Query(...), side: st
                    rr: float = Query(None), basis: str = Query(None),
                    sl_mode: str = Query("structure")):
     """
-    SMART auto SL/TP + position sizing — the agent gives only symbol, side and a
+    SMART auto SL/TP + position sizing, the agent gives only symbol, side and a
     style; the engine reads live candles and decides everything else.
 
     It places the STOP from market structure (recent swing high/low) with an ATR
@@ -470,7 +482,7 @@ def calc_auto_sltp(api_key: str = Query(...), symbol: str = Query(...), side: st
     Risk budget: pass `risk_pct` (% of `basis` equity|balance) or `risk_money`; if
     BOTH are omitted the user's saved default risk settings are used. `sl_mode`:
     structure (default) | atr | swing. Everything returned is in the account
-    currency — volume, sl/tp prices, realised risk/reward, ATR and margin.
+    currency: volume, sl/tp prices, realised risk/reward, ATR and margin.
     """
     api_user(api_key)
     if side not in ("buy", "sell"):
@@ -504,7 +516,7 @@ def risk_status_endpoint(api_key: str = Query(...)):
 def calc_point_value(api_key: str = Query(...), symbol: str = Query(...),
                      volume: float = Query(1.0), price: float = Query(None)):
     """USD value of a one-point move (and of a full 1.0 price move) for `volume`
-    lots. `price` optional — defaults to the live quote (needed for USD-base FX)."""
+    lots. `price` optional: defaults to the live quote (needed for USD-base FX)."""
     api_user(api_key)
     return trader().point_value(symbol, volume, price)
 
@@ -880,7 +892,7 @@ def history(api_key: str = Query(...), range: str = Query("today"), symbol: str 
 def closed_trades(api_key: str = Query(...), range: str = Query("today"),
                   symbol: str = Query(None), only: str = Query(None),
                   reason: str = Query(None), limit: int = Query(50)):
-    """SURGICAL closed-trade details — per-trade symbol, side, volume, entry/exit,
+    """SURGICAL closed-trade details: per-trade symbol, side, volume, entry/exit,
     profit and CLOSE REASON (take_profit / stop_loss / manual / stop_out …).
     Filtered + capped so it never dumps thousands of rows.
       range  = today | yesterday | this_week | last_week | last_month | …
@@ -948,7 +960,14 @@ def schedule_order(
     if side not in ("buy", "sell"):
         raise HTTPException(400, "side must be 'buy' or 'sell'")
     account = int(trader().account)   # the active account this order runs on
-    broker = _active_broker_ctx.get() or "exness"
+    # The scheduled order records WHICH broker to run against, so this must be
+    # the real one. It used to fall back to the literal "exness", which on any
+    # instance without that module scheduled an order against a broker that was
+    # never installed: and only failed later, at run time, far from here.
+    import brokers
+    broker = (_active_broker_ctx.get()
+              or resolve_broker(_active_user_ctx.get(), account)
+              or brokers.default_broker())
     when = _compute_run_at(run_at, hours, minutes, seconds)
     with db.connect() as conn:
         row = conn.execute(
@@ -993,7 +1012,7 @@ def cancel_scheduled(api_key: str = Query(...), id: str = Query(...)):
     return {"status": "cancelled", "id": id}
 
 
-# ══ SCHEDULED (TIME-BASED) ACTIONS — ANY trading action, versatile ══════════════
+# ══ SCHEDULED (TIME-BASED) ACTIONS, ANY trading action, versatile ══════════════
 def _ser_action(r):
     return {
         "id": str(r["id"]), "account": r.get("account"), "action": r["action"],
@@ -1071,43 +1090,6 @@ def cancel_scheduled_action(api_key: str = Query(...), id: str = Query(...)):
     return {"status": "cancelled", "id": id}
 
 
-# ══ TRUTH SOCIAL (analysis) ═════════════════════════════════════════════════════
-@router.get("/artificial-sentiment")
-def artificial_sentiment(
-    api_key: str = Query(...),
-    symbol: str = Query(...),            # any instrument the account can price
-    timeframe: str = Query("M15"),       # M1|M5|M15|M30|H1|H4|D1
-    count: int = Query(200),             # candles to reconstruct from (40–1000)
-    compare: bool = Query(False),        # also return Myfxbook's real retail read
-):
-    """Who controls this market, reconstructed from its own candles.
-
-    Myfxbook reports how ITS users are positioned — one number, for the symbols it
-    covers, behind a daily quota. This answers the same question from price
-    structure alone (swings, liquidity sweeps, volume and wick absorption), so it
-    works on ANY instrument, on ANY timeframe, as often as you like.
-
-    Returns bulls/bears percentages, the estimated average entry of each side, how
-    much of each side is TRAPPED (underwater, and therefore future forced flow),
-    and the events that moved the number — because a percentage nobody can check
-    is worth little.
-
-    `compare=true` puts Myfxbook's real retail reading beside it. The disagreement
-    is the useful part: retail heavily long against a bearish footprint is the
-    classic trapped-retail setup, which neither number tells you on its own.
-
-    It is a MODEL, not a measurement — every response says so in `method`."""
-    import artificial_sentiment as art
-    api_user(api_key)          # binds this user's own session + active account
-    try:
-        res = (art.compare if compare else art.read)(symbol, timeframe=timeframe, count=count)
-    except Exception as e:
-        raise HTTPException(502, f"could not read candles for {symbol}: {e}")
-    if res.get("error"):
-        raise HTTPException(422, res["error"])
-    return res
-
-
 @router.get("/market/candles")
 def market_candles(
     api_key: str = Query(...),
@@ -1118,7 +1100,7 @@ def market_candles(
     end: str = Query(None),          # walk back from a past moment instead of now
     account: int = Query(None),      # read them through THIS account (default: the active one)
 ):
-    """OHLC candles straight off the live Exness session — oldest first.
+    """OHLC candles straight off the live Exness session, oldest first.
 
     `symbol` is forgiving: `gold`, `nasdaq`, `btc` and `cable` resolve against the
     account's own instrument list. Nothing is cached; every call is live.
@@ -1159,7 +1141,7 @@ def market_chart(
     count: int = Query(150),
     account: int = Query(None),
 ):
-    """Candles plus the account's own trades on that instrument — entry, stop and
+    """Candles plus the account's own trades on that instrument, entry, stop and
     target, each flagged `in_range` when it falls inside the candles' price band.
     This is what the chat renders as a live chart."""
     import market

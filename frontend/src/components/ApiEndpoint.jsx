@@ -3,14 +3,14 @@ import { Copy, Check, Play, ExternalLink } from 'lucide-react'
 
 // Shared renderer for a documented, runnable API endpoint.
 //
-// Most endpoints take an api_key in the query. A few — the account-level ones a
-// module may expose, like connecting a broker — take the session bearer token
+// Most endpoints take an api_key in the query. A few: the account-level ones a
+// module may expose, like connecting a broker, take the session bearer token
 // instead, and say so with `auth: "session"`. Putting a key on those would build
 // a URL that cannot work and a Run button that always 401s.
 //
 // An endpoint may also carry `examples`: extra, fully runnable URLs for the
 // things a parameter table describes but cannot demonstrate. A point-in-time
-// replay is the case this was added for — the parameters could be listed, but
+// replay is the case this was added for, the parameters could be listed, but
 // only actually running one shows what it does to the answer. They are kept
 // SEPARATE from the primary URL on purpose: putting them in the main example
 // would mean everyone who copied it got historical data by accident.
@@ -21,7 +21,7 @@ export function buildUrl(base, ep, apiKey, extra) {
     if (p.example) q.set(p.name, p.example)
   })
   // An empty value REMOVES the parameter rather than sending it blank, so an
-  // example can drop a filter it supersedes — `range=last-6-hours` alongside
+  // example can drop a filter it supersedes, `range=last-6-hours` alongside
   // the default `hours=6` would be two conflicting windows in one URL.
   Object.entries(extra || {}).forEach(([k, v]) => {
     if (v === null || v === undefined || v === '') q.delete(k)
@@ -153,7 +153,7 @@ export function ApiEndpoint({ ep, url, base, apiKey }) {
                   <code>{p.name}</code>{' '}
                   <span className={p.level === 'required' ? 'req' : 'opt'}>{p.level}</span>
                 </td>
-                <td>{p.example ? <code>{p.example}</code> : <span className="muted">—</span>}</td>
+                <td>{p.example ? <code>{p.example}</code> : <span className="muted">-</span>}</td>
                 <td>{p.desc}</td>
               </tr>
             ))}

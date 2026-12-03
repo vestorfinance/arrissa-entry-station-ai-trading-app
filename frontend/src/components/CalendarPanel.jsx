@@ -4,6 +4,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Loader2, X, GripHorizontal } f
 import * as api from '../services/api.js'
 import { currencyFlag } from '../data/flags.js'
 import { useModule } from '../services/capabilities.js'
+import Loader from './Loader.jsx'
 
 // The day's high-impact releases, one click from anywhere.
 //
@@ -13,19 +14,19 @@ import { useModule } from '../services/capabilities.js'
 // open next to a chart while waiting for a number.
 //
 // The window is computed HERE and sent as an explicit since/until, because a
-// "day" begins and ends in the reader's own timezone — a server picking that
+// "day" begins and ends in the reader's own timezone, a server picking that
 // boundary would put releases either side of midnight on the wrong day.
 //
 // The card is PORTALLED to <body>. The topbar it lives in has a backdrop-filter,
 // and a backdrop-filter makes an element the containing block for its
-// position:fixed descendants — so the card was being placed against the TOPBAR
+// position:fixed descendants: so the card was being placed against the TOPBAR
 // while the drag maths used viewport coordinates, and it slid away from the
 // cursor. Nothing inside a filtered ancestor can be positioned against the
 // viewport, so it has to leave.
 
 const POS_KEY = 'arrissa.cal.pos'
 // How long before a release it starts flashing, and how long it may keep
-// flashing if the actual never arrives — without a cap a stuck event pulses for
+// flashing if the actual never arrives, without a cap a stuck event pulses for
 // ever and the signal stops meaning anything.
 const LEAD_MS = 30 * 1000
 const GIVE_UP_MS = 30 * 60 * 1000
@@ -118,7 +119,7 @@ export default function CalendarPanel() {
     return () => clearInterval(t)
   }, [open])
 
-  // While something is due, ask more often — the flash stops when the actual
+  // While something is due, ask more often, the flash stops when the actual
   // lands, and it can only land if we go and look for it.
   useEffect(() => {
     if (!open) return
@@ -167,7 +168,7 @@ export default function CalendarPanel() {
   if (!has) return null
 
   // A dragged position is desktop-only. The mobile view is a full-width sheet,
-  // and the two share a browser — a position saved on a wide screen would push
+  // and the two share a browser, a position saved on a wide screen would push
   // the card off a narrow one.
   const style = !mobile && pos ? { left: pos.left, top: pos.top, right: 'auto' } : undefined
 
@@ -199,7 +200,7 @@ export default function CalendarPanel() {
           </div>
 
           {loading && !events ? (
-            <p className="cal-empty"><Loader2 size={15} className="rk-spin" strokeWidth={2} /> Loading…</p>
+            <Loader compact />
           ) : err ? (
             <p className="cal-empty">{err}</p>
           ) : !events?.length ? (

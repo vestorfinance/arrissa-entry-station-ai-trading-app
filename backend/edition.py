@@ -1,18 +1,18 @@
 """
-Which edition this deployment is — the one place the difference is expressible.
+Which edition this deployment is, the one place the difference is expressible.
 
 Two editions, one codebase:
 
-  · **cloud** — entrystation.com. Many tenants on one instance, metered by
+  · **cloud** entrystation.com. Many tenants on one instance, metered by
     subscription and credits. The operator is us; a user is a customer.
 
-  · **community** — someone's own box. One person, who is simultaneously the
+  · **community** someone's own box. One person, who is simultaneously the
     user, the operator and the owner. Nobody bills them, because there is nobody
     to bill: they are paying for their own server and their own AI keys.
 
 Every gate in the app that asks "may this person do this" resolves through here.
 That matters because the gates were written for the cloud, and read as a
-subscription check — which in Community would lock the owner out of their own
+subscription check: which in Community would lock the owner out of their own
 software. A Community user with no plan is not a freeloader; there is no plan.
 
 Set with the ENTRYSTATION_EDITION environment variable. Default is `cloud`, so
@@ -36,7 +36,7 @@ def metered() -> bool:
     """Does anyone pay per use here? Cloud: yes. Community: no.
 
     This is the flag that stops a Community user being 402'd out of chat, test
-    runs, agent builds, voice and cron suggestions — none of which cost US
+    runs, agent builds, voice and cron suggestions, none of which cost US
     anything on their machine."""
     return not is_community()
 
@@ -45,7 +45,7 @@ def byok() -> bool:
     """Does the user bring their own AI keys?
 
     Cloud runs everything on the app's keys and sells the result by the credit.
-    Community has no app keys to run on — the operator holds their own OpenAI or
+    Community has no app keys to run on, the operator holds their own OpenAI or
     Anthropic account, and it is their bill."""
     return is_community()
 
@@ -57,8 +57,8 @@ def multi_tenant() -> bool:
 
 def everyone_is_owner() -> bool:
     """In Community the single user IS the operator. There is no admin to
-    escalate to and nobody else to keep out, so the owner-only surfaces — the
-    Modules page above all — belong to them."""
+    escalate to and nobody else to keep out, so the owner-only surfaces, the
+    Modules page above all, belong to them."""
     return is_community()
 
 
@@ -80,7 +80,7 @@ def has_admin_console() -> bool:
     """Is there an admin CONSOLE here?
 
     Not the same question as "is this person the owner". The console exists to
-    manage OTHER PEOPLE — users, plans, credits, suspensions, who may register.
+    manage OTHER PEOPLE: users, plans, credits, suspensions, who may register.
     On a single-user box there is nobody else, so it has nothing to administer,
     and the handful of settings on it that DO still matter belong in that
     person's own Settings rather than behind a door marked Admin."""

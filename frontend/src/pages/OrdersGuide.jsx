@@ -39,7 +39,7 @@ const ENDPOINTS = [
     { name: 'delay_ms', example: '150', level: O, desc: 'Pause between orders (ms).' },
     { name: 'deviation', example: '', level: O, desc: 'Max slippage tolerance.' },
   ] },
-  { group: 'Market orders', id: 'snipe', path: '/api/v1/snipe', title: 'Snipe (fast market order)', desc: 'Low-latency market order with a wide default deviation — for news.', params: [
+  { group: 'Market orders', id: 'snipe', path: '/api/v1/snipe', title: 'Snipe (fast market order)', desc: 'Low-latency market order with a wide default deviation, for news.', params: [
     { name: 'symbol', example: 'XAUUSD', level: R, desc: 'Instrument symbol.' },
     { name: 'side', example: 'buy', level: R, desc: "MUST be 'buy' or 'sell'." },
     { name: 'volume', example: '0.1', level: O, desc: 'Lots (default 0.1).' },
@@ -77,7 +77,7 @@ const ENDPOINTS = [
   { group: 'Pending orders', id: 'cancel-order', path: '/api/v1/cancel-order', title: 'Cancel one pending order', desc: 'Cancel a single pending order by ticket (from /orders).', params: [
     { name: 'ticket', example: '', level: R, desc: 'Order ticket id.' },
   ] },
-  { group: 'Pending orders', id: 'cancel-orders', path: '/api/v1/cancel-orders', title: 'Cancel pending orders (bulk)', desc: 'Versatile targeting — one order (ticket), all on a symbol (symbol), or ALL pending orders when both are omitted.', params: [
+  { group: 'Pending orders', id: 'cancel-orders', path: '/api/v1/cancel-orders', title: 'Cancel pending orders (bulk)', desc: 'Versatile targeting: one order (ticket), all on a symbol (symbol), or ALL pending orders when both are omitted.', params: [
     { name: 'symbol', example: 'XAUUSD', level: O, desc: 'Cancel all pending on this symbol.' },
     { name: 'ticket', example: '', level: O, desc: 'Cancel one specific ticket.' },
   ] },
@@ -113,7 +113,7 @@ export default function OrdersGuide() {
           <div className="card-body">
             <h2 className="card-title">Orders &amp; Positions API</h2>
             <p className="card-sub">
-              Full scope of the trading engine. Every example is a real, working URL — paste it into a
+              Full scope of the trading engine. Every example is a real, working URL, paste it into a
               browser or click <strong>Run</strong>. Auth is the <code>api_key</code> query parameter.
             </p>
             <div className="callout">
@@ -229,7 +229,7 @@ function Endpoint({ ep, url }) {
                   <code>{p.name}</code>{' '}
                   <span className={p.level === 'required' ? 'req' : 'opt'}>{p.level}</span>
                 </td>
-                <td>{p.example ? <code>{p.example}</code> : <span className="muted">—</span>}</td>
+                <td>{p.example ? <code>{p.example}</code> : <span className="muted">-</span>}</td>
                 <td>{p.desc}</td>
               </tr>
             ))}

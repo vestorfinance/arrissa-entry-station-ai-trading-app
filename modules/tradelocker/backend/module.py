@@ -1,11 +1,11 @@
 """
-TradeLocker, as a module — the second broker, and the one that proves the seam
+TradeLocker, as a module, the second broker, and the one that proves the seam
 was worth building.
 
 The adapter itself already existed and is unchanged: `TradeLockerTrader`
 subclasses `broker_base.TraderBase` and implements the primitives, inheriting
 the SL/TP maths, position sizing and bulk orchestration for free. What was
-missing was the introduction — nothing told core this broker existed, so
+missing was the introduction, nothing told core this broker existed, so
 `trader()` could not build it and an account on TradeLocker answered "no
 tradelocker broker is installed".
 
@@ -87,7 +87,7 @@ class Provider:
     @staticmethod
     def accounts_view(user_id) -> dict:
         """The Accounts page. A TradeLocker user may hold several logins at once
-        — a demo and a live one — so accounts are grouped under the connection
+a demo and a live one, so accounts are grouped under the connection
         they came from rather than flattened."""
         with db.connect() as conn:
             sess = conn.execute(
@@ -99,7 +99,7 @@ class Provider:
                 "       status, balance "
                 "FROM tradelocker_accounts WHERE user_id = %s ORDER BY added_at",
                 (user_id,)).fetchall()
-        # An archived account cannot be traded, so it is not offered — not in the
+        # An archived account cannot be traded, so it is not offered, not in the
         # connection listing, not in the canonical list, not in any picker.
         accs = [a for a in accs if not _is_archived(a["status"])]
         by_session = {}
@@ -115,7 +115,7 @@ class Provider:
                     "connected_at": c["connected_at"],
                     "accounts": by_session.get(str(c["id"]), []),
                 } for c in sess],
-                # Canonical shape — the same keys Exness returns, so the agent and
+                # Canonical shape: the same keys Exness returns, so the agent and
                 # anything else reading `accounts` never learns which broker it is.
                 "accounts": [{
                     "account_number": a["account_id"],
@@ -209,7 +209,7 @@ def connect(body: ConnectBody, user: dict = Depends(current_user)):
 
 @router.post("/api/tradelocker/disconnect")
 def disconnect(body: DisconnectBody, user: dict = Depends(current_user)):
-    """Delete a TradeLocker login (or all of them) — tokens and account rows go
+    """Delete a TradeLocker login (or all of them), tokens and account rows go
     entirely. If the active account was one of them, the pointer is cleared so
     nothing keeps trying to trade an account that is no longer connected."""
     with db.connect() as conn:
@@ -218,7 +218,7 @@ def disconnect(body: DisconnectBody, user: dict = Depends(current_user)):
                          (body.connection_id, user["id"]))
         else:
             conn.execute("DELETE FROM tradelocker_user_sessions WHERE user_id = %s", (user["id"],))
-        # Only the ACCOUNT is cleared — `active_broker` is NOT NULL, and a user
+        # Only the ACCOUNT is cleared, `active_broker` is NOT NULL, and a user
         # with no account is between accounts, not between brokers.
         conn.execute(
             """UPDATE exness_settings SET active_account = NULL
@@ -239,7 +239,7 @@ def get_dev_key(user: dict = Depends(current_user)):
 
 @router.post("/api/admin/tradelocker-key")
 def set_dev_key(body: DevKeyBody, user: dict = Depends(current_user)):
-    """The app-level partner key. Optional — TradeLocker authenticates with the
+    """The app-level partner key. Optional: TradeLocker authenticates with the
     USER's own credentials, and the key only raises a rate limit."""
     _require_admin(user)
     return {"has_key": tl.set_dev_key(body.key.strip())}

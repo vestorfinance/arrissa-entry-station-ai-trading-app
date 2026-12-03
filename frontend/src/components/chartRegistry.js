@@ -8,7 +8,7 @@
 // Every mounted TradeChart registers itself. On send, `capture()` picks the one
 // in front of them and posts the PNG; the `analyse_chart` tool then reads that
 // row. A module-level registry rather than context because the chat composer
-// and the chart are in different trees — the floating ChartWindow is not even
+// and the chart are in different trees, the floating ChartWindow is not even
 // a descendant of the conversation it belongs to.
 const charts = new Map()
 let seq = 0
@@ -20,16 +20,16 @@ export function register(entry) {
     update: (patch) => {
       const cur = charts.get(id)
       // `at` moves only when the chart becomes visible, so it means "when this
-      // last came into view" — which is what decides ties below.
+      // last came into view"which is what decides ties below.
       if (cur) charts.set(id, { ...cur, ...patch, at: patch.visible && !cur.visible ? Date.now() : cur.at })
     },
     remove: () => charts.delete(id),
   }
 }
 
-// The one to analyse. Visible beats hidden, then drawn-on beats bare — if two
+// The one to analyse. Visible beats hidden, then drawn-on beats bare, if two
 // charts are on screen and only one has their lines on it, that is the one they
-// are asking about — then whichever came into view most recently.
+// are asking about: then whichever came into view most recently.
 function best() {
   const all = [...charts.values()].filter((c) => c.shot)
   if (!all.length) return null
@@ -68,7 +68,7 @@ export async function capture(api) {
 
 // ── the result of a chart analysis, on its way into the conversation ──────────
 // The button lives on the chart, the transcript lives in Dashboard, and the
-// floating ChartWindow is not even a descendant of the chat it belongs to — so
+// floating ChartWindow is not even a descendant of the chat it belongs to, so
 // a window event rather than a prop threaded through three components that do
 // not otherwise care.
 const ANALYSED = 'entrystation:chart-analysed'

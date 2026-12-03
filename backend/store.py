@@ -1,5 +1,5 @@
 """
-The module store — the entrystation.com side of "buy a module, click install".
+The module store: the entrystation.com side of "buy a module, click install".
 
 Two audiences on two different machines, which is why this file exists at all:
 
@@ -11,12 +11,12 @@ Two audiences on two different machines, which is why this file exists at all:
     catalogue over HTTPS, merges it with what is installed locally, and asks for
     the ZIP when the operator clicks Install. See `catalog.py`.
 
-The same codebase does both because the same codebase IS both — the cloud
+The same codebase does both because the same codebase IS both, the cloud
 deployment sells, and every deployment buys. Nothing here is edition-specific.
 
 Entitlement is a licence key, not an account. A key is issued once per customer,
 lists the modules it covers, and travels with the instance rather than the
-person — which is what a self-hoster needs, because their instance has to be
+person: which is what a self-hoster needs, because their instance has to be
 able to fetch an update at 3am without anyone logging in.
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ def _ensure_table():
         conn.execute("ALTER TABLE store_licences ADD COLUMN IF NOT EXISTS bound_at TIMESTAMPTZ")
         conn.execute("ALTER TABLE store_licences ADD COLUMN IF NOT EXISTS rebinds INT NOT NULL DEFAULT 0")
         # Every move, kept. People do change servers, and the honest reasons look
-        # exactly like the dishonest ones until you can see the pattern — so the
+        # exactly like the dishonest ones until you can see the pattern, so the
         # limit is small, the history is complete, and a buyer who genuinely
         # needs another move can be given one.
         conn.execute("""
@@ -75,7 +75,7 @@ def normalise_instance(raw: str) -> str:
     """One spelling per instance, so the same box never looks like two.
 
     A domain arrives as a URL, with a scheme, a port, a trailing slash, a
-    capital or two, sometimes a www — all the same machine. A generated
+    capital or two, sometimes a www, all the same machine. A generated
     instance id passes through untouched."""
     s = (raw or "").strip().lower()
     if not s:
@@ -105,7 +105,7 @@ def _binding_of(key: str) -> tuple:
 def bind(key: str, instance: str) -> dict:
     """Tie a key to the instance using it. Returns {ok, reason, licence}.
 
-    First use binds silently — that is the purchase completing. A LATER use from
+    First use binds silently, that is the purchase completing. A LATER use from
     somewhere else is a move: allowed a few times, recorded every time, and
     refused after that with a message that says who to ask rather than a bare
     no."""
@@ -114,12 +114,12 @@ def bind(key: str, instance: str) -> dict:
     if not lic:
         return {"ok": False, "reason": "That licence key is not recognised."}
     if not inst:
-        return {"ok": False, "reason": "No instance identifier was sent — your Settings page "
+        return {"ok": False, "reason": "No instance identifier was sent, your Settings page "
                                        "shows the one this installation should use."}
 
     # Read the binding columns STRAIGHT from the row. licence() projects a
     # published shape for the store API and does not carry them, so asking it
-    # returned None every time — which read as "never bound", so every move
+    # returned None every time, which read as "never bound", so every move
     # looked like a first purchase and the limit never once bit.
     cur_inst, rebinds = _binding_of(key)
     current = normalise_instance(cur_inst)
@@ -145,7 +145,7 @@ def bind(key: str, instance: str) -> dict:
 
 
 def bound_to(key: str, instance: str) -> bool:
-    """Is this key in use on THIS instance? An unbound key answers yes — it has
+    """Is this key in use on THIS instance? An unbound key answers yes, it has
     not been claimed yet, and claiming it is what `bind` is for."""
     if not licence(key):
         return False
@@ -175,7 +175,7 @@ def grant(instance: str, email: str, modules: list, note: str = "",
     """Give this INSTANCE these modules, and return (key, licence).
 
     One instance, one key, however many purchases. Minting a fresh key per
-    payment looked harmless while everyone bought once — but an instance can
+    payment looked harmless while everyone bought once, but an instance can
     hold exactly one key, so a second purchase handed over a key covering only
     the new module and silently locked the first. Buying twice has to leave you
     owning both, so the grants UNION onto the licence the instance already has.
@@ -245,18 +245,18 @@ def bundles() -> list:
         # membership rather than listing it. A hand-written list is a promise
         # ("every paid module") kept by hand, and the day a module is published
         # the bundle quietly stops containing everything while still saying it
-        # does — and undercharges, because the price derives from the list.
+        # does: and undercharges, because the price derives from the list.
         if b.get("all_access"):
             b["includes"] = sorted(
                 mid for mid, m in mods.items() if (m.get("price_usd") or 0) > 0)
-        # A member may be a module or another bundle — an all-access tier
+        # A member may be a module or another bundle, an all-access tier
         # contains the packs as well as the singles, and the full price has to
         # count each product once, at what it actually sells for.
         parts = [mods[i].get("price_usd") if i in mods else priced.get(i)
                  for i in b.get("includes", [])]
         # Only a bundle whose parts are EVERY ONE separately buyable has a "was"
         # price. Unpriced members used to count as zero, which was harmless while
-        # none of Market Data's members were sold alone — the sum was 0 and the
+        # none of Market Data's members were sold alone, the sum was 0 and the
         # `or None` below dropped it. The moment one of them got a price of its
         # own the sum became partial instead of empty, and Market Data would have
         # advertised "$19 bought separately" against its own $29. A free member
@@ -275,7 +275,7 @@ def bundles() -> list:
 
 
 def terms() -> dict:
-    """Currency and billing period. Data, not a string in the UI — the day these
+    """Currency and billing period. Data, not a string in the UI, the day these
     change, nothing needs recompiling."""
     f = _file()
     return {"currency": f.get("currency", "USD"), "billing": f.get("billing", "yearly")}
@@ -296,7 +296,7 @@ def available_versions() -> dict:
         if not mid:
             continue
         # dist/ accumulates every build ever published, so a module has several
-        # ZIPs and glob order decides nothing. Take the HIGHEST — otherwise the
+        # ZIPs and glob order decides nothing. Take the HIGHEST: otherwise the
         # store's idea of "latest" depends on directory listing order, and can
         # offer an old build to everyone.
         if mid not in out or versions.newer(ver, out[mid]):
@@ -316,7 +316,7 @@ def licence(key: str) -> dict | None:
             "FROM store_licences WHERE key = %s", (key.strip(),)).fetchone()
     if not row or row["revoked_at"]:
         return None
-    # An EXPIRED licence is still returned. What you bought keeps working — a
+    # An EXPIRED licence is still returned. What you bought keeps working, a
     # subscription that stops your software the day it lapses is a hostage
     # arrangement, not a licence. What lapses is the right to NEW versions, and
     # that is decided by `can_update`, not here.
@@ -331,7 +331,7 @@ def expired(key: str) -> bool:
 def can_update(key: str, module_id: str) -> tuple[bool, str]:
     """May this licence receive a NEWER build of this module? (ok, why-not)
 
-    Free modules are always updatable — there is no subscription to lapse. A
+    Free modules are always updatable, there is no subscription to lapse. A
     paid one needs a licence that covers it AND has not run out; the module
     already installed keeps working either way."""
     if _is_free(module_id):
@@ -342,7 +342,7 @@ def can_update(key: str, module_id: str) -> tuple[bool, str]:
     if lic.get("expired"):
         when = str(lic.get("expires_at") or "")[:10]
         return False, (f"Your subscription for {module_id} ended{f' on {when}' if when else ''}. "
-                       "The installed version keeps working — renew to receive updates.")
+                       "The installed version keeps working, renew to receive updates.")
     return True, ""
 
 
@@ -350,7 +350,7 @@ def owns(key: str, module_id: str, _depth: int = 0) -> bool:
     """Does this licence cover this module?
 
     Three ways it can. A FREE module is owned by everyone, including someone
-    with no licence at all — that is what free means, and making a self-hoster
+    with no licence at all, that is what free means, and making a self-hoster
     register to fetch the economic calendar would be a licence server pretending
     to be a store. A licence can name the module. Or it can name the module this
     one is INCLUDED WITH: HMR is not a product, it is part of Exness, and
@@ -365,11 +365,11 @@ def owns(key: str, module_id: str, _depth: int = 0) -> bool:
         return True
     # A bundle the licence names opens everything it contains. Asked this way
     # round rather than "what does this module belong to", so a bundle can be
-    # added — an all-access tier, a seasonal pack — without every module it
+    # added: an all-access tier, a seasonal pack, without every module it
     # covers having to name it.
     if _granted_by_bundle(mods, module_id):
         return True
-    # HMR comes with Exness, and Exness comes with all-access — so owning the
+    # HMR comes with Exness, and Exness comes with all-access, so owning the
     # parent has to be asked the same way, not merely looked up in the licence.
     # A licence naming a bundle owns what the bundle's members own.
     parent = _included_with(module_id)
@@ -379,7 +379,7 @@ def owns(key: str, module_id: str, _depth: int = 0) -> bool:
 def _granted_by_bundle(owned_ids, module_id, _depth=0) -> bool:
     """Does anything the licence names contain this module, directly or through
     a bundle it contains? An all-access tier holds the packs, and the packs hold
-    the modules — so the question has to walk down, not just look one level."""
+    the modules: so the question has to walk down, not just look one level."""
     if _depth > 3:
         return False
     for b in bundles():
@@ -401,7 +401,7 @@ def _included_with(module_id: str) -> str | None:
 
 
 def _is_free(module_id: str) -> bool:
-    """Priced at zero. A module with NO price is not free — it is bundled, and
+    """Priced at zero. A module with NO price is not free, it is bundled, and
     its parent's licence is what opens it."""
     for m in catalog():
         if m.get("id") == module_id:
@@ -411,7 +411,7 @@ def _is_free(module_id: str) -> bool:
 
 def issue(key: str, email: str, modules: list, note: str = "",
           expires_at=None) -> dict:
-    """`expires_at` None means perpetual — a one-off purchase rather than a
+    """`expires_at` None means perpetual, a one-off purchase rather than a
     subscription. Either way the software keeps running; expiry only ends the
     supply of new versions."""
     from psycopg.types.json import Json
@@ -449,7 +449,7 @@ def licences() -> list:
 
 
 def new_key() -> str:
-    """A licence key that is readable aloud — support will have to."""
+    """A licence key that is readable aloud, support will have to."""
     import secrets
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no I/O/0/1
     blocks = ["".join(secrets.choice(alphabet) for _ in range(5)) for _ in range(4)]

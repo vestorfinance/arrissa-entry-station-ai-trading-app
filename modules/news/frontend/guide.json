@@ -7,9 +7,9 @@
     "order": 50
   },
   "title": "News API Guide",
-  "heading": "Analysis — Market news",
+  "heading": "Analysis: Market news",
   "intro": [
-    "Articles from TradingView and FXStreet, each scored for likely market impact and tagged with the instruments it is actually about — so \"gold news in the last six hours\" is one call, not a search you filter yourself.",
+    "Articles from TradingView and FXStreet, each scored for likely market impact and tagged with the instruments it is actually about, so \"gold news in the last six hours\" is one call, not a search you filter yourself.",
     "Reads never fetch. A background fetcher polls both sources every 30–60 seconds and writes to the database; if a source starts returning nothing, /news/status says which one and how many it brought."
   ],
   "sections": [
@@ -108,7 +108,7 @@
       "id": "heaviness",
       "type": "table",
       "title": "Today against yesterday",
-      "sub": "The sum of impact scores, not a headline count — severity and volume in one number.",
+      "sub": "The sum of impact scores, not a headline count, severity and volume in one number.",
       "icon": "Activity",
       "endpoint": "/api/v1/news/impact",
       "query": {
@@ -117,7 +117,7 @@
       "refresh_seconds": 120,
       "rows": "top_instruments",
       "lead": "{articles} articles · impact {impact_total} · {change.direction} than the day before ({change.impact_total_pct}%)",
-      "footer": "high {by_impact.high} · medium {by_impact.medium} · low {by_impact.low}   —   yesterday: {previous.articles} articles, impact {previous.impact_total}",
+      "footer": "high {by_impact.high} · medium {by_impact.medium} · low {by_impact.low}, yesterday: {previous.articles} articles, impact {previous.impact_total}",
       "empty": "Nothing published in this window.",
       "columns": [
         {
@@ -167,7 +167,7 @@
           "name": "range",
           "example": "",
           "level": "optional",
-          "desc": "Named preset (today, yesterday, this_week) or last-<N>-<unit> — last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years. Months and years are 30 and 365 days; use since/until when the boundary must be exact."
+          "desc": "Named preset (today, yesterday, this_week) or last-<N>-<unit>last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years. Months and years are 30 and 365 days; use since/until when the boundary must be exact."
         },
         {
           "name": "since",
@@ -221,18 +221,18 @@
           "name": "pretend_date",
           "example": "",
           "level": "optional",
-          "desc": "Answer as if the request were made on this UTC date — e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
         },
         {
           "name": "pretend_time",
           "example": "",
           "level": "optional",
-          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight — not the whole day."
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
         }
       ],
       "examples": [
         {
-          "label": "By range — the last 6 hours",
+          "label": "By range: the last 6 hours",
           "hint": "last-<N>-<unit> works on every data API: seconds, minutes, hours, days, weeks, months or years.",
           "params": {
             "range": "last-6-hours",
@@ -242,7 +242,7 @@
           }
         },
         {
-          "label": "Point in time — as of 25 Aug 2026, 13:12 UTC",
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
           "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
           "params": {
             "pretend_date": "2026-08-25",
@@ -255,7 +255,7 @@
       "id": "news-latest",
       "path": "/api/v1/news/latest",
       "title": "Latest articles",
-      "desc": "The most recent stories, newest first — optionally only those about an instrument or at an impact level.",
+      "desc": "The most recent stories, newest first, optionally only those about an instrument or at an impact level.",
       "params": [
         {
           "name": "symbol",
@@ -279,31 +279,31 @@
           "name": "pretend_date",
           "example": "",
           "level": "optional",
-          "desc": "Answer as if the request were made on this UTC date — e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
         },
         {
           "name": "pretend_time",
           "example": "",
           "level": "optional",
-          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight — not the whole day."
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
         },
         {
           "name": "range",
           "example": "",
           "level": "optional",
-          "desc": "last-<N>-<unit> — last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years."
+          "desc": "last-<N>-<unit>last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years."
         }
       ],
       "examples": [
         {
-          "label": "By range — the last 6 hours",
+          "label": "By range: the last 6 hours",
           "hint": "last-<N>-<unit> works on every data API: seconds, minutes, hours, days, weeks, months or years.",
           "params": {
             "range": "last-6-hours"
           }
         },
         {
-          "label": "Point in time — as of 25 Aug 2026, 13:12 UTC",
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
           "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
           "params": {
             "pretend_date": "2026-08-25",
@@ -316,13 +316,13 @@
       "id": "news-impact",
       "path": "/api/v1/news/impact",
       "title": "How heavy the news is",
-      "desc": "Is today busier than yesterday? Counting articles cannot say — ten filler pieces are not louder than one central-bank decision. This returns the SUM of impact scores for a period, with the counts by level and the busiest instruments, and compares it against the window of the same length immediately before, ending with a plain heavier / lighter / similar verdict.",
+      "desc": "Is today busier than yesterday? Counting articles cannot say, ten filler pieces are not louder than one central-bank decision. This returns the SUM of impact scores for a period, with the counts by level and the busiest instruments, and compares it against the window of the same length immediately before, ending with a plain heavier / lighter / similar verdict.",
       "params": [
         {
           "name": "range",
           "example": "today",
           "level": "optional",
-          "desc": "Named preset (today, yesterday, this_week) or last-<N>-<unit> — last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years. Months and years are 30 and 365 days; use since/until when the boundary must be exact."
+          "desc": "Named preset (today, yesterday, this_week) or last-<N>-<unit>last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years. Months and years are 30 and 365 days; use since/until when the boundary must be exact."
         },
         {
           "name": "hours",
@@ -364,18 +364,18 @@
           "name": "pretend_date",
           "example": "",
           "level": "optional",
-          "desc": "Answer as if the request were made on this UTC date — e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
         },
         {
           "name": "pretend_time",
           "example": "",
           "level": "optional",
-          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight — not the whole day."
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
         }
       ],
       "examples": [
         {
-          "label": "By range — the last 6 hours",
+          "label": "By range: the last 6 hours",
           "hint": "last-<N>-<unit> works on every data API: seconds, minutes, hours, days, weeks, months or years.",
           "params": {
             "range": "last-6-hours",
@@ -384,7 +384,7 @@
           }
         },
         {
-          "label": "Point in time — as of 25 Aug 2026, 13:12 UTC",
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
           "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
           "params": {
             "pretend_date": "2026-08-25",
@@ -403,9 +403,9 @@
   ],
   "notes": [
     "The impact score is computed from the article, not supplied by the source. Two outlets covering the same release will score alike; a market-moving headline and a colour piece will not.",
-    "Instrument tags are earned, not guessed from the title alone — an article about the Fed is tagged for the dollar pairs and the indices it actually moves.",
+    "Instrument tags are earned, not guessed from the title alone, an article about the Fed is tagged for the dollar pairs and the indices it actually moves.",
     "\"Is today busier?\" is answered by the SUM of impact scores, and the comparison window is the same LENGTH as the one you asked for, ending where it begins. Comparing today against a fixed 24 hours would call every morning quiet.",
-    "Any read here accepts pretend_date and pretend_time (UTC) and answers as of that moment: ?pretend_date=2026-08-25&pretend_time=13:12. Anything published later is hidden. Anything merely SCHEDULED for later survives with its actual blanked and pretend_pending set — the schedule was known in advance, the number was not. Responses carry X-Pretend-Time so a replay is never mistaken for the present."
+    "Any read here accepts pretend_date and pretend_time (UTC) and answers as of that moment: ?pretend_date=2026-08-25&pretend_time=13:12. Anything published later is hidden. Anything merely SCHEDULED for later survives with its actual blanked and pretend_pending set, the schedule was known in advance, the number was not. Responses carry X-Pretend-Time so a replay is never mistaken for the present."
   ],
   "actions": [
     {

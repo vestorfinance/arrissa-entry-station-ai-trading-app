@@ -1,10 +1,10 @@
 """
-Economic Calendar — the module's single entry point.
+Economic Calendar: the module's single entry point.
 
 Everything this capability contributes is registered here, in one place: the
 fetcher, three API routes, the chat-agent tool, the flow node, and the provider
 other code consumes it through. When this module is not installed, none of that
-exists — which is the whole point, and why core may never `import econ` directly.
+exists: which is the whole point, and why core may never `import econ` directly.
 
 The fetcher itself is unchanged from when it lived in core; it moved file, not
 behaviour.
@@ -132,7 +132,7 @@ def _node(text, context, ctx, nv):
                     "Fields: symbol (optional, or 'any' for every instrument); currency (e.g. USD,EUR, or 'any'); impact "
                     "(high|moderate|low); range (today|tomorrow|this_week); hours (int); "
                     "days (int); limit (int). ALSO: latest (true for ONLY the most recent "
-                    "RELEASE — the newest event whose actual is in — and every other event "
+                    "RELEASE: the newest event whose actual is in, and every other event "
                     "released at the same moment; combine with symbol or currency to scope it).",
                     text, context, {"range": "today"})
 
@@ -145,7 +145,7 @@ def _node(text, context, ctx, nv):
                       limit=int(p.get("limit") or 50))
 
 
-CATALOG = ("economic-calendar — scheduled events; values.text (e.g. \"today's high-impact "
+CATALOG = ("economic-calendar: scheduled events; values.text (e.g. \"today's high-impact "
            "USD events\").\n")
 
 
@@ -157,7 +157,7 @@ def register(registry, module_id):
     registry.tool(
         "economic_calendar",
         "Scheduled economic releases (Forex Factory + Investing) with the instruments each "
-        "event moves. Ask for a symbol, a currency, an impact level or a window — 'today', "
+        "event moves. Ask for a symbol, a currency, an impact level or a window, 'today', "
         "'this_week', the next N hours. Use it before trading around a print.",
         TOOL_SCHEMA, _tool, module=module_id)
 

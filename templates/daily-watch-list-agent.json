@@ -3,7 +3,7 @@
   "system": true,
   "id": "00000000-0000-4000-a000-000000000001",
   "name": "Daily News Watch (system)",
-  "description": "System agent. Reads the last 24 hours of news and political posts and names the instruments they make interesting today, out of the whole unfiltered universe. It is the ONLY AI step in the watch list — the calendar, trend/volatility, sentiment and price-level work is all done in code. Not a signal service.",
+  "description": "System agent. Reads the last 24 hours of news and political posts and names the instruments they make interesting today, out of the whole unfiltered universe. It is the ONLY AI step in the watch list, the calendar, trend/volatility, sentiment and price-level work is all done in code. Not a signal service.",
   "flow": {
     "cot": false,
     "_template": 2,
@@ -26,7 +26,7 @@
         "data": {
           "kind": "news",
           "values": {
-            "text": "Every HIGH-IMPACT story from the last 24 hours, across all currencies and markets — not filtered to one instrument. For each, note which instruments it moves and in which direction."
+            "text": "Every HIGH-IMPACT story from the last 24 hours, across all currencies and markets, not filtered to one instrument. For each, note which instruments it moves and in which direction."
           }
         }
       },
@@ -37,7 +37,7 @@
         "data": {
           "kind": "truth-social",
           "values": {
-            "text": "High-market-impact political posts from the last 24 hours — tariffs, the Fed, energy, sanctions, specific economies — and which instruments each one moves."
+            "text": "High-market-impact political posts from the last 24 hours, tariffs, the Fed, energy, sanctions, specific economies, and which instruments each one moves."
           }
         }
       },
@@ -48,7 +48,7 @@
         "data": {
           "kind": "respond",
           "values": {
-            "text": "From the instrument list in the request, name ONLY the instruments that the last 24 hours of news and political posts make genuinely interesting to watch today. This is a watch list, not a signal service: do not give entries, do not say buy or sell, and do not comment on price levels or timing — code handles those. For each instrument you name, give one short line: which story or post makes it interesting and which way it leans. Name an instrument only when a real story touches it; if the news flow is quiet, name few or none. Ignore instruments no story touches."
+            "text": "From the instrument list in the request, name ONLY the instruments that the last 24 hours of news and political posts make genuinely interesting to watch today. This is a watch list, not a signal service: do not give entries, do not say buy or sell, and do not comment on price levels or timing, code handles those. For each instrument you name, give one short line: which story or post makes it interesting and which way it leans. Name an instrument only when a real story touches it; if the news flow is quiet, name few or none. Ignore instruments no story touches."
           }
         }
       }

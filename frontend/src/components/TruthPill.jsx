@@ -8,7 +8,7 @@ import { ask, promptForAlert } from '../services/askAgent.js'
 // A market-moving Truth Social post, on screen the moment it lands.
 //
 // Collapsed it is just his face, parked wherever you left it. When something
-// market-moving arrives it opens itself and pulses — the one thing this is for
+// market-moving arrives it opens itself and pulses, the one thing this is for
 // is the case where you were not looking at the app.
 //
 // Closing it is honoured for the post you closed, not for ever: dismissing
@@ -63,7 +63,7 @@ export default function TruthPill() {
         if (dead || !p) return
         setPost((prev) => {
           // A DIFFERENT post is the event. It opens itself and pulses, even if
-          // the last one was closed — that dismissal was about that post.
+          // the last one was closed, that dismissal was about that post.
           if (!prev || prev.post_id !== p.post_id) {
             if (p.post_id !== dismissed) {
               setOpenCard(true)
@@ -75,7 +75,7 @@ export default function TruthPill() {
           return p
         })
       })
-      .catch(() => { /* module absent or offline — the pill just stays quiet */ })
+      .catch(() => { /* module absent or offline, the pill just stays quiet */ })
     load()
     const t = setInterval(load, POLL_MS)
     return () => { dead = true; clearInterval(t); clearTimeout(waveTimer.current) }
@@ -123,7 +123,7 @@ export default function TruthPill() {
   const analyse = () => {
     ask(promptForAlert({
       kind: 'truth',
-      title: `${post.handle || 'realDonaldTrump'} — market-moving post`,
+      title: `${post.handle || 'realDonaldTrump'}, market-moving post`,
       body: post.content,
       country: 'us',
       at: post.datetime,

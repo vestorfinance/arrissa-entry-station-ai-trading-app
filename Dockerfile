@@ -52,6 +52,10 @@ https://packages.microsoft.com/repos/edge stable main" > /etc/apt/sources.list.d
     fi; \
     rm -rf /var/lib/apt/lists/*
 
+# Pango, for the Visuals module's renderer (WeasyPrint draws images without a browser).
+RUN apt-get update -qq && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY backend/requirements.txt backend/requirements.txt

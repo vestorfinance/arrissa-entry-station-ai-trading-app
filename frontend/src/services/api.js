@@ -3,7 +3,7 @@
 const BASE = import.meta.env.VITE_API_BASE || '/api'
 
 // Turn a FastAPI error body into a readable string. `detail` is a string for our
-// HTTPExceptions but an ARRAY of {loc, msg} objects for 422 validation errors —
+// HTTPExceptions but an ARRAY of {loc, msg} objects for 422 validation errors,
 // the latter must be flattened or it renders as "[object Object]".
 function apiError(data, status) {
   const d = data && data.detail
@@ -39,10 +39,31 @@ async function req(path, opts = {}) {
   return data
 }
 
+// A file upload. Separate from `req` because Content-Type must NOT be set here:
+// multipart needs the boundary the browser generates, and sending a header
+// without it makes the body unparseable at the other end.
+async function reqForm(path, formData, opts = {}) {
+  const token = localStorage.getItem('auth_token')
+  const res = await fetch(BASE + path, {
+    method: 'POST',
+    ...opts,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers || {}),
+    },
+    body: formData,
+  })
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
+  if (!res.ok) throw new Error(apiError(data, res.status))
+  return data
+}
+
 // auth
 export const login = (email, password) =>
   req('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
-export const me = () => req('/me')
+export const me = () => profile.get()
+export const peekMe = () => profile.peek()
 
 // signup: email → verify code → complete profile (invite = private-link code)
 export const signupStart = (email, invite = '') =>
@@ -73,14 +94,14 @@ export const chartData = ({ symbol, timeframe, count, account }) =>
 
 // Hand over a picture of the chart on screen, drawings and all, so the
 // `analyse_chart` tool has something to look at. Posted just before the message
-// it belongs to — never stored longer than the next one.
+// it belongs to: never stored longer than the next one.
 export const chartSnapshot = ({ symbol, timeframe, drawings, png }) =>
   req('/chart/snapshot', {
     method: 'POST',
     body: JSON.stringify({ symbol, timeframe, drawings, png }),
   })
 
-// Read the chart on screen right now. Straight to a vision model — not through
+// Read the chart on screen right now. Straight to a vision model, not through
 // the assistant, which can hear "analyse the chart" as "analyse this market".
 export const analyseChart = ({ symbol, timeframe, drawings, png, question }) =>
   req('/chart/analyse', {
@@ -88,7 +109,7 @@ export const analyseChart = ({ symbol, timeframe, drawings, png, question }) =>
     body: JSON.stringify({ symbol, timeframe, drawings, png, question: question || '' }),
   })
 
-// voice input — send recorded audio to Whisper, get the transcript back
+// voice input: send recorded audio to Whisper, get the transcript back
 export async function transcribe(blob) {
   const token = localStorage.getItem('auth_token')
   const type = blob.type || 'audio/webm'
@@ -114,24 +135,124 @@ export const closePositions = (account, position_id = null) =>
 export const breakEvenPositions = (account, position_id = null) =>
   req('/positions/break-even', { method: 'POST', body: JSON.stringify({ account, position_id }) })
 
-// per-user Exness connection (each user connects their OWN account)
-export const exnessConnection = () => req('/exness/connection')
-export const exnessConnect = (exness_email, exness_password) =>
-  req('/exness/connect', { method: 'POST', body: JSON.stringify({ exness_email, exness_password }) })
-// disconnect: deletes the session token — no credentials are ever kept
-export const exnessDisconnect = () => req('/exness/disconnect', { method: 'POST' })
+/**
+ * Every account the app may trade, across every installed broker, flat.
+ *
+ * Each broker's `accounts_view` already returns the SAME canonical keys,
+ * account_number, account_type, is_real, is_archived, platform, which is the
+ * whole point of the canonical shape. The interface was not using it: the chat
+ * picker and the live panel each hand-assembled a list by reading Exness's
+ * `/exness/accounts` and then TradeLocker's `connections` in a second, different
+ * way, so every new broker meant another branch in three files and the Exness
+ * one went out with its module.
+ *
+ * `available` is per broker and null means "never chosen", which is all of them
+ * distinct from [], which is a deliberate none.
+ */
+export const tradableFrom = (data) => {
+  const out = []
+  for (const bid of data?.brokers || []) {
+    const view = data[bid]
+    if (!view) continue
+    const avail = view.available ?? null
+    for (const a of view.accounts || []) {
+      if (a.is_archived) continue
+      if (avail !== null && !avail.map(String).includes(String(a.account_number))) continue
+      out.push({ ...a, broker: bid, account_number: Number(a.account_number) || a.account_number })
+    }
+  }
+  return { accounts: out, active: data?.active || {} }
+}
+export const getTradableAccounts = async (opts) => tradableFrom(await getAllAccounts(opts))
+// What was true last time, at once, or null if nothing is remembered for this user.
+export const peekTradableAccounts = () => {
+  const d = accounts.peek()
+  return d ? tradableFrom(d) : null
+}
+// The `/api/exness/*` helpers that used to live here went with the Exness
+// module. Everything they did has a broker-agnostic equivalent: account lists
+// through `getTradableAccounts`, and the active account through
+// `setActiveAccountUnified`, which resolves the broker from the account when
+// none is named, so a caller that only knows a number still works.
+export const setActiveAccount = (account) => setActiveAccountUnified('', account)
 
-export const getExnessAccounts = () => req('/exness/accounts')
-export const setExnessSelection = (selected, auto_connect_future) =>
-  req('/exness/selection', { method: 'POST', body: JSON.stringify({ selected, auto_connect_future }) })
-export const getActiveAccount = () => req('/exness/active')
-export const setActiveAccount = (account) =>
-  req('/exness/active', { method: 'POST', body: JSON.stringify({ account }) })
+// ── remembered reads ─────────────────────────────────────────────────────────
+// A saved account does not change between one page and the next, but every page
+// used to ask for the list from scratch and show placeholders until it came
+// back, about a second on the live server. Now the last answer is shown at once
+// and the list is asked for again behind it, so a change still arrives.
+//
+// One request is shared by everyone who asks within a moment of each other: the
+// top bar, the chat and the live panel all want the list as a page opens, and
+// they used to send three.
+//
+// Kept per user (the email the session was opened with), so the next person on
+// the same browser never sees somebody else's accounts, and dropped on logout.
+const BURST_MS = 3000
+const whoAmI = () => {
+  try { return JSON.parse(localStorage.getItem('auth_user') || 'null')?.email || null } catch { return null }
+}
+const ALL_REMEMBERED = []
+// `burst`: how long one answer is reused for, so a page opening does not send the
+// same request three times; 0 for lists a page reloads straight after changing
+// them. `share`: whether a caller may join a request already on its way, which a
+// list read again after a change must not, since that answer may predate it.
+function remembered(path, key, { burst = BURST_MS, share = true } = {}) {
+  let mem = null      // { at, data }
+  let flight = null
+  let generation = 0  // a write in the middle of a request makes its answer stale
+  const save = (data) => {
+    try { localStorage.setItem(key, JSON.stringify({ who: whoAmI(), data })) } catch { /* private mode */ }
+  }
+  return {
+    get({ fresh = false } = {}) {
+      if (!fresh && burst && mem && Date.now() - mem.at < burst) return Promise.resolve(mem.data)
+      if (flight && share && !fresh) return flight
+      const gen = generation
+      const p = req(path).then((d) => {
+        if (gen === generation) { mem = { at: Date.now(), data: d }; save(d) }
+        return d
+      }).finally(() => { if (flight === p) flight = null })
+      flight = p
+      return p
+    },
+    peek() {
+      if (mem) return mem.data
+      try {
+        const v = JSON.parse(localStorage.getItem(key) || 'null')
+        return v && v.who && v.who === whoAmI() ? v.data : null
+      } catch { return null }
+    },
+    set(data) { mem = { at: Date.now(), data }; save(data) },
+    stale() { generation += 1; mem = null; flight = null },
+    forget() { generation += 1; mem = null; flight = null; try { localStorage.removeItem(key) } catch { /* ignore */ } },
+  }
+}
+function keep(path, key, opts) {
+  const r = remembered(path, key, opts)
+  ALL_REMEMBERED.push(r)
+  return r
+}
+const accounts = keep('/accounts', 'es.accounts')
+const prefs = keep('/prefs', 'es.prefs')
+// Lists a page shows and reloads after a change: always asked for again, never
+// shared, only remembered so the page can draw before the answer is back.
+const LIST = { burst: 0, share: false }
+const profile = keep('/me', 'es.me', { burst: 0 })
+const goalsList = keep('/goals', 'es.goals', LIST)
+const goalsRunningNow = keep('/goals/status/running', 'es.goals-running', { burst: 0 })
+const agentsList = keep('/analysis-agents', 'es.agents', LIST)
+const billingCatalog = keep('/billing/catalog', 'es.billing-catalog', LIST)
+// After anything that changes which accounts exist or which is active.
+const accountsChanged = (r) => { accounts.stale(); return r }
+// Logout: nothing of this user's stays behind in the browser.
+export const forgetRemembered = () => ALL_REMEMBERED.forEach((r) => r.forget())
 
 // unified accounts across ALL brokers (Accounts page)
-export const getAllAccounts = () => req('/accounts')
+export const getAllAccounts = (opts) => accounts.get(opts)
+export const peekAllAccounts = () => accounts.peek()
 export const setActiveAccountUnified = (broker, account) =>
-  req('/accounts/active', { method: 'POST', body: JSON.stringify({ broker, account }) })
+  req('/accounts/active', { method: 'POST', body: JSON.stringify({ broker, account }) }).then(accountsChanged)
 
 // TradeLocker connection (per-user; multiple logins: demo + live allowed)
 export const tradelockerConnection = () => req('/tradelocker/connection')
@@ -139,9 +260,40 @@ export const tradelockerConnect = ({ email, password, server, environment }) =>
   req('/tradelocker/connect', {
     method: 'POST',
     body: JSON.stringify({ email, password, server, environment }),
-  })
+  }).then(accountsChanged)
 export const tradelockerDisconnect = (connection_id = null) =>
-  req('/tradelocker/disconnect', { method: 'POST', body: JSON.stringify({ connection_id }) })
+  req('/tradelocker/disconnect', { method: 'POST', body: JSON.stringify({ connection_id }) }).then(accountsChanged)
+
+// MetaTrader Gateway (per-user; one row per MT5 account, any MT5 broker)
+export const metatraderBrokers = () => req('/metatrader/brokers')
+export const metatraderConnection = () => req('/metatrader/connection')
+export const metatraderConnect = ({ broker, account, password, server, read_only }) =>
+  req('/metatrader/connect', {
+    method: 'POST',
+    body: JSON.stringify({ broker, account, password, server, read_only }),
+  }).then(accountsChanged)
+export const metatraderVerify = (account) =>
+  req('/metatrader/verify', { method: 'POST', body: JSON.stringify({ account }) }).then(accountsChanged)
+export const metatraderDisconnect = (account = null) =>
+  req('/metatrader/disconnect', { method: 'POST', body: JSON.stringify({ account }) }).then(accountsChanged)
+
+// MetaTrader broker catalogue: operator only. A broker is three values out of
+// the terminal's own bundle, which `analyze-har` reads for you.
+export const adminMtBrokers = () => req('/admin/metatrader/brokers')
+export const adminMtSaveBroker = (body) =>
+  req('/admin/metatrader/brokers', { method: 'POST', body: JSON.stringify(body) })
+export const adminMtDeleteBroker = (code) =>
+  req(`/admin/metatrader/brokers/${encodeURIComponent(code)}`, { method: 'DELETE' })
+export const adminMtProbe = (code) =>
+  req(`/admin/metatrader/brokers/${encodeURIComponent(code)}/probe`)
+export const adminMtSessions = () => req('/admin/metatrader/sessions')
+export const adminMtAnalyzeHar = (file) => {
+  // multipart, so `req` is bypassed: it sets a JSON content-type, and a
+  // boundary the browser has not generated makes the upload unparseable.
+  const fd = new FormData()
+  fd.append('file', file)
+  return reqForm('/admin/metatrader/analyze-har', fd)
+}
 export const createKey = (name) =>
   req('/keys', { method: 'POST', body: JSON.stringify({ name }) })
 export const revokeKey = (id) => req(`/keys/${id}`, { method: 'DELETE' })
@@ -156,14 +308,27 @@ export const updateChat = (id, patch) =>
 export const deleteChat = (id) => req(`/chats/${id}`, { method: 'DELETE' })
 
 // per-user memory
+// Proxies the instance owner adds, and which kind of outside traffic goes through each.
+export const getProxies = () => req('/proxies')
+export const addProxy = (body) => req('/proxies', { method: 'POST', body: JSON.stringify(body) })
+export const editProxy = (id, body) => req(`/proxies/${id}`, { method: 'PUT', body: JSON.stringify(body) })
+export const removeProxy = (id) => req(`/proxies/${id}`, { method: 'DELETE' })
+export const checkProxy = (id) => req(`/proxies/${id}/check`, { method: 'POST' })
+export const setProxyRoute = (route, proxy_id) =>
+  req('/proxies/routes', { method: 'PUT', body: JSON.stringify({ route, proxy_id }) })
 export const getMemory = () => req('/memory')
+export const flushMemory = () => req('/memory', { method: 'DELETE' })
 export const setMemory = (content) =>
   req('/memory', { method: 'PUT', body: JSON.stringify({ content }) })
 
 // per-user chat preferences (persisted model + account selection)
-export const getPrefs = () => req('/prefs')
-export const setPrefs = (patch) =>
-  req('/prefs', { method: 'PUT', body: JSON.stringify(patch) })
+export const getPrefs = (opts) => prefs.get(opts)
+export const peekPrefs = () => prefs.peek()
+// The remembered copy takes the change at once, so a page opened next shows it.
+export const setPrefs = (patch) => {
+  prefs.set({ ...(prefs.peek() || {}), ...patch })
+  return req('/prefs', { method: 'PUT', body: JSON.stringify(patch) })
+}
 
 // The latest market-moving Truth Social post, for the floating pill.
 export const truthLatest = (hours = 24, impact = 'high', limit = 1) =>
@@ -176,13 +341,13 @@ export const calendarDay = (since, until, impact = 'high') =>
       + `&impact=${encodeURIComponent(impact)}`)
 
 // The bell's own view of market alerts: server-side, so history survives a
-// closed browser — the worker runs whether or not anyone is watching.
+// closed browser: the worker runs whether or not anyone is watching.
 export const marketAlertFeed = (limit = 40) => req(`/market-alerts/feed?limit=${limit}`)
 export const marketAlertsSeen = () => req('/market-alerts/seen', { method: 'POST' })
 export const marketAlertDismiss = (key = '') =>
   req(`/market-alerts/dismiss${key ? `?key=${encodeURIComponent(key)}` : ''}`, { method: 'POST' })
 
-// Move a live position's stop or target to an exact price — the chart's drag.
+// Move a live position's stop or target to an exact price, the chart's drag.
 export const setPositionLevels = ({ account, position_id, sl, tp }) =>
   req('/positions/levels', {
     method: 'POST',
@@ -200,7 +365,7 @@ export const tradeAdvise = (ctx, message = '') =>
 export const tradeExecute = (body) =>
   req('/trade/execute', { method: 'POST', body: JSON.stringify(body) })
 
-// Market alerts — things that happened, for the bottom-right toasts. `since` is
+// Market alerts: things that happened, for the bottom-right toasts. `since` is
 // the `now` the server handed back last time, so nothing is missed or repeated.
 export const marketAlerts = (since = '') =>
   req(`/market-alerts${since ? `?since=${encodeURIComponent(since)}` : ''}`)
@@ -216,7 +381,8 @@ export const clearRiskSettings = (account = '') =>
   req(`/risk-settings?account=${encodeURIComponent(account)}`, { method: 'DELETE' })
 
 // analysis agents (flow graphs the chat agent can call as tools)
-export const listAnalysisAgents = () => req('/analysis-agents')
+export const listAnalysisAgents = () => agentsList.get()
+export const peekAnalysisAgents = () => agentsList.peek()
 export const getAnalysisAgent = (id) => req(`/analysis-agents/${id}`)
 export const createAnalysisAgent = (name, description) =>
   req('/analysis-agents', { method: 'POST', body: JSON.stringify({ name, description }) })
@@ -231,7 +397,7 @@ export const testRunAnalysisAgent = (id, body) =>
 //
 // Not EventSource: that is GET-only and cannot carry the Authorization header,
 // so the stream is read off a plain fetch. SSE framing is simple enough to parse
-// here — events are separated by a blank line, payload lines start with "data:",
+// here: events are separated by a blank line, payload lines start with "data:",
 // and a line starting with ":" is a keep-alive comment to be ignored.
 export async function testRunAnalysisAgentStream(id, body, onEvent) {
   const token = localStorage.getItem('auth_token')
@@ -275,7 +441,7 @@ export async function testRunAnalysisAgentStream(id, body, onEvent) {
       onEvent?.(ev)
     }
   }
-  if (!final) throw new Error('The run ended without a result — the connection dropped.')
+  if (!final) throw new Error('The run ended without a result, the connection dropped.')
   return final
 }
 export const listAnalysisRuns = (id) => req(`/analysis-agents/${id}/runs`)
@@ -283,7 +449,7 @@ export const getAnalysisRun = (id, runId) => req(`/analysis-agents/${id}/runs/${
 export const buildAnalysisAgent = (id, body) =>
   req(`/analysis-agents/${id}/build`, { method: 'POST', body: JSON.stringify(body) })
 // ── modules ────────────────────────────────────────────────────────────────
-// Guides and palette entries are readable by any signed-in user — they are how
+// Guides and palette entries are readable by any signed-in user, they are how
 // the app learns which pages exist. Anything that CHANGES a module is owner-only.
 export const listModules = () => req('/modules')
 export const moduleGuides = () => req('/modules/guides')
@@ -301,8 +467,8 @@ export const instanceSettings = () => req('/instance/settings')
 export const saveInstanceSettings = (body) =>
   req('/instance/settings', { method: 'PUT', body: JSON.stringify(body) })
 export const runWatchListNow = () => req('/instance/watch-list/run', { method: 'POST' })
-export const setAvailableAccounts = (broker, accounts) =>
-  req('/accounts/available', { method: 'POST', body: JSON.stringify({ broker, accounts }) })
+export const setAvailableAccounts = (broker, list) =>
+  req('/accounts/available', { method: 'POST', body: JSON.stringify({ broker, accounts: list }) }).then(accountsChanged)
 export const aiConfig = () => req('/ai/config')
 export const setAiProviderKey = (provider, key) =>
   req('/ai/provider', { method: 'POST', body: JSON.stringify({ provider, key }) })
@@ -313,7 +479,7 @@ export const moduleCatalog = () => req('/modules/catalog')
 export const setModuleLicence = (key) =>
   req('/modules/licence', { method: 'POST', body: JSON.stringify({ key }) })
 // Ask the store what this box has bought and apply it. The host is sent because
-// it is the name the purchase was made against — the same one Buy carried out.
+// it is the name the purchase was made against, the same one Buy carried out.
 export const claimEntitlements = () =>
   req('/modules/claim', { method: 'POST', body: JSON.stringify({ instance: window.location.host }) })
 export const installFromStore = (id) =>
@@ -329,7 +495,7 @@ export const moduleInstance = () => req('/modules/instance')
 export const updateAll = () => req('/modules/update-all', { method: 'POST' })
 export const setAutoUpdate = (on) => req('/modules/auto-update', { method: 'POST', body: { on } })
 
-// Multipart, so no Content-Type header — the browser sets the boundary itself.
+// Multipart, so no Content-Type header, the browser sets the boundary itself.
 export async function installModule(file) {
   const token = localStorage.getItem('auth_token')
   const fd = new FormData()
@@ -361,7 +527,7 @@ export const getAdminAnalysisApi = () => req('/admin/analysis-api')
 export const setAdminAnalysisApi = (payload) =>
   req('/admin/analysis-api', { method: 'PUT', body: JSON.stringify(payload) })
 
-// admin (owner-only): the Daily Watch List system agent — schedule + run now
+// admin (owner-only): the Daily Watch List system agent, schedule + run now
 export const getAdminWatchList = () => req('/admin/watch-list')
 export const setAdminWatchSchedule = (hours) =>
   req('/admin/watch-list/schedule', { method: 'PUT', body: JSON.stringify({ hours }) })
@@ -372,8 +538,9 @@ export const getAdminTradelockerKey = () => req('/admin/tradelocker-key')
 export const setAdminTradelockerKey = (key) =>
   req('/admin/tradelocker-key', { method: 'POST', body: JSON.stringify({ key }) })
 
-// billing — plans, credits, (simulated) Paystack
-export const getBillingCatalog = () => req('/billing/catalog')
+// billing: plans, credits, (simulated) Paystack
+export const getBillingCatalog = () => billingCatalog.get()
+export const peekBillingCatalog = () => billingCatalog.peek()
 export const getBilling = () => req('/billing/me')
 export const getBillingLedger = () => req('/billing/ledger')
 export const billingCheckout = (payload) =>
@@ -425,21 +592,23 @@ export const adminRemoveAdmin = (email) =>
 //
 // `req` prefixes BASE ('/api'), and a managed_by URL arrives already absolute
 // ('/api/exness/connect') because that is what the module registered and what
-// its docs say — so the prefix is stripped rather than the URL being written
+// its docs say: so the prefix is stripped rather than the URL being written
 // twice in two shapes.
 export const post = (url, body) =>
   req(url.replace(/^\/api/, ''), { method: 'POST', body: JSON.stringify(body || {}) })
 
 export const get = (url) => req(url.replace(/^\/api/, ''))
+// A file to a module's endpoint, by the same full /api path a manifest declares.
+export const upload = (url, formData) => reqForm(url.replace(/^\/api/, ''), formData)
 
 export const appConfig = () => req('/app-config')
 export const licenceText = () => req('/licence')
 
-// AI models — the branded models the operator has enabled (arrissa-chat / arrissa-pro).
+// AI models: the branded models the operator has enabled (arrissa-chat / arrissa-pro).
 // No bring-your-own-key: users can't set provider keys or pick raw models.
 export const getAIConfig = () => req('/ai/config')
 
-// Agent chat — streams Server-Sent Events. onEvent gets each parsed event dict.
+// Agent chat: streams Server-Sent Events. onEvent gets each parsed event dict.
 export async function agentChat({ model, messages, accounts }, onEvent, signal) {
   const token = localStorage.getItem('auth_token')
   const res = await fetch(BASE + '/agent/chat', {
@@ -467,13 +636,13 @@ export async function agentChat({ model, messages, accounts }, onEvent, signal) 
       ({ done, value } = await reader.read())
     } catch (e) {
       // The stream died after the response began. Almost always the backend
-      // going away underneath it — a deploy, a restart, a dropped connection —
+      // going away underneath it, a deploy, a restart, a dropped connection,
       // and "network error" tells the user nothing about what to do next.
       if (e.name === 'AbortError') throw e
       const err = new Error(
         started
           ? 'The connection to the server dropped part-way through this run. '
-            + 'The server was probably restarted. Nothing was lost — send it again.'
+            + 'The server was probably restarted. Nothing was lost: send it again.'
           : 'Could not reach the server. Check your connection and try again.')
       err.code = 'stream_dropped'
       throw err
@@ -494,3 +663,74 @@ export async function agentChat({ model, messages, accounts }, onEvent, signal) 
     }
   }
 }
+
+// ── Autopilot ────────────────────────────────────────────────────────────────
+// Goals that run themselves. The intake is several round trips on purpose (see
+// autopilot_api.py): the server reads the account, then asks only what it could
+// not read, one question at a time.
+export const goalAccounts = () => req('/goals/accounts')
+export const createGoal = (body) =>
+  req('/goals', { method: 'POST', body: JSON.stringify(body || {}) })
+export const goalIntake = (id, key, value) =>
+  req(`/goals/${id}/intake`, { method: 'POST', body: JSON.stringify({ key, value }) })
+export const setGoalLimits = (id, limits) =>
+  req(`/goals/${id}/limits`, { method: 'POST', body: JSON.stringify(limits) })
+export const approveGoal = (id, hash, extra) =>
+  req(`/goals/${id}/approve`, { method: 'POST', body: JSON.stringify({ hash, ...(extra || {}) }) })
+export const listGoals = () => goalsList.get()
+export const peekGoals = () => goalsList.peek()
+export const getGoal = (id) => req(`/goals/${id}`)
+// The answers from the goal prompt: sets it up, and starting is still Accept and activate.
+export const goalSetup = (body) => req('/goals/setup', { method: 'POST', body: JSON.stringify(body) })
+// What the Accept and activate dialog shows, and the plan version it sends back.
+export const goalActivation = (id) => req(`/goals/${id}/activation`)
+// What new goals get without asking: 'auto', 'confirm_all', or null to ask each time.
+export const goalClearance = () => req('/goals/status/clearance')
+export const setGoalClearance = (approval) =>
+  req('/goals/status/clearance', { method: 'PUT', body: JSON.stringify({ approval }) })
+export const setGoalStyle = (style) =>
+  req('/goals/status/clearance', { method: 'PUT', body: JSON.stringify({ style }) })
+// Proving which Telegram chat is theirs. Only exists with the Telegram module.
+export const telegramLinkStatus = () => req('/v1/telegram/link')
+export const telegramLinkStart = () => req('/v1/telegram/link', { method: 'POST' })
+// How many goals are working now, for the counter in the menu.
+export const goalsRunning = () => goalsRunningNow.get()
+export const peekGoalsRunning = () => goalsRunningNow.peek()
+// The Continuum Transfunctioner: the CEO of Autopilot. Its mandate, switch and record.
+export const getContinuum = () => req('/continuum')
+export const saveContinuum = (settings) => req('/continuum/settings', { method: 'PUT', body: JSON.stringify(settings) })
+export const continuumOn = () => req('/continuum/on', { method: 'POST' })
+export const continuumOff = (body) => req('/continuum/off', { method: 'POST', body: JSON.stringify(body || {}) })
+export const continuumResume = () => req('/continuum/resume', { method: 'POST' })
+export const continuumCheck = () => req('/continuum/check', { method: 'POST' })
+export const goalJournal = (id, limit = 80, before) =>
+  req(`/goals/${id}/journal?limit=${limit}` + (before ? `&before=${encodeURIComponent(before)}` : ''))
+export const goalLessons = (id, all = false) => req(`/goals/${id}/lessons?all=${all ? 'true' : 'false'}`)
+export const retireGoalLesson = (id, lessonId) =>
+  req(`/goals/${id}/lessons/${lessonId}`, { method: 'DELETE' })
+export const reviewGoal = (id) => req(`/goals/${id}/review`, { method: 'POST' })
+export const answerGoal = (id, answer) =>
+  req(`/goals/${id}/answer`, { method: 'POST', body: JSON.stringify({ answer }) })
+export const pauseGoal = (id) => req(`/goals/${id}/pause`, { method: 'POST' })
+export const resumeGoal = (id) => req(`/goals/${id}/resume`, { method: 'POST' })
+// A scheduled goal, started now instead of at its time.
+export const startGoalNow = (id) => req(`/goals/${id}/start-now`, { method: 'POST' })
+export const stopGoal = (id, flatten) =>
+  req(`/goals/${id}/stop`, { method: 'POST', body: JSON.stringify({ flatten: !!flatten }) })
+export const nudgeGoal = (id, note) =>
+  req(`/goals/${id}/nudge`, { method: 'POST', body: JSON.stringify({ note: note || '' }) })
+export const setGoalMode = (id, mode) =>
+  req(`/goals/${id}/mode`, { method: 'POST', body: JSON.stringify({ mode }) })
+export const decideGoalProposal = (id, accept) =>
+  req(`/goals/${id}/propose/decide`, { method: 'POST', body: JSON.stringify({ accept }) })
+export const goalScorecard = (id) => req(`/goals/${id}/scorecard`)
+// Cancel and remove. `force` is required once a goal has traded, because
+// deleting it throws away the record of what it did.
+export const cancelGoal = (id, { flatten = false, force = false } = {}) =>
+  req(`/goals/${id}?flatten=${flatten ? 'true' : 'false'}&force=${force ? 'true' : 'false'}`,
+      { method: 'DELETE' })
+export const deleteGoalWatch = (id, watchId) =>
+  req(`/goals/${id}/watches/${watchId}`, { method: 'DELETE' })
+export const testGoalWatch = (id, watchId) =>
+  req(`/goals/${id}/watches/${watchId}/test`, { method: 'POST' })
+export const autopilotWorkers = () => req('/goals/status/workers')

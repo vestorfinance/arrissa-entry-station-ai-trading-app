@@ -2,14 +2,13 @@
 Inter, carried with the module.
 
 The app is set in Inter everywhere, and a picture of your account that came back
-in Liberation Sans would not look like it came from the same product. The
-renderer has NO NETWORK, so the font cannot be fetched at draw time — and the
-server has no Inter installed either, which is why the first charts came out in
-the fallback.
+in Liberation Sans would not look like it came from the same product. The renderer
+has NO NETWORK and the server has no Inter installed, so it travels here.
 
-So it travels inline. This is the LATIN subset of Google's variable Inter: one
-48 KB file covering every weight, which is why there is one blob here and not
-four. It inflates the HTML that gets screenshotted, never the PNG that comes out.
+This is the LATIN subset of Google's variable Inter: one 48 KB file covering every
+weight, which is why there is one blob here and not four. The renderer loads it
+once for every image (render.py), so no document has to carry it, including the
+ones the model writes.
 """
 
 WOFF2_B64 = (
@@ -687,8 +686,8 @@ WOFF2_B64 = (
 )
 
 # `format('woff2-variations')` and a weight RANGE, because this is one variable
-# file standing in for the whole family — declaring a single weight would make
-# Chromium synthesise bold by smearing, which looks exactly as bad as it sounds.
+# file standing in for the whole family, declaring a single weight would make
+# the renderer synthesise bold by smearing, which looks exactly as bad as it sounds.
 FACE = (
     "@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;"
     "src:url(data:font/woff2;base64," + WOFF2_B64 + ") format('woff2-variations');}"
@@ -699,7 +698,3 @@ STACK = "'Inter',system-ui,-apple-system,'Segoe UI',sans-serif"
 # Numbers in a column have to line up, and Inter does that with a feature rather
 # than a second font: tabular figures, so 1 is as wide as 8.
 TABULAR = "font-variant-numeric:tabular-nums;font-feature-settings:'tnum' 1"
-
-
-def style_tag() -> str:
-    return f"<style>{FACE}</style>"

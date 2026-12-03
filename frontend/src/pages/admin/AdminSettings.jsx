@@ -1,8 +1,10 @@
 import { useEffect, useState, useCallback } from 'react'
+import { confirmDialog } from '../../components/AppDialog.jsx'
 import { Copy, Check, RefreshCw, X, Plus, Clock } from 'lucide-react'
 import AdminLayout from '../../components/AdminLayout.jsx'
 import * as api from '../../services/api.js'
 import { setAppNameCache } from '../../services/appConfig.js'
+import Loader from '../../components/Loader.jsx'
 
 export default function AdminSettings() {
   const [s, setS] = useState(null)
@@ -14,7 +16,7 @@ export default function AdminSettings() {
   return (
     <AdminLayout title="Settings">
       {msg && <div className={`alert alert--${msg.t === 'ok' ? 'ok' : 'danger'}`}>{msg.x}</div>}
-      {!s ? <p className="muted">Loading…</p> : (
+      {!s ? <Loader /> : (
         <div className="settings-stack settings-stack--wide">
           <Branding s={s} reload={reload} flash={flash} />
           <AIKeys s={s} reload={reload} flash={flash} />
@@ -59,7 +61,7 @@ function Branding({ s, reload, flash }) {
   )
 }
 
-const AI_META = { deepseek: 'arrissa-chat · DeepSeek', openai: 'arrissa-pro · OpenAI', anthropic: 'Anthropic (optional)' }
+const AI_META = { deepseek: 'hexapus-chat · DeepSeek', openai: 'hexapus-pro · OpenAI', anthropic: 'Anthropic (optional)' }
 
 function AIKeys({ s, reload, flash }) {
   const [keys, setKeys] = useState({})
@@ -70,7 +72,7 @@ function AIKeys({ s, reload, flash }) {
     catch (e) { flash('danger', e.message) } finally { setBusy('') }
   }
   return (
-    <Card title="AI provider keys" sub="The app runs on THESE keys (no bring-your-own-key). arrissa-chat → DeepSeek, arrissa-pro → OpenAI.">
+    <Card title="AI provider keys" sub="The app runs on THESE keys (no bring-your-own-key). hexapus-chat → DeepSeek, hexapus-pro → OpenAI.">
       {['deepseek', 'openai', 'anthropic'].map((p) => (
         <div className="ps-env" key={p} style={{ borderTop: p === 'deepseek' ? 'none' : undefined, paddingTop: p === 'deepseek' ? 0 : undefined }}>
           <div className="ps-env-head">
@@ -78,7 +80,7 @@ function AIKeys({ s, reload, flash }) {
             {s.ai[p]?.has_key ? <span className="pill pill--ok">key set</span> : <span className="pill pill--muted">no key</span>}
           </div>
           <div className="key-create">
-            <input className="input" type="password" placeholder={s.ai[p]?.has_key ? 'unchanged — blank keeps it' : 'sk-…'}
+            <input className="input" type="password" placeholder={s.ai[p]?.has_key ? 'unchanged: blank keeps it' : 'sk-…'}
               value={keys[p] || ''} onChange={(e) => setKeys((k) => ({ ...k, [p]: e.target.value }))} />
             <button className="btn btn--sm" disabled={busy === p} onClick={() => save(p)}>{busy === p ? 'Saving…' : 'Save'}</button>
           </div>
@@ -95,7 +97,8 @@ function Access({ s, reload, flash }) {
   const open = s.registrations_open === true
 
   async function rotate() {
-    if (!confirm('Rotate the invite link? The current link stops working immediately.')) return
+    if (!await confirmDialog({ title: 'Rotate the invite link?', message: 'The current link stops working immediately.',
+                               confirm: 'Rotate link', danger: true })) return
     setBusy('rotate')
     try { await api.rotateAdminInvite(); await reload(); flash('ok', 'Invite link rotated') } catch (e) { flash('danger', e.message) } finally { setBusy('') }
   }
@@ -104,7 +107,7 @@ function Access({ s, reload, flash }) {
     try { await api.adminSetRegistrations(v); await reload(); flash('ok', v ? 'Public registration OPEN' : 'Registration set to invite-only') } catch (e) { flash('danger', e.message) } finally { setBusy('') }
   }
   return (
-    <Card title="Access & registration" sub="Public signup is off by default — share the invite link, or open registration to everyone.">
+    <Card title="Access & registration" sub="Public signup is off by default, share the invite link, or open registration to everyone.">
       <div className="field-label" style={{ marginBottom: 6 }}>Registration</div>
       <div className="pill-row" style={{ marginBottom: 16 }}>
         <button className={'pill-opt' + (!open ? ' pill-opt--on' : '')} disabled={busy === 'reg'} onClick={() => toggleReg(false)}>Invite-only</button>
@@ -150,7 +153,7 @@ function Paystack({ reload, flash }) {
             <span className="ps-plan-count">{cfg.plans.filter((p) => p.mode === m).length}/8 plans</span>
           </div>
           <div className="key-create">
-            <input className="input" type="password" placeholder={cfg[m].has_secret ? 'secret — blank keeps it' : `sk_${m}_…`} value={keys[m].secret} onChange={(e) => setKeys((k) => ({ ...k, [m]: { ...k[m], secret: e.target.value } }))} />
+            <input className="input" type="password" placeholder={cfg[m].has_secret ? 'secret: blank keeps it' : `sk_${m}_…`} value={keys[m].secret} onChange={(e) => setKeys((k) => ({ ...k, [m]: { ...k[m], secret: e.target.value } }))} />
             <input className="input" placeholder={`pk_${m}_…`} value={keys[m].public} onChange={(e) => setKeys((k) => ({ ...k, [m]: { ...k[m], public: e.target.value } }))} />
             <button className="btn btn--sm" disabled={busy === 'k' + m} onClick={() => saveKeys(m)}>{busy === 'k' + m ? 'Saving…' : 'Save'}</button>
             <button className="btn btn--sm plan-cta" disabled={!cfg[m].has_secret || busy === 's' + m} onClick={() => sync(m)}>{busy === 's' + m ? 'Creating…' : 'Create plans'}</button>
@@ -167,12 +170,12 @@ function Email({ s, reload, flash }) {
   const set = (k) => (e) => setF((o) => ({ ...o, [k]: e.target.value }))
   async function save() { setBusy(true); try { await api.adminSetSmtp({ ...f, port: Number(f.port) || 587 }); setF((o) => ({ ...o, password: '' })); await reload(); flash('ok', 'SMTP saved') } catch (e) { flash('danger', e.message) } finally { setBusy(false) } }
   return (
-    <Card title="Email (SMTP)" sub="Outgoing mail — verification codes and notices." right={s.smtp.has_pass ? <span className="pill pill--ok">configured</span> : <span className="pill pill--muted">not set</span>}>
+    <Card title="Email (SMTP)" sub="Outgoing mail: verification codes and notices." right={s.smtp.has_pass ? <span className="pill pill--ok">configured</span> : <span className="pill pill--muted">not set</span>}>
       <label className="field"><span className="field-label">Host</span><input className="input" value={f.host} onChange={set('host')} placeholder="smtp.gmail.com" /></label>
       <label className="field"><span className="field-label">Port</span><input className="input" value={f.port} onChange={set('port')} placeholder="587" /></label>
       <label className="field"><span className="field-label">User</span><input className="input" value={f.user} onChange={set('user')} placeholder="user@example.com" /></label>
       <label className="field"><span className="field-label">From address</span><input className="input" value={f.mail_from} onChange={set('mail_from')} placeholder="noreply@…" /></label>
-      <label className="field"><span className="field-label">Password</span><input className="input" type="password" value={f.password} onChange={set('password')} placeholder={s.smtp.has_pass ? 'unchanged — blank keeps it' : 'app password'} /></label>
+      <label className="field"><span className="field-label">Password</span><input className="input" type="password" value={f.password} onChange={set('password')} placeholder={s.smtp.has_pass ? 'unchanged: blank keeps it' : 'app password'} /></label>
       <button className="btn btn--primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save SMTP'}</button>
     </Card>
   )
@@ -185,7 +188,7 @@ function TradeLocker({ s, reload, flash }) {
   return (
     <Card title="TradeLocker partner key" sub="App-level developer/partner API key (BrandSocket stream + higher rate limits)." right={s.tradelocker.has_key ? <span className="pill pill--ok">key set</span> : <span className="pill pill--muted">no key</span>}>
       <div className="key-create">
-        <input className="input" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.tradelocker.has_key ? 'unchanged — blank keeps it' : 'developer key'} />
+        <input className="input" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.tradelocker.has_key ? 'unchanged: blank keeps it' : 'developer key'} />
         <button className="btn btn--sm" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </Card>
@@ -213,7 +216,7 @@ function Byok({ flash }) {
       setS(r)
       flash('ok', r.enabled
         ? `Own keys allowed, charged at ${r.markup_pct}% of what the tokens would have cost`
-        : 'Own keys ignored — everyone runs on the app key')
+        : 'Own keys ignored: everyone runs on the app key')
     } catch (e) { flash('danger', e.message) } finally { setBusy(false) }
   }
 
@@ -224,7 +227,7 @@ function Byok({ flash }) {
   return (
     <Card
       title="Bring your own key"
-      sub="A paying user can connect their own OpenAI, Anthropic or DeepSeek key on the Connections page. Their requests then go out on it and we spend nothing on tokens — so instead of the token cost, they are charged the percentage below of what those tokens WOULD have cost us. Everything around the model — the analysis engine, the data, the accounts, the scheduling — is still ours."
+      sub="A paying user can connect their own OpenAI, Anthropic or DeepSeek key on the Connections page. Their requests then go out on it and we spend nothing on tokens, so instead of the token cost, they are charged the percentage below of what those tokens WOULD have cost us. Everything around the model, the analysis engine, the data, the accounts, the scheduling, is still ours."
       right={s && !s.metered ? <span className="pill pill--muted">nothing is metered here</span> : null}
     >
       <div className="admin-field-row">
@@ -233,7 +236,7 @@ function Byok({ flash }) {
           <select className="input" value={f.enabled ? 'on' : 'off'}
                   onChange={(e) => setF({ ...f, enabled: e.target.value === 'on' })}>
             <option value="on">Allowed</option>
-            <option value="off">Off — always use the app key</option>
+            <option value="off">Off: always use the app key</option>
           </select>
         </label>
         <label className="field">
@@ -248,10 +251,10 @@ function Byok({ flash }) {
       </div>
       <p className="muted" style={{ marginTop: 12, fontSize: 12.5, lineHeight: 1.6 }}>
         {s ? <>Now: {s.enabled
-          ? <>a user on their own key pays <strong>{s.markup_pct}%</strong> of token cost — a run that
+          ? <>a user on their own key pays <strong>{s.markup_pct}%</strong> of token cost: a run that
             would have cost us $0.010 costs them ${example.toFixed(4)} worth of credits.
             {s.markup_pct === 0 && ' At 0% their own key runs free.'}</>
-          : <>off — connected keys are ignored and every request runs on the app key at full cost.</>}
+          : <>off: connected keys are ignored and every request runs on the app key at full cost.</>}
           {!s.metered && ' This edition meters nothing, so the setting has no effect here.'}</>
           : 'Loading…'}
       </p>
@@ -283,7 +286,7 @@ function AnalysisApi({ flash }) {
       setS(r)
       flash('ok', r.enabled
         ? `One analysis per instrument+style every ${r.window_seconds}s, shared at ${r.cached_charge_pct}% of cost`
-        : 'Sharing off — every request runs its own analysis')
+        : 'Sharing off: every request runs its own analysis')
     } catch (e) { flash('danger', e.message) } finally { setBusy(false) }
   }
 
@@ -309,7 +312,7 @@ function AnalysisApi({ flash }) {
           <select className="input" value={f.enabled ? 'on' : 'off'}
                   onChange={(e) => setF({ ...f, enabled: e.target.value === 'on' })}>
             <option value="on">On</option>
-            <option value="off">Off — every request runs</option>
+            <option value="off">Off: every request runs</option>
           </select>
         </label>
         <button className="btn btn--primary" disabled={!dirty || busy} onClick={save}>
@@ -320,14 +323,14 @@ function AnalysisApi({ flash }) {
         {s ? <>Now: {s.enabled
           ? <>one analysis per user + agent + instrument + style every <strong>{s.window_seconds}s</strong>,
             shared answers billed at <strong>{s.cached_charge_pct}%</strong> of what that analysis cost.</>
-          : <>off — every request runs its own analysis and pays full price.</>}
+          : <>off: every request runs its own analysis and pays full price.</>}
           {' '}A 0-second window also switches sharing off.</> : 'Loading…'}
       </p>
     </Card>
   )
 }
 
-// Daily Watch List schedule — an expandable list of UTC build times. The worker
+// Daily Watch List schedule, an expandable list of UTC build times. The worker
 // re-reads it every minute, so a change takes effect without a restart.
 const DEFAULT_TIMES = [0, 6]
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
@@ -359,7 +362,7 @@ function WatchList({ flash }) {
   }
   async function runNow() {
     setBusy('run')
-    try { await api.runAdminWatchList(); flash('ok', 'Building now — it takes about 20 seconds.'); setTimeout(load, 25000) }
+    try { await api.runAdminWatchList(); flash('ok', 'Building now: it takes about 20 seconds.'); setTimeout(load, 25000) }
     catch (e) { flash('danger', e.message) } finally { setBusy('') }
   }
 
@@ -367,7 +370,7 @@ function WatchList({ flash }) {
   return (
     <Card
       title="Daily Watch List"
-      sub="The UTC times the watch list is built at. Add as many as you want — each one becomes its own stored build for the day. Defaults to 00:00 and 06:00."
+      sub="The UTC times the watch list is built at. Add as many as you want, each one becomes its own stored build for the day. Defaults to 00:00 and 06:00."
       right={<button className="btn btn--sm" disabled={busy === 'run' || st?.running} onClick={runNow}>
         <RefreshCw size={14} strokeWidth={2} /> {busy === 'run' ? 'Starting…' : st?.running ? 'Building…' : 'Run now'}
       </button>}
@@ -385,7 +388,7 @@ function WatchList({ flash }) {
             )}
           </span>
         ))}
-        {times.length === 0 && <span className="muted">No build times — add at least one.</span>}
+        {times.length === 0 && <span className="muted">No build times: add at least one.</span>}
       </div>
 
       <div className="key-create" style={{ marginTop: 12, flexWrap: 'wrap' }}>
@@ -418,7 +421,7 @@ function Admins({ s, reload, flash }) {
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState('')
   async function add() { if (!email.trim()) return; setBusy('add'); try { await api.adminAddAdmin(email.trim().toLowerCase()); setEmail(''); await reload(); flash('ok', 'Admin added') } catch (e) { flash('danger', e.message) } finally { setBusy('') } }
-  async function remove(em) { if (!confirm(`Remove admin ${em}?`)) return; setBusy(em); try { await api.adminRemoveAdmin(em); await reload(); flash('ok', 'Admin removed') } catch (e) { flash('danger', e.message) } finally { setBusy('') } }
+  async function remove(em) { if (!await confirmDialog({ title: 'Remove this admin?', message: em, confirm: 'Remove', danger: true })) return; setBusy(em); try { await api.adminRemoveAdmin(em); await reload(); flash('ok', 'Admin removed') } catch (e) { flash('danger', e.message) } finally { setBusy('') } }
   return (
     <Card title="Admins" sub="Who can access this panel. Super-owners are permanent.">
       <table className="admin-table admin-table--rows" style={{ marginBottom: 12 }}>

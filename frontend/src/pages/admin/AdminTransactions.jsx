@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import AdminLayout from '../../components/AdminLayout.jsx'
 import * as api from '../../services/api.js'
+import Loader from '../../components/Loader.jsx'
 
 // Every payment, both doors: modules bought from the store, and plans or credit
 // top-ups bought inside the app.
 //
-// The column that earns the page is UNDELIVERED — money taken with nothing
+// The column that earns the page is UNDELIVERED, money taken with nothing
 // handed over. A list of amounts looks healthy whatever happened afterwards, and
 // the failure worth finding is a buyer who paid and got no licence. So it is
 // counted at the top and called out on the row, rather than left to be inferred
@@ -18,8 +19,8 @@ const FILTERS = [
   { key: 'topup', label: 'Credits' },
 ]
 
-const money = (n) => (n || n === 0 ? `R ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—')
-const when = (t) => (t ? new Date(t).toLocaleString() : '—')
+const money = (n) => (n || n === 0 ? `R ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '-')
+const when = (t) => (t ? new Date(t).toLocaleString() : '-')
 
 function Kpi({ label, value, sub, accent }) {
   return (
@@ -66,7 +67,7 @@ export default function AdminTransactions() {
                sub={t.zar_test ? `${money(t.zar_test)} of it in test mode` : undefined} />
           <Kpi label="Pending" value={t.pending} />
           <Kpi label="Paid, not delivered" value={t.undelivered}
-               sub={t.undelivered ? 'someone paid and got nothing — open these' : 'nothing owed'} />
+               sub={t.undelivered ? 'someone paid and got nothing, open these' : 'nothing owed'} />
         </div>
       )}
 
@@ -80,7 +81,7 @@ export default function AdminTransactions() {
 
       <section className="card">
         <div className="card-body" style={{ paddingTop: 12 }}>
-          {!data ? <p className="muted">Loading…</p>
+          {!data ? <Loader />
             : data.transactions.length === 0 ? <p className="muted">No payments yet.</p> : (
             <div className="admin-table-wrap">
               <table className="admin-table admin-table--rows">
@@ -99,7 +100,7 @@ export default function AdminTransactions() {
                       <td><span className="pill pill--muted">{r.kind}</span></td>
                       <td>{r.what}</td>
                       <td className="muted" style={{ fontSize: 12 }}>{r.email}</td>
-                      <td className="muted" style={{ fontSize: 12 }}>{r.instance || '—'}</td>
+                      <td className="muted" style={{ fontSize: 12 }}>{r.instance || '-'}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {money(r.amount_zar)}
                         {/* Test money is not money. A live total that quietly

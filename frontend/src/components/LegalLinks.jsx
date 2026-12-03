@@ -6,7 +6,7 @@ import { useLegalBase } from '../services/appConfig.js'
 // On the hosted service these are pages of this app and route internally. On a
 // Community install they are OUR documents, not the operator's, and a
 // self-hosted copy becomes a stale fork of a legal text the moment either side
-// is updated — so they open entrystation.com instead, in a new tab, because a
+// is updated: so they open entrystation.com instead, in a new tab, because a
 // person halfway through creating an account should not lose the form to read
 // the terms.
 export default function LegalLinks({ licence = true }) {

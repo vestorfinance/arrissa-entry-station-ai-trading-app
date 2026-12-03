@@ -1,4 +1,4 @@
--- Arrissa Exness API — database schema
+-- Arrissa Exness API: database schema
 
 CREATE TABLE IF NOT EXISTS users (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -78,19 +78,19 @@ CREATE TABLE IF NOT EXISTS exness_settings (
 
 -- Which broker the user's ACTIVE account belongs to. `active_account` continues
 -- to hold the account ref for whichever broker (Exness MT5 number OR TradeLocker
--- accountId — both numeric). Together they name the active (broker, account).
+-- accountId: both numeric). Together they name the active (broker, account).
 ALTER TABLE exness_settings ADD COLUMN IF NOT EXISTS active_broker TEXT NOT NULL DEFAULT 'exness';
 -- Which accounts the user has made AVAILABLE to this app, per broker:
 --   {"exness": ["63791908"], "tradelocker": ["1679604"]}
 -- Distinct from `active_account`, which is the one it acts on right now. A
 -- broker with no entry here has not been chosen for yet, and everything it owns
--- is available — a user who has never opened the page is not opting out.
+-- is available: a user who has never opened the page is not opting out.
 ALTER TABLE exness_settings ADD COLUMN IF NOT EXISTS available_accounts JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 -- Scheduled work carries its broker so the executor uses the right adapter even
 -- if the user later switches their active broker.
 ALTER TABLE scheduled_orders  ADD COLUMN IF NOT EXISTS broker TEXT NOT NULL DEFAULT 'exness';
--- (scheduled_actions gets the same column, below — after the table exists.)
+-- (scheduled_actions gets the same column, below, after the table exists.)
 
 
 -- Per-user AI provider keys (Fernet-encrypted) + which models are enabled.
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS chats (
 );
 CREATE INDEX IF NOT EXISTS idx_chats_user ON chats(user_id, updated_at DESC);
 
--- Per-user long-term memory (MEMORY.md) — durable notes about the user the agent
+-- Per-user long-term memory (MEMORY.md), durable notes about the user the agent
 -- maintains and the user can view/edit. NOT chat transcript context.
 CREATE TABLE IF NOT EXISTS user_memory (
     user_id    UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS user_memory (
 
 
 -- CME FedWatch: one row per poll (every 60–120s) of market-implied Fed rate
--- probabilities. `fetched_at` is OUR poll time — freshness/staleness is judged
+-- probabilities. `fetched_at` is OUR poll time, freshness/staleness is judged
 -- on it; `as_of` is CME's own "Data as of" stamp, which moves far more slowly.
 CREATE TABLE IF NOT EXISTS fedwatch_snapshots (
     id             BIGSERIAL PRIMARY KEY,
@@ -211,18 +211,18 @@ ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS smtp_port     INTEGER;
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS smtp_user     TEXT;
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS smtp_pass_enc TEXT;   -- Fernet-encrypted
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS smtp_from     TEXT;
--- TradeLocker developer/partner API key — app-level (one key for the whole app),
+-- TradeLocker developer/partner API key, app-level (one key for the whole app),
 -- used for the BrandSocket stream + higher Trade-API rate limits. Fernet-encrypted.
--- App-level AI provider keys (Fernet-encrypted). The whole app runs on THESE keys —
+-- App-level AI provider keys (Fernet-encrypted). The whole app runs on THESE keys,
 -- there is no bring-your-own-key. arrissa-chat → deepseek, arrissa-pro → openai.
 -- This installation's own id, generated once at first boot. A licence binds to
--- it rather than to a hostname, so `localhost` — not unique, not reachable —
+-- it rather than to a hostname, so `localhost`not unique, not reachable,
 -- stops being a dead end. See backend/instance.py.
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS instance_id TEXT;
 -- The chart the user is looking at, as a picture, WITH whatever they drew on it.
 -- One row per user, replaced each time: this is "what is on screen now", not a
 -- history. It has to be an image because the drawings live in the browser's
--- localStorage and the server has never seen them — a server-side redraw would
+-- localStorage and the server has never seen them, a server-side redraw would
 -- be the same candles and none of their reasoning.
 CREATE TABLE IF NOT EXISTS chart_snapshots (
     user_id   UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -258,16 +258,21 @@ CREATE TABLE IF NOT EXISTS user_prefs (
     chat_accounts JSONB NOT NULL DEFAULT '[]',   -- account numbers selected in chat
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
--- (legacy) early single-value risk defaults — superseded by the risk_settings
+-- (legacy) early single-value risk defaults, superseded by the risk_settings
 -- table below. Kept so old rows don't error; no longer read by the engine.
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS default_risk_pct    REAL;
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS default_risk_money  REAL;
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS risk_basis          TEXT NOT NULL DEFAULT 'equity';
--- The user's own standing instructions to the chat agent, APPENDED to the
--- built-in prompt. There is deliberately no way to replace that prompt: it is
--- what teaches the assistant when to reach for each tool and the exact format
--- the app renders as a trade card.
+-- The user's own standing instructions to the chat agent, added after the prompt.
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS agent_instructions   TEXT;
+-- Their rewrite of the chat agent's prompt. NULL means the default (agent.DEFAULT_PROMPT),
+-- so resetting is clearing this, and improvements to the default reach everyone on it.
+ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS agent_prompt         TEXT;
+-- How much freedom new Autopilot goals get without asking: 'auto' (always autonomous),
+-- 'confirm_all' (always approve each trade), or NULL to ask every time.
+ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS autopilot_approval   TEXT;
+-- The trading style new goals get unless one names its own. NULL is scalping.
+ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS autopilot_style      TEXT;
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS default_trade_style TEXT NOT NULL DEFAULT 'intraday';
 
 -- Per-user risk-management parameters. One row per SCOPE: account = '' is the
@@ -332,7 +337,7 @@ ALTER TABLE analysis_runs ADD COLUMN IF NOT EXISTS usage_model      TEXT;
 ALTER TABLE analysis_runs ADD COLUMN IF NOT EXISTS cost_usd         NUMERIC(12,6);
 
 -- Scheduled agents ("Trigger on Intervals" node). The SCHEDULE ITSELF lives in
--- the flow, where the user set it — this table holds only what the flow cannot
+-- the flow, where the user set it, this table holds only what the flow cannot
 -- know: when it last ran, when it is next due, and how it went. Deleting the
 -- agent drops it; editing the node's interval simply changes what is read next
 -- tick, so the two can never disagree.
@@ -377,7 +382,7 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_user ON credit_ledger(user_id, created_at DESC);
 
 -- (Simulated) Paystack transactions. A 'checkout' creates a pending row; the
--- 'simulate' step completes it success|declined — standing in for the Paystack
+-- 'simulate' step completes it success|declined, standing in for the Paystack
 -- callback we'll wire later. reference is the Paystack-style idempotency key.
 CREATE TABLE IF NOT EXISTS billing_transactions (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -446,7 +451,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'
 -- ── Daily Market Scan ──────────────────────────────────────────────────────────
 -- The app's own built-in analysis agent (backend/daily_scan.py) runs once a day at
 -- 00:00 UTC over the whole universe (major + minor FX, indices, BTC/ETH) and stores
--- the day's tradeable picks — direction, order type, levels and the UTC windows they
+-- the day's tradeable picks, direction, order type, levels and the UTC windows they
 -- can be traded in. One row per day; re-running a day upserts it.
 CREATE TABLE IF NOT EXISTS daily_market_scans (
     scan_date      DATE PRIMARY KEY,
@@ -466,7 +471,7 @@ CREATE INDEX IF NOT EXISTS idx_daily_scans_date ON daily_market_scans(scan_date 
 -- Daily Market Scan schedule (system-wide, admin-editable). Hour is UTC; the
 -- worker re-reads this every minute, so a change takes effect without a restart.
 -- Read by daily_scan.scan_hour()/scan_enabled(). NULL means "use the built-in
--- default" rather than "off" — a column nobody has set must not silently
+-- default" rather than "off"a column nobody has set must not silently
 -- disable a feature.
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS daily_scan_hour_utc INTEGER;
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS daily_scan_enabled  BOOLEAN;
@@ -499,7 +504,7 @@ CREATE INDEX IF NOT EXISTS idx_watch_lists_date ON daily_watch_lists(run_date DE
 -- re-reads it every minute so a change needs no restart.
 ALTER TABLE admin_settings ADD COLUMN IF NOT EXISTS watchlist_hours_utc TEXT;
 -- The watch list records its funnel (which instruments survived each stage), so a
--- reader can see why an instrument is on the list — or why the list is short.
+-- reader can see why an instrument is on the list, or why the list is short.
 ALTER TABLE daily_watch_lists ADD COLUMN IF NOT EXISTS funnel JSONB NOT NULL DEFAULT '{}';
 
 -- Analysis API request sharing: inside this window one analysis per user+agent+
@@ -564,3 +569,256 @@ CREATE TABLE IF NOT EXISTS market_alert_seen (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ── Autopilot ─────────────────────────────────────────────────────────────────
+-- A GOAL is the first thing in this schema that represents work IN PROGRESS.
+-- Everything else here is either configuration or a log of something that has
+-- already finished; a goal is a job that persists across days and carries its
+-- own state, its own plan and its own clock.
+--
+-- See automation-agent-plan.md. The CHECK at the bottom of this table is the
+-- single most important line in the feature: a live goal with no next wake time
+-- is an agent that has silently abandoned a job the user believes is running,
+-- and it is made impossible here rather than guarded against in code.
+CREATE TABLE IF NOT EXISTS goals (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title         TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'draft',   -- draft|proposed|live|thinking|needs_user|paused|succeeded|failed|aborted|expired
+    mode          TEXT NOT NULL DEFAULT 'shadow',  -- shadow | live
+    plan          JSONB NOT NULL DEFAULT '{}',
+    plan_version  INTEGER NOT NULL DEFAULT 0,
+    plan_hash     TEXT,
+    approved_hash TEXT,                            -- what the user actually said yes to
+    approved_at   TIMESTAMPTZ,
+    intake        JSONB NOT NULL DEFAULT '{}',     -- answers + what was read from the account
+    horizon_end   TIMESTAMPTZ,
+    -- the clock. NOT NULL for a live goal, by the constraint below.
+    next_wake_at  TIMESTAMPTZ,
+    wake_reason   TEXT,
+    leased_until  TIMESTAMPTZ,
+    lease_owner   TEXT,
+    last_tick_at  TIMESTAMPTZ,
+    last_progress_at TIMESTAMPTZ,                  -- liveness is about PROGRESS, not ticks
+    consecutive_errors INTEGER NOT NULL DEFAULT 0,
+    recovered     INTEGER NOT NULL DEFAULT 0,
+    credit_budget INTEGER,
+    credits_spent INTEGER NOT NULL DEFAULT 0,
+    outcome       TEXT,
+    outcome_note  TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT goal_live_has_wake
+      CHECK (status NOT IN ('live', 'thinking') OR next_wake_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_goals_due  ON goals(status, next_wake_at);
+CREATE INDEX IF NOT EXISTS idx_goals_user ON goals(user_id, updated_at DESC);
+
+-- A wake is a ROW, not a function call: two detectors firing on one event
+-- collapse on the unique key, a wake survives a restart, and the journal can
+-- show WHY the agent woke, which is most of what debugging an autonomous agent
+-- consists of.
+CREATE TABLE IF NOT EXISTS goal_wakes (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    goal_id     UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    reason      TEXT NOT NULL,        -- clock|watch|content|broker|user|watchdog|calendar
+    payload     JSONB NOT NULL DEFAULT '{}',
+    due_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    dedupe_key  TEXT NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (goal_id, dedupe_key)
+);
+CREATE INDEX IF NOT EXISTS idx_goal_wakes ON goal_wakes(goal_id, consumed_at, due_at);
+
+CREATE TABLE IF NOT EXISTS goal_journal (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    goal_id     UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,        -- noop|assess|plan|act|error|report|postmortem|guard|watchdog
+    wake_reason TEXT,
+    tier        SMALLINT,             -- 0..3, the cost ladder
+    note        TEXT,
+    detail      JSONB NOT NULL DEFAULT '{}',
+    tokens_in   INTEGER,
+    tokens_out  INTEGER,
+    cost_usd    NUMERIC(12,6),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_goal_journal ON goal_journal(goal_id, created_at DESC);
+
+-- Agent-authored conditions. `source` is read by the sandbox in
+-- autopilot_watch.py and can only ever WAKE the agent, never act.
+CREATE TABLE IF NOT EXISTS goal_watches (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    goal_id     UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL DEFAULT 'expr',   -- expr | content
+    source      TEXT NOT NULL,
+    source_sha  TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    authored_by TEXT,
+    last_value  JSONB,                          -- edge detection: fire on false→true only
+    cooldown_s  INTEGER NOT NULL DEFAULT 60,
+    last_fired  TIMESTAMPTZ,
+    errors      INTEGER NOT NULL DEFAULT 0,
+    last_error  TEXT,
+    enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+    expires_at  TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_goal_watches ON goal_watches(enabled, goal_id);
+
+CREATE TABLE IF NOT EXISTS goal_watch_fired (
+    watch_id UUID NOT NULL REFERENCES goal_watches(id) ON DELETE CASCADE,
+    fire_key TEXT NOT NULL,
+    at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (watch_id, fire_key)
+);
+
+CREATE TABLE IF NOT EXISTS goal_probes (
+    goal_id    UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    source_sha TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (goal_id, name)
+);
+
+-- Attribution. An account has MANUAL trades too, so without this ledger the
+-- question "has this goal spent its loss budget" is unanswerable and the hard
+-- cap is decorative. Written at placement time, before the result is reported,
+-- so a crash between placing and recording is recoverable by reconciliation
+-- rather than by guesswork.
+CREATE TABLE IF NOT EXISTS goal_positions (
+    broker      TEXT NOT NULL,
+    account     BIGINT NOT NULL,
+    position_id TEXT NOT NULL,
+    goal_id     UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    client_tag  TEXT,                 -- idempotency: one decision, one position
+    intent      JSONB NOT NULL DEFAULT '{}',
+    opened_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    closed_at   TIMESTAMPTZ,
+    realised    NUMERIC(18,6),
+    PRIMARY KEY (broker, account, position_id)
+);
+CREATE INDEX IF NOT EXISTS idx_goal_positions ON goal_positions(goal_id, closed_at);
+-- The idempotency guarantee: one (goal, decision) can hold at most one position.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_goal_client_tag
+    ON goal_positions(goal_id, client_tag) WHERE client_tag IS NOT NULL;
+
+-- A question always carries a deadline AND a default, so an unanswered question
+-- cannot stall a goal forever. The default must be the safe branch.
+CREATE TABLE IF NOT EXISTS goal_questions (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    goal_id     UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    question    TEXT NOT NULL,
+    options     JSONB NOT NULL DEFAULT '[]',
+    deadline    TIMESTAMPTZ NOT NULL,
+    default_ans TEXT NOT NULL DEFAULT 'skip',
+    answer      TEXT,
+    answered_at TIMESTAMPTZ,
+    by_default  BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_goal_questions ON goal_questions(goal_id, answered_at);
+
+-- What a goal has learned. Separate from the journal on purpose: the journal is
+-- an append-only record of what HAPPENED, and a lesson is a claim about what to
+-- do differently: which has to be revisable, countable and possible to
+-- disprove. A lesson carries the evidence behind it (`wins`/`losses`/`samples`)
+-- so it can be strengthened, weakened, or retired when it stops being true,
+-- rather than becoming folklore the agent repeats forever.
+--
+-- `scope` is the honest limit of a lesson. 'goal' lessons die with the goal;
+-- 'user' lessons are durable enough to carry to the next one, and only those
+-- are ever promoted into user_memory. One week's experiment must not
+-- permanently colour the assistant's view of a person.
+CREATE TABLE IF NOT EXISTS goal_lessons (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    goal_id    UUID REFERENCES goals(id) ON DELETE CASCADE,
+    user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope      TEXT NOT NULL DEFAULT 'goal',    -- goal | user
+    topic      TEXT NOT NULL DEFAULT 'general', -- entry|exit|sizing|timing|instrument|cadence|cost
+    subject    TEXT NOT NULL DEFAULT '',        -- the symbol/session/style it is about
+    lesson     TEXT NOT NULL,                   -- one sentence, actionable
+    evidence   JSONB NOT NULL DEFAULT '{}',
+    samples    INTEGER NOT NULL DEFAULT 1,
+    wins       INTEGER NOT NULL DEFAULT 0,
+    losses     INTEGER NOT NULL DEFAULT 0,
+    confidence REAL NOT NULL DEFAULT 0.3,       -- 0..1, grown by agreement, cut by contradiction
+    active     BOOLEAN NOT NULL DEFAULT TRUE,
+    retired_why TEXT,
+    source     TEXT NOT NULL DEFAULT 'postmortem',  -- postmortem|self_review|agent|user
+    promoted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_goal_lessons ON goal_lessons(user_id, active, confidence DESC);
+CREATE INDEX IF NOT EXISTS idx_goal_lessons_goal ON goal_lessons(goal_id, active);
+-- One lesson per (goal, topic, subject): a second observation about the same
+-- thing must UPDATE the evidence, not add a duplicate claim beside it.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_goal_lessons_unique
+    ON goal_lessons(COALESCE(goal_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                    topic, subject);
+
+-- Marks a position as having been learned from, so a post-mortem cannot count
+-- the same trade twice and inflate its own confidence.
+ALTER TABLE goal_positions ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ALTER TABLE goal_positions ADD COLUMN IF NOT EXISTS closed_by TEXT;
+
+-- Autopilot, working like a trader. `next_wake_at` is the free look and belongs to
+-- the system. `next_review_at` is the next time a model sits down at the desk, and
+-- that is the only part of the schedule the model has a say in, so an agent asking
+-- to "check back in an hour" can no longer stop the goal watching the market.
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS next_review_at TIMESTAMPTZ;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS next_scan_at   TIMESTAMPTZ;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS last_turn_at   TIMESTAMPTZ;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS alerts_seen_at TIMESTAMPTZ;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS looks          INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS start_equity   NUMERIC(18,2);
+-- A goal approved to run later: status 'scheduled' until this time, then 'live'.
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS starts_at      TIMESTAMPTZ;
+-- The trader's current read: market board, what it is doing, what it is waiting for.
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS view           JSONB NOT NULL DEFAULT '{}';
+-- A question can carry the trade it asks about, so "approve" can actually let it through.
+ALTER TABLE goal_questions ADD COLUMN IF NOT EXISTS payload JSONB;
+ALTER TABLE goal_questions ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
+
+-- Proxies the owner adds, and which kind of outside traffic goes through which (proxies.py).
+-- One list per installation: the cloud's data feeds are shared, so there it is the operator's.
+CREATE TABLE IF NOT EXISTS proxies (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            TEXT NOT NULL,
+    url_enc         TEXT NOT NULL,                 -- Fernet: it can carry a password
+    enabled         BOOLEAN NOT NULL DEFAULT TRUE,
+    last_check_at   TIMESTAMPTZ,
+    last_check_ok   BOOLEAN,
+    last_check_note TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS proxy_routes (
+    route       TEXT PRIMARY KEY,
+    proxy_id    UUID REFERENCES proxies(id) ON DELETE SET NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- The Continuum Transfunctioner (continuum.py): one row per user, and what it did and was asked.
+CREATE TABLE IF NOT EXISTS continuum (
+    user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    enabled     BOOLEAN NOT NULL DEFAULT FALSE,
+    settings    JSONB NOT NULL DEFAULT '{}',
+    state       JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS continuum_log (
+    id          BIGSERIAL PRIMARY KEY,
+    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,          -- decision|goal|stop|result|question|answer|objective|limit|suspend|stuck|note|error|switch
+    note        TEXT NOT NULL,
+    detail      JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_continuum_log ON continuum_log(user_id, created_at DESC);
+-- Which goals the Continuum made: it manages only those, never the owner's own.
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS origin TEXT;

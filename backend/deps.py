@@ -1,5 +1,5 @@
 """
-Shared FastAPI dependencies — the ones a module needs and core must be able to
+Shared FastAPI dependencies: the ones a module needs and core must be able to
 hand over without an import cycle.
 
 `current_user` used to live in `main`, which meant a module wanting it had to

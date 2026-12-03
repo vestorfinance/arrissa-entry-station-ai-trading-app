@@ -8,7 +8,7 @@ mode + the programmatic API → Elite only. There is **no free tier**: an accoun
 with no active subscription is view-only with a 0 credit balance.
 
 Payments are NOT wired to a live provider yet. `checkout()` creates a pending
-transaction and `simulate()` completes it as success|declined — standing in for
+transaction and `simulate()` completes it as success|declined, standing in for
 the Paystack callback we'll add later. Everything else (plans, the credit ledger,
 gating, metering) is real.
 
@@ -19,7 +19,7 @@ which provider/model actually runs or what it costs us:
     arrissa-pro   →  deepseek-v4-pro    (sharper reasoning)             ~3× credits
 
     BOTH house tiers run on DeepSeek. OpenAI is for VOICE only (Whisper) and is
-    not a model tier — pointing a tier at it put every arrissa-pro run on a key
+    not a model tier, pointing a tier at it put every arrissa-pro run on a key
     bought for transcription, which is how "openai API quota exhausted" came back
     as a no-trade signal to a live EA.
 """
@@ -40,8 +40,9 @@ PLANS = {
         "price_zar": 899, "price_zar_annual": 699,
         "developer": False,
         "limits": {"accounts": 3, "agents": 10, "monitors": 5,
-                   "monitor_min_interval_min": 15, "scheduled": 25, "history_days": 365},
-        "blurb": "Everyday trading with Arrissa, with every feature and generous limits.",
+                   "monitor_min_interval_min": 15, "scheduled": 25, "history_days": 365, "goals": 1},
+        "blurb": "For individual traders who want market intelligence, analysis and "
+                 "automation in one place.",
     },
     "pro": {
         "key": "pro", "name": "Pro", "order": 2,
@@ -49,8 +50,9 @@ PLANS = {
         "price_zar": 1799, "price_zar_annual": 1399,
         "developer": False,
         "limits": {"accounts": 10, "agents": 30, "monitors": 15,
-                   "monitor_min_interval_min": 5, "scheduled": 100, "history_days": 730},
-        "blurb": "Serious, active traders who lean on automation.",
+                   "monitor_min_interval_min": 5, "scheduled": 100, "history_days": 730, "goals": 3},
+        "blurb": "For active traders who want more analysts, closer monitoring and room "
+                 "to automate.",
     },
     "max": {
         "key": "max", "name": "Max", "order": 3,
@@ -58,8 +60,9 @@ PLANS = {
         "price_zar": 3599, "price_zar_annual": 2799,
         "developer": False,
         "limits": {"accounts": 25, "agents": 100, "monitors": 40,
-                   "monitor_min_interval_min": 2, "scheduled": 300, "history_days": None},
-        "blurb": "Always-on intelligence and heavy analysis.",
+                   "monitor_min_interval_min": 2, "scheduled": 300, "history_days": None, "goals": 6},
+        "blurb": "For traders who want the market watched continuously and deeper "
+                 "analysis behind every call.",
     },
     "elite": {
         "key": "elite", "name": "Elite", "order": 4,
@@ -67,8 +70,9 @@ PLANS = {
         "price_zar": 6999, "price_zar_annual": 5499,
         "developer": True,
         "limits": {"accounts": None, "agents": None, "monitors": None,
-                   "monitor_min_interval_min": 1, "scheduled": None, "history_days": None},
-        "blurb": "Run it like a desk, with Developer mode and the full programmatic API.",
+                   "monitor_min_interval_min": 1, "scheduled": None, "history_days": None, "goals": 20},
+        "blurb": "For professionals and developers running it like a desk, with Developer "
+                 "mode and the full API.",
     },
 }
 
@@ -87,19 +91,25 @@ CREDIT_PACKS = {
 # Settings, not a release. The values below are only the defaults for an instance
 # that has never been told otherwise.
 MODELS = {
-    "arrissa-chat": {"key": "arrissa-chat", "name": "arrissa-chat",
-                     "tagline": "Fast & efficient — the everyday default",
+    "arrissa-chat": {"key": "arrissa-chat", "name": "hexapus-chat",
+                     "tagline": "Fast & efficient: the everyday default",
                      "provider": "deepseek", "model": "deepseek-v4-flash"},
-    "arrissa-pro":  {"key": "arrissa-pro", "name": "arrissa-pro",
+    "arrissa-pro":  {"key": "arrissa-pro", "name": "hexapus-pro",
                      "tagline": "Sharper reasoning for complex analysis",
                      "provider": "deepseek", "model": "deepseek-v4-pro"},
 }
+
+# The assistant is called Hexapus, and `name` is all anyone sees. The keys keep the old name
+# on purpose: they are stored in preferences and agents and index the price tables, and API
+# callers already send them. Both spellings are accepted everywhere, because an unknown name
+# falls back to the default tier, which would quietly drop someone from pro to chat.
+_NAMED = {m["name"]: k for k, m in MODELS.items()}
 
 _tier_cache: tuple = (0.0, None)
 
 
 def tiers() -> dict:
-    """{'arrissa-chat': (provider, model), …} — the admin's mapping, or the
+    """{'arrissa-chat': (provider, model), …}, the admin's mapping, or the
     defaults. Memoised 10s, like the other admin-tunable numbers."""
     global _tier_cache
     import time as _t
@@ -124,7 +134,7 @@ def tiers() -> dict:
 
 
 def public_model(provider, model) -> str | None:
-    """The branded name for a house model — 'arrissa-chat' — or None if it isn't one.
+    """The branded name for a house model, 'arrissa-chat', or None if it isn't one.
 
     The mask used to depend on whoever started the run remembering to pass a
     label down, and three of the six callers did not, so the run history printed
@@ -133,13 +143,13 @@ def public_model(provider, model) -> str | None:
     model names itself, and a tier the admin re-points renames with it.
 
     Only the HOUSE models are masked. A user on their own DeepSeek key picked
-    DeepSeek and pays for DeepSeek, so they are shown DeepSeek — the caller
+    DeepSeek and pays for DeepSeek, so they are shown DeepSeek, the caller
     checks that before asking."""
     if not provider or not model:
         return None
     for tier, (p, m) in tiers().items():
         if p == provider and m == model:
-            return tier
+            return MODELS[tier]["name"]
     return None
 
 
@@ -157,7 +167,7 @@ def save_tiers(chat=None, pro=None) -> dict:
                 raise ValueError(f"{name} must look like provider:model")
             p = raw.split(":", 1)[0].strip()
             if p not in ai_keys.PROVIDERS:
-                raise ValueError(f"unknown provider {p!r} — one of {', '.join(ai_keys.PROVIDERS)}")
+                raise ValueError(f"unknown provider {p!r}, one of {', '.join(ai_keys.PROVIDERS)}")
         vals[name] = raw or None
     if vals:
         cols = ", ".join(vals)
@@ -180,7 +190,7 @@ ACTION_CREDITS = {
 }
 
 # ── real-token metering ─────────────────────────────────────────────────────────
-# 1 credit = this much of our actual model spend, so credits debited == our cost —
+# 1 credit = this much of our actual model spend, so credits debited == our cost,
 # the user bears the true cost, we don't absorb it.
 CREDIT_USD = 0.0004
 
@@ -190,8 +200,12 @@ LLM_PRICING = {
     "deepseek-v4-flash": {"in": 0.14,  "in_cache": 0.0028,   "out": 0.28},
     "deepseek-v4-pro":   {"in": 0.435, "in_cache": 0.003625, "out": 0.87},
     "deepseek-reasoner": {"in": 0.435, "in_cache": 0.003625, "out": 0.87},
+    # ORDER MATTERS: price_for takes the FIRST key that is a substring of the
+    # model name, so "gpt-4.1-mini" must stay above "gpt-4.1" or every mini
+    # call would be billed at the full model's rate.
     "gpt-4.1-mini":      {"in": 0.40,  "in_cache": 0.10,     "out": 1.60},
     "gpt-4o-mini":       {"in": 0.15,  "in_cache": 0.075,    "out": 0.60},
+    "gpt-4.1":           {"in": 2.00,  "in_cache": 0.50,     "out": 8.00},
 }
 
 
@@ -224,11 +238,12 @@ def _now():
 
 # ── model branding / credit costs ──────────────────────────────────────────────
 def model_tier(provider, model):
-    """Map a raw (provider, model) — or an arrissa-* alias — to a branded tier
+    """Map a raw (provider, model), or an arrissa-* alias, to a branded tier
     used for credit pricing. DeepSeek is the cheap arrissa-chat; everything else
     (OpenAI/Anthropic) is the premium arrissa-pro."""
     p = (provider or "").lower()
     m = (model or "").lower()
+    m = _NAMED.get(m, m)
     if m in MODELS:
         return m
     if p == "deepseek" or "deepseek" in m or m == "arrissa-chat":
@@ -245,10 +260,11 @@ DEFAULT_MODEL = "arrissa-chat"
 
 
 def resolve_model(alias):
-    """Map a branded alias ('arrissa-chat'/'arrissa-pro') — or any legacy
-    'provider:model'/bare value — to the REAL (provider, model) we run under the
+    """Map a branded alias ('arrissa-chat'/'arrissa-pro'), or any legacy
+    'provider:model'/bare value: to the REAL (provider, model) we run under the
     hood. Unknown input falls back to the default branded tier. Users never see
     or send the real provider/model; this is the only place the mapping lives."""
+    alias = _NAMED.get(alias, alias)
     key = alias if alias in MODELS else None
     if key is None:
         if alias and ":" in alias:          # legacy "provider:model" → map to a branded tier
@@ -307,7 +323,7 @@ def charge(user_id, credits, reason, ref=None):
 
 def debit(user_id, credits, reason, ref=None):
     """Unconditionally debit `credits` (may take the balance below 0). Used for
-    real-token metering AFTER an action — the tokens were already spent, so we must
+    real-token metering AFTER an action, the tokens were already spent, so we must
     record the cost even if it slightly overshoots; the next request is then gated."""
     credits = int(credits)
     if credits <= 0:
@@ -322,7 +338,7 @@ def charge_cost(user_id, cost_usd, reason, ref=None, provider=None):
 
     Normally that is our real token cost. When the run went out on the USER's OWN
     key we spent nothing on tokens, so the charge becomes a MARKUP on what those
-    tokens would have cost us — the model is theirs, the analysis engine, the
+    tokens would have cost us, the model is theirs, the analysis engine, the
     data, the accounts and the scheduling around it are still ours, and the
     operator sets the percentage in admin settings.
 
@@ -344,6 +360,20 @@ def _ensure_row(conn, user_id):
         "INSERT INTO user_billing (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING",
         (user_id,),
     )
+
+
+def goal_limit(user_id) -> int:
+    """How many Autopilot goals this account may have going at once. Community is not
+    metered, and no active subscription means read-only, so none.
+
+    Raises if it cannot tell, on purpose. Not knowing should refuse a NEW goal, which
+    can wait, but must never pause one already trading, so each caller decides."""
+    if edition.is_community():
+        return 99
+    state = get_state(user_id)
+    if not state["active"]:
+        return 0
+    return (PLANS.get(state["plan"]) or {}).get("limits", {}).get("goals", 0)
 
 
 def get_state(user_id):
@@ -426,7 +456,7 @@ def checkout(user_id, *, plan=None, pack=None, interval="monthly"):
 def apply_success(user_id, reference, paystack_ids=None):
     """Mark a pending transaction paid and apply the plan/credits. Idempotent: a tx
     already 'success' just returns the current state. paystack_ids (optional):
-    {customer_code, subscription_code, email_token} — persisted for cancellation."""
+    {customer_code, subscription_code, email_token}, persisted for cancellation."""
     pid = paystack_ids or {}
     with db.connect() as conn:
         tx = conn.execute(
@@ -474,7 +504,7 @@ def renew_subscription(customer_code=None, subscription_code=None, reference=Non
     """A Paystack renewal landed. Move the period on and restore the credits.
 
     Nothing did this. `renews_at` was written once, at the moment of purchase,
-    and never again — so Paystack charged the card every cycle while the app
+    and never again: so Paystack charged the card every cycle while the app
     went on believing the plan ended on the original date. The customer pays and
     is locked out, which is the worst way for this to fail and the last way
     anybody notices.
@@ -500,8 +530,8 @@ def renew_subscription(customer_code=None, subscription_code=None, reference=Non
         if not plan:
             return None
 
-        # From NOW, not from the old date. A renewal that lands late — a retry,
-        # a webhook delayed — should still give a full period rather than a
+        # From NOW, not from the old date. A renewal that lands late, a retry,
+        # a webhook delayed: should still give a full period rather than a
         # short one measured from a date already passed.
         renews = _now() + (timedelta(days=365) if interval == "annual" else timedelta(days=30))
         conn.execute(
@@ -547,7 +577,7 @@ def simulate(user_id, reference, outcome):
 
 def cancel(user_id):
     """Cancel/downgrade to the unsubscribed state immediately: no plan, 0 credits,
-    view-only. (Demo behaviour — a real cancel would run to period end.)"""
+    view-only. (Demo behaviour: a real cancel would run to period end.)"""
     with db.connect() as conn:
         _ensure_row(conn, user_id)
         cur = balance(user_id, conn)

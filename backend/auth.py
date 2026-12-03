@@ -41,7 +41,7 @@ KEY_PREFIX = "ak_live_"
 
 
 def generate_api_key() -> str:
-    """Full plaintext key — shown to the user exactly once."""
+    """Full plaintext key: shown to the user exactly once."""
     return KEY_PREFIX + secrets.token_urlsafe(28)
 
 

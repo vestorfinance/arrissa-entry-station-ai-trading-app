@@ -1,5 +1,5 @@
 """
-Broker-agnostic trading logic — the shared spine every non-Exness broker builds on.
+Broker-agnostic trading logic: the shared spine every non-Exness broker builds on.
 
 `TraderBase` holds ALL the logic that does not depend on a specific broker's HTTP
 protocol: the SL/TP ⇄ points ⇄ money calculators, margin math, level auto-detection,
@@ -8,7 +8,7 @@ close / break-even / lock-profit / bulk orchestration. It is expressed purely in
 terms of a small set of PRIMITIVES a subclass must implement.
 
 The Exness trader (`exness_trading.ExnessTrader`) predates this and keeps its own
-copies of the same, proven logic — it is intentionally left untouched. New brokers
+copies of the same, proven logic, it is intentionally left untouched. New brokers
 (TradeLocker, …) subclass `TraderBase` and implement only the primitives, inheriting
 full feature parity for free.
 
@@ -29,13 +29,33 @@ Primitives a subclass MUST implement
   account_info()                -> dict (may carry settings.leverage)
   history(from_ms, to_ms, instrument=None) -> [ closed-trade rows ]
   raw_candles(symbol, tf_minutes, count, side, end_ms=None) -> [ {t,o,h,l,c,v}, ... ]
-                                (end_ms is OPTIONAL — 'now' when omitted. The
+                                (end_ms is OPTIONAL: 'now' when omitted. The
                                  risk engine calls this with four arguments.)
-  _submit_order(otype, symbol, volume, price, sl, tp, deviation) -> {"order": {...}}
+  _submit_order(otype, symbol, volume, price, sl, tp, deviation,
+                tag="", expires_at=0)                            -> {"order": {...}}
+                                (tag/expires_at are OPTIONAL. An adapter whose
+                                 signature does not accept them is called
+                                 without them: see place_order, so a broker
+                                 that cannot stamp an order is a broker with
+                                 one fewer feature, not a crash.)
   _submit_close(position_id, volume, price)                      -> {"position": {...}}
   _submit_modify_position(position_id, sl, tp)                   -> dict
   _submit_modify_order(ticket, price, sl, tp)                    -> dict
   _submit_cancel_order(ticket)                                   -> dict
+
+OPTIONAL capabilities. Ask with getattr and do without when absent; they are
+here so a caller can use a better answer where a broker has one, not so every
+broker must grow one:
+
+  closed_position(position_id, since_ms=None)
+      -> {close_price, profit, closed_by: 'sl'|'tp'|'other', close_ms, lots}
+         or None while still open. The broker's own figure for what a position
+         came to. Subtracting balances is guesswork on an account that also has
+         manual trades, and `closed_by` is not derivable from prices at all.
+
+  quote_age(symbol) -> seconds since the last tick, or None
+      Lets an unattended caller tell a quiet market from a dead feed. The two
+      are indistinguishable from a price alone.
 """
 import re
 import time
@@ -261,7 +281,7 @@ class TraderBase:
         """Set an SL and/or TP across a basket to realise a chosen TOTAL P/L at each
         level. sl_money/tp_money are SIGNED account-currency amounts: +100 = a LOCKED
         PROFIT (the level sits on the profit side, so a STOP there still closes in
-        profit), −100 = a loss cap. A stop-loss can sit in profit — that's how you
+        profit), −100 = a loss cap. A stop-loss can sit in profit, that's how you
         lock gains. `*_valid` flags whether each level is a legal stop/limit vs the
         live price. split=equal → same money per trade; weighted → same distance."""
         positions = list(positions)
@@ -312,7 +332,7 @@ class TraderBase:
                   tp: float = None, tp_points: float = None, rr: float = None,
                   volume: float = None, basis: str = "equity") -> dict:
         """
-        Complete symbol-aware risk/reward engine — one call, no hand maths.
+        Complete symbol-aware risk/reward engine, one call, no hand maths.
         risk_money = stop_distance · $/price · volume; give any TWO of
         {risk, stop, volume} and it solves the third: SIZE (risk+stop→volume),
         STOP (risk+volume→stop distance), VALIDATE (stop+volume→realised risk).
@@ -343,7 +363,7 @@ class TraderBase:
             req_risk = abs(float(risk_money))
         elif risk_pct is not None:
             if basis_amt <= 0:
-                raise ValueError("account balance/equity unavailable — size by risk_money instead of risk_pct")
+                raise ValueError("account balance/equity unavailable: size by risk_money instead of risk_pct")
             req_risk = basis_amt * abs(float(risk_pct)) / 100.0
 
         sl_dist = None
@@ -374,7 +394,7 @@ class TraderBase:
             act_risk = sl_dist * mpu * vol
             solved = "size"
             if abs(act_risk - req_risk) > max(0.01, req_risk * 0.02):
-                notes.append(f"volume snapped to {vol} (step/min) — actual risk "
+                notes.append(f"volume snapped to {vol} (step/min), actual risk "
                              f"{round(act_risk, 2)} vs requested {round(req_risk, 2)}")
         else:
             raise ValueError("provide any TWO of: risk (risk_pct|risk_money), "
@@ -583,14 +603,35 @@ class TraderBase:
         return self.place_order(p["symbol"], p["volume"], p["side"], sl=p["sl"], tp=p["tp"])
 
     # ── order placement (generic prep -> broker _submit_order) ──────────────────
+    def _submit_accepts(self, kw: str) -> bool:
+        """Does this adapter's `_submit_order` take this keyword?
+
+        Introspected rather than try/except TypeError, because a TypeError
+        raised INSIDE an adapter would be indistinguishable from one raised by
+        the call, and retrying an order placement on a guess is the one mistake
+        in this file that costs real money. Cached per class: the signature of a
+        method cannot change at runtime."""
+        cache = type(self).__dict__.get("_submit_kw_cache")
+        if cache is None:
+            import inspect
+            try:
+                params = inspect.signature(self._submit_order).parameters
+                cache = {p for p in params} | ({"**"} if any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()) else set())
+            except (TypeError, ValueError):
+                cache = set()
+            setattr(type(self), "_submit_kw_cache", cache)
+        return kw in cache or "**" in cache
+
     def place_order(self, symbol: str, volume: float, side: str, price: float = None,
                     sl=0, tp=0, deviation: int = 0, sl_points: int = None,
-                    tp_points: int = None, emergency: bool = False):
+                    tp_points: int = None, emergency: bool = False,
+                    tag: str = "", expires_at: int = 0):
         otype = ORDER_TYPE[side]
         is_buy = otype % 2 == 0
         if price is None:
             if otype > 1:
-                raise ValueError(f"{side} is a pending order — a trigger price is required")
+                raise ValueError(f"{side} is a pending order, a trigger price is required")
             price = self.price(symbol, "ask" if is_buy else "bid")
 
         volume, vol_adj = self._normalize_volume(symbol, volume)
@@ -615,9 +656,21 @@ class TraderBase:
         else:
             tp = self._resolve_level(tp, False, is_buy, price, symbol)
 
-        result = self._submit_order(otype, symbol, volume, price, sl, tp, deviation)
+        # `tag` is how a caller stamps its own name on an order so it can
+        # recognise it later among trades the user placed by hand. Passed only
+        # to an adapter that accepts it, so an older one keeps working.
+        extra = {}
+        if tag and self._submit_accepts("tag"):
+            extra["tag"] = tag
+        if expires_at and self._submit_accepts("expires_at"):
+            extra["expires_at"] = int(expires_at)
+        result = self._submit_order(otype, symbol, volume, price, sl, tp, deviation, **extra)
         if vol_adj and isinstance(result, dict):
             result["volume_adjusted"] = vol_adj
+        if tag and isinstance(result, dict) and not extra.get("tag"):
+            # Told, not hidden: the caller's ledger is now the only record of
+            # who placed this, and it should know that.
+            result["tag_unsupported"] = True
         return result
 
     def market_buy(self, symbol, volume, sl=0, tp=0, deviation=0,
@@ -689,11 +742,12 @@ class TraderBase:
                                  tp_points, delay_ms, deviation, price, fetch_price_each, emergency)
 
     def pending_order(self, symbol, volume, side, price, sl=0, tp=0,
-                      sl_points=None, tp_points=None):
+                      sl_points=None, tp_points=None, tag="", expires_at=0):
         if side not in ("buy_limit", "sell_limit", "buy_stop", "sell_stop"):
             raise ValueError(f"{side} is not a pending order type")
         return self.place_order(symbol, volume, side, price=price, sl=sl, tp=tp,
-                                sl_points=sl_points, tp_points=tp_points)
+                                sl_points=sl_points, tp_points=tp_points,
+                                tag=tag, expires_at=expires_at)
 
     def buy_limit(self, symbol, volume, price, sl=0, tp=0, **kw):
         return self.pending_order(symbol, volume, "buy_limit", price, sl, tp, **kw)
@@ -793,7 +847,7 @@ class TraderBase:
             in_profit = cur > entry if is_buy else cur < entry
             if not in_profit:
                 results.append({"position_id": pid, "instrument": sym, "ok": False,
-                                "skipped": "in loss — cannot break even"})
+                                "skipped": "in loss: cannot break even"})
                 continue
             sl = entry
             if offset_points:
@@ -856,7 +910,7 @@ class TraderBase:
         honest way to be both responsive and gentle on a rate-limited API. Far
         from the threshold there is nothing to react to, so it waits; as profit
         approaches the trigger the interval shrinks toward LOCK_POLL_MIN_S. A
-        failed poll backs off and retries rather than abandoning a live stop —
+        failed poll backs off and retries rather than abandoning a live stop,
         one 429 must not silently leave the position unprotected.
 
         `poll_ms` and `use_ws` are accepted and ignored, so a caller written for
@@ -1009,7 +1063,7 @@ class TraderBase:
         snapshots of the same shape ExnessTrader.live_stream produces.
 
         TradeLocker has no per-user push socket available to us (the BrandSocket
-        needs a broker/brand key we don't have), so this is polling — at 3s it's
+        needs a broker/brand key we don't have), so this is polling, at 3s it's
         near-real-time (2 cached API calls per poll, ~40/min, well under the limit)
         so closes/opens reflect quickly. Resilience: a lone failed poll does NOT
         flash a "connection error"; we keep the last snapshot and retry with backoff,
@@ -1017,23 +1071,39 @@ class TraderBase:
         fails = 0
         while not stop_event.is_set():
             try:
-                positions = self.positions()
                 b = self.balance()
+                positions = self.positions()
                 rows = []
                 for p in positions:
                     is_buy = int(p.get("type", 0)) % 2 == 0
-                    pl = float(p.get("profit") or 0)
+                    # NET of financing: what the position is actually worth if
+                    # it were closed now. Showing the price move alone puts a
+                    # green row next to a red total on any position old enough
+                    # to have paid swap.
+                    pl = (float(p.get("profit") or 0) + float(p.get("swap") or 0)
+                          + float(p.get("commission") or 0))
                     rows.append({"position_id": str(p.get("position_id")),
                                  "symbol": p.get("instrument"),
                                  "side": "buy" if is_buy else "sell",
                                  "volume": float(p.get("volume") or 0),
                                  "profit": round(pl, 2),
+                                 "swap": round(float(p.get("swap") or 0), 2),
+                                 "commission": round(float(p.get("commission") or 0), 2),
                                  "open_price": float(p.get("open_price") or 0),
                                  "sl": p.get("sl"), "tp": p.get("tp")})
                 bal = float(b.get("balance") or 0)
-                eq = float(b.get("equity") or bal)     # TradeLocker's own equity
+                # The total is the SUM OF THE ROWS, not equity − balance.
+                #
+                # Those are two different readings taken a moment apart, a
+                # balance call and a positions call, each marking to market at
+                # its own instant: so on a moving instrument they disagree, and
+                # the panel showed green rows under a red total. Summing what is
+                # on screen makes the figure agree with the list it sits above
+                # BY CONSTRUCTION, which is the only way it cannot drift again.
+                floating = round(sum(r["profit"] for r in rows), 2)
+                eq = float(b.get("equity") or (bal + floating))
                 on_snapshot({"account": self.account, "balance": round(bal, 2),
-                             "equity": round(eq, 2), "floating_profit": round(eq - bal, 2),
+                             "equity": round(eq, 2), "floating_profit": floating,
                              "positions": rows, "ts": int(time.time() * 1000)})
                 fails = 0
                 stop_event.wait(refresh_s)
@@ -1047,7 +1117,7 @@ class TraderBase:
                 stop_event.wait(min(refresh_s * fails, 30))   # back off on failures
 
     # A chart's live candle, for a broker with no tick socket. 800ms × two calls
-    # per symbol was five requests a second for one open chart — enough to get an
+    # per symbol was five requests a second for one open chart, enough to get an
     # account rate-limited on its own. One call now (see `quote`), at a cadence a
     # person cannot tell from real time.
     TICK_POLL_MS = 2000

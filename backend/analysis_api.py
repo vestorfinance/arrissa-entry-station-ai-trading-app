@@ -1,5 +1,5 @@
 """
-Analysis API — run one of your analysis agents from an API key and get back a
+Analysis API: run one of your analysis agents from an API key and get back a
 machine-readable trade signal instead of prose.
 
     GET /api/analysis?api_key=…&analysis_agent_id=…&message=Analyse BTCUSD for a scalper
@@ -9,7 +9,7 @@ machine-readable trade signal instead of prose.
 Same path, both prefixes: `/api/analysis` (short, documented) and
 `/api/v1/analysis` (consistent with the rest of the programmatic API).
 
-Auth: `api_key` (as everywhere in /api/v1) AND the Elite plan — the programmatic
+Auth: `api_key` (as everywhere in /api/v1) AND the Elite plan, the programmatic
 API is the Developer surface. The run is metered exactly like a chat/test run:
 the flow's real token cost is debited from the caller's credits.
 """
@@ -28,14 +28,14 @@ alias = APIRouter(prefix="/api", tags=["analysis"])       # the short documented
 
 # MT5 truncates an order comment at 31 characters, so the whole tag has to fit in
 # 31: "<SYMBOL>_<id>". 12 id characters leaves room for even a long symbol name.
-# The alphabet drops 0/O and 1/I — these get read off a terminal by humans.
+# The alphabet drops 0/O and 1/I, these get read off a terminal by humans.
 MT5_COMMENT_MAX = 31
 _ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _ID_LENGTH = 12
 
 
 def new_analysis_id():
-    """A fresh id for ONE analysis. Shared answers keep the first one's id — it
+    """A fresh id for ONE analysis. Shared answers keep the first one's id, it
     identifies the analysis, not the caller."""
     return "".join(secrets.choice(_ID_ALPHABET) for _ in range(_ID_LENGTH))
 
@@ -47,7 +47,7 @@ def trade_comment(symbol, analysis_id):
 
 
 def scope_symbol(message):
-    """The instrument named in the request — the fallback when the signal itself
+    """The instrument named in the request, the fallback when the signal itself
     carries no symbol (a no-trade answer still gets a tagged comment)."""
     import analysis_cache
     return analysis_cache.scope(message)[0] or ""
@@ -67,14 +67,14 @@ def _elite(user_id):
         raise HTTPException(403, "The Analysis API is an Elite feature. "
                                  "Upgrade to Elite to run analysis agents programmatically.")
     if state["credits"] <= 0:
-        raise HTTPException(402, "Out of credits — top up or upgrade your plan.")
+        raise HTTPException(402, "Out of credits: top up or upgrade your plan.")
     return state
 
 
 @router.get("/analysis/agents")
 @alias.get("/analysis/agents")
 def analysis_agents(api_key: str = Query(...)):
-    """Your analysis agents and their IDs — the id to pass as `analysis_agent_id`."""
+    """Your analysis agents and their IDs, the id to pass as `analysis_agent_id`."""
     u = api_user(api_key)
     _elite(u["user_id"])
     with db.connect() as conn:
@@ -102,7 +102,7 @@ def analysis(
     agent_id: str = Query(None, description="Alias for analysis_agent_id"),
     message: str = Query(None, description="What to analyse, in plain language"),
     request: str = Query(None, description="Alias for message"),
-    model: str = Query(None, description="Branded model alias (arrissa-chat | arrissa-pro)"),
+    model: str = Query(None, description="Branded model alias (hexapus-chat | hexapus-pro)"),
     include: str = Query("", description="trace = include every node's full result"),
 ):
     """Run an analysis agent and return its verdict as a signal.
@@ -110,10 +110,10 @@ def analysis(
     There are only three answers: no trade, a trade to take now, or an order to
     rest at a level. `signals.direction` is BUY | SELL | NONE and
     `signals.order_type` is NONE | MARKET | BUY_STOP | SELL_STOP | BUY_LIMIT |
-    SELL_LIMIT — a conditional entry ("short on a confirmed break of 64,527")
+    SELL_LIMIT: a conditional entry ("short on a confirmed break of 64,527")
     comes back as a pending order with `entry` at the trigger, never as a market
     fill. `quality` is the agent's own confidence out of 5 (5 = ripe to trade).
-    `sl`/`tp` are PRICES — exact engine numbers when the flow has a
+    `sl`/`tp` are PRICES: exact engine numbers when the flow has a
     risk-management node, otherwise the levels stated in the analysis. `analysis`
     carries the full text the agent wrote.
     """
@@ -124,9 +124,9 @@ def analysis(
     aid = (analysis_agent_id or agent_id or "").strip()
     msg = (message or request or "").strip()
     if not aid:
-        raise HTTPException(400, "Missing analysis_agent_id — list yours at /api/analysis/agents")
+        raise HTTPException(400, "Missing analysis_agent_id: list yours at /api/analysis/agents")
     if not msg:
-        raise HTTPException(400, "Missing message — say what to analyse, e.g. "
+        raise HTTPException(400, "Missing message: say what to analyse, e.g. "
                                  "message=Analyse BTCUSD for a scalper to enter immediately")
 
     with db.connect() as conn:
@@ -141,10 +141,10 @@ def analysis(
     if not row:
         raise HTTPException(404, "Analysis agent not found")
     if not (row["flow"] or {}).get("nodes"):
-        raise HTTPException(400, f"“{row['name']}” has no flow yet — build it on the canvas first.")
+        raise HTTPException(400, f"“{row['name']}” has no flow yet, build it on the canvas first.")
 
     # The user's own chat model (branded) resolved to the real provider/model + the
-    # app's key — same path as chat and the canvas Test run.
+    # app's key: same path as chat and the canvas Test run.
     import main
     import ai_keys
     alias_name = model or main._user_analysis_model(uid) or billing.DEFAULT_MODEL
@@ -166,7 +166,7 @@ def analysis(
         res = analysis_agent.run_flow(row["flow"], msg, ctx, agent_id=str(row["id"]), source="api")
         sig = analysis_agent.extract_signal(res, ctx, msg)
         # Meter the run + the extraction call as one charge. ctx usage covers every LLM
-        # call made here, so re-pricing it is the whole bill — EXCEPT on a cache hit,
+        # call made here, so re-pricing it is the whole bill, EXCEPT on a cache hit,
         # where the flow didn't call the LLM at all and run_flow already priced the hit;
         # then ctx holds only the extraction call, so add them.
         usage, usage_model = ctx.get("_usage"), ctx.get("_usage_model") or real_model
@@ -225,7 +225,7 @@ def analysis(
 
 # ── submit and poll ────────────────────────────────────────────────────────────
 #
-# A real analysis runs a whole agent — a dozen model calls on a reasoning model —
+# A real analysis runs a whole agent, a dozen model calls on a reasoning model,
 # and takes two to four minutes. That is longer than anything in front of it is
 # willing to wait: Cloudflare gives up at its own edge limit and answers the
 # caller with an HTML error page, which no client-side timeout can raise, because
@@ -236,7 +236,7 @@ def analysis(
 # Cloudflare's own advice on that error page is this: "Use status polling of
 # large HTTP processes to avoid this error."
 #
-# So: start returns an id at once, result answers immediately every time — either
+# So: start returns an id at once, result answers immediately every time, either
 # "still running" or the finished analysis. Neither request is ever slow, so
 # nothing in the path has anything to time out. It also unblocks the EA, whose
 # WebRequest is synchronous: it was frozen for the whole analysis, managing no
@@ -264,7 +264,7 @@ def analysis_start(
     agent_id: str = Query(None, description="Alias for analysis_agent_id"),
     message: str = Query(None, description="What to analyse, in plain language"),
     request: str = Query(None, description="Alias for message"),
-    model: str = Query(None, description="Branded model alias (arrissa-chat | arrissa-pro)"),
+    model: str = Query(None, description="Branded model alias (hexapus-chat | hexapus-pro)"),
     include: str = Query("", description="trace = include every node's full result"),
 ):
     """Begin an analysis and return immediately with an id to poll.
@@ -272,8 +272,8 @@ def analysis_start(
     Same parameters as /api/analysis. Returns {analysis_id, status:"running"}
     within milliseconds; collect the result from /api/analysis/result?id=…
 
-    The work is identical — the same agent, the same sharing window, the same
-    metering — it simply is not held open across the network while it runs.
+    The work is identical, the same agent, the same sharing window, the same
+    metering: it simply is not held open across the network while it runs.
     """
     u = api_user(api_key)
     uid = u["user_id"]
@@ -282,9 +282,9 @@ def analysis_start(
     aid = (analysis_agent_id or agent_id or "").strip()
     msg = (message or request or "").strip()
     if not aid:
-        raise HTTPException(400, "Missing analysis_agent_id — list yours at /api/analysis/agents")
+        raise HTTPException(400, "Missing analysis_agent_id: list yours at /api/analysis/agents")
     if not msg:
-        raise HTTPException(400, "Missing message — say what to analyse, e.g. "
+        raise HTTPException(400, "Missing message: say what to analyse, e.g. "
                                  "message=Analyse BTCUSD for a scalper to enter immediately")
 
     job = new_analysis_id()
@@ -299,7 +299,7 @@ def analysis_start(
                            message=msg, request=None, model=model, include=include)
             done = {"status": "done", "result": out}
         except HTTPException as e:
-            # A refusal is an ANSWER, and the poller must be able to read it —
+            # A refusal is an ANSWER, and the poller must be able to read it,
             # letting the job stay "running" forever would turn a 402 into a hang.
             done = {"status": "error", "http_status": e.status_code, "error": str(e.detail)}
         except Exception as e:
@@ -332,7 +332,7 @@ def analysis_result(api_key: str = Query(...), id: str = Query(..., description=
         job = dict(job) if job else None
 
     if not job:
-        raise HTTPException(404, "No such analysis id — it may have expired (results are kept "
+        raise HTTPException(404, "No such analysis id, it may have expired (results are kept "
                                  "30 minutes) or never started.")
     # Someone else's run is not yours to read, even with a valid key of your own.
     if job.get("user_id") != u["user_id"]:
@@ -354,7 +354,7 @@ def analysis_result(api_key: str = Query(...), id: str = Query(..., description=
 
 # ── Daily Market Scan (the app's own agent, run once a day at 00:00 UTC) ────────
 def _scan_out(row, include=""):
-    """A stored scan as the API returns it — the bulky per-symbol measurements and
+    """A stored scan as the API returns it, the bulky per-symbol measurements and
     macro context only when asked for."""
     inc = (include or "").lower()
     out = {
@@ -378,15 +378,15 @@ def _scan_out(row, include=""):
 @alias.get("/daily-scan")
 def daily_scan(
     api_key: str = Query(...),
-    date: str = Query(None, description="YYYY-MM-DD — defaults to the most recent scan"),
+    date: str = Query(None, description="YYYY-MM-DD: defaults to the most recent scan"),
     days: int = Query(0, description="Return the last N scans instead of one"),
-    include: str = Query("", description="features and/or macro — the full audit trail"),
+    include: str = Query("", description="features and/or macro: the full audit trail"),
 ):
     """The day's tradeable symbols, when to trade them and at what price.
 
     A system job scans the whole universe (major + minor FX, US30 / NASDAQ /
     US500 / DE30, BTCUSD / ETHUSD) every day at 00:00 UTC and stores the result,
-    so this endpoint is an instant read of what was already decided — each pick
+    so this endpoint is an instant read of what was already decided, each pick
     carries direction, order_type, entry/sl/tp and `windows_utc`, the UTC windows
     it can be traded in.
     """
@@ -398,7 +398,7 @@ def daily_scan(
         return {"scans": [_scan_out(r) for r in scan.history(days)]}
     row = scan.get(date or None)
     if not row:
-        raise HTTPException(404, "No scan stored yet — the first one runs at "
+        raise HTTPException(404, "No scan stored yet, the first one runs at "
                                  f"{scan.SCAN_HOUR_UTC:02d}:00 UTC.")
     return _scan_out(row, include)
 
@@ -424,8 +424,8 @@ def _watch_out(row, include=""):
         for sym, v in (row["symbols"] or {}).items()
     }
     # Why the list is the length it is. A weekend list of one crypto symbol looks
-    # broken next to a weekday list of eight, and without this a caller — or an EA
-    # polling it — has no way to tell "nothing qualified" from "most of the market
+    # broken next to a weekday list of eight, and without this a caller, or an EA
+    # polling it: has no way to tell "nothing qualified" from "most of the market
     # is shut".
     funnel = row.get("funnel") or {}
     hours = funnel.get("market_hours") or {}
@@ -453,12 +453,12 @@ def _watch_out(row, include=""):
 @alias.get("/watch_list_daily")
 def watch_list_daily(
     api_key: str = Query(...),
-    date: str = Query(None, description="YYYY-MM-DD — defaults to the most recent run"),
+    date: str = Query(None, description="YYYY-MM-DD: defaults to the most recent run"),
     slot: str = Query(None, description="Which run of that day, e.g. 00:00 or 06:00"),
     days: int = Query(0, description="Return the last N days of runs instead of one"),
     include: str = Query("", description="assessment = the agent's full write-up per instrument"),
 ):
-    """What to WATCH today — instruments, the UTC times, and the price levels.
+    """What to WATCH today, instruments, the UTC times, and the price levels.
 
     Built twice a day by the app's own system analysis agent, which studies each
     instrument in the universe on its own against every data source in the app
@@ -474,7 +474,7 @@ def watch_list_daily(
         return {"runs": [_watch_out(r)["today_watch_list"] for r in watchlist.history(days)]}
     row = watchlist.get(date or None, slot or None)
     if not row:
-        raise HTTPException(404, "No watch list built yet — the next one runs at "
+        raise HTTPException(404, "No watch list built yet, the next one runs at "
                                  + ", ".join(watchlist.status()["schedule_utc"]) + " UTC.")
     return _watch_out(row, include)
 

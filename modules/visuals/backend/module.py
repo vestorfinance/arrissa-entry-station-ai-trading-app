@@ -1,5 +1,5 @@
 """
-Visuals — the app draws, instead of describing.
+Visuals: the app draws, instead of describing.
 
 "Show me the BTC chart" should produce a chart. "Explain the risk on this trade"
 is often clearer as a card with the numbers on it than as a paragraph. And a
@@ -10,9 +10,10 @@ Two ways in, one way out:
   · A CHART. Give it a symbol and it fetches the candles itself and draws them,
     with entry / stop / target ruled across if the trade is known.
 
-  · ANYTHING ELSE. The model writes HTML and this screenshots it. That is the
-    whole extensibility story — a risk breakdown, a comparison table, a summary
-    card. No new node, no new endpoint, no release, just different markup.
+  · ANYTHING ELSE. The model writes HTML and this draws it, in Python, with no
+    browser (render.py). That is the whole extensibility story: a risk breakdown,
+    a comparison table, a summary card. No new node, no new endpoint, no release,
+    just different markup.
 
 The image is STORED and referred to by id. It is never handed back to the model
 as base64: a 60 KB PNG is ~80 000 characters of token, which would cost more than
@@ -94,7 +95,7 @@ def make_chart(user_id, *, symbol, timeframe="M15", count=120, levels=None,
     rows, resolved = _candles(symbol, timeframe, count, account)
     html = charts.candles_html(rows, symbol=resolved, timeframe=timeframe, title=title,
                                note=note, levels=levels, width=width, height=height)
-    # The chart's mark is drawn INSIDE the SVG (see charts.py) — appending a
+    # The chart's mark is drawn INSIDE the SVG (see charts.py), appending a
     # footer to a fixed-height canvas would only push it off the bottom.
     png = render.html_to_png(html, width=width, height=height, scale=2)
     out = _save(user_id, png, kind="chart",
@@ -118,7 +119,7 @@ def visual_png(visual_id: str):
 
     UNAUTHENTICATED, like every other image route in this app, because an
     `<img src>` cannot carry a bearer token. The id is a random UUID and is the
-    only way to reach it — a capability URL. Nothing is listed here and nothing
+    only way to reach it, a capability URL. Nothing is listed here and nothing
     is guessable; the listing route below does require a session."""
     try:
         with db.connect() as conn:
@@ -163,8 +164,8 @@ def visuals_chart(api_key: str = Query(...), symbol: str = Query(...),
 
 @router.post("/visuals/html")
 def visuals_html(api_key: str = Query(...), body: dict = Body(...)):
-    """Screenshot your own markup. `html` is required; `width`, `height`, `title`
-    and `full_page` are not."""
+    """Draw your own markup. `html` is required; `width`, `height`, `title` and
+    `full_page` are not."""
     import trading_api
     row = trading_api.api_user(api_key)
     try:
@@ -182,12 +183,12 @@ def visuals_status(api_key: str = Query(...)):
     import trading_api
     trading_api.api_user(api_key)
     ok, detail = render.available()
-    return {"healthy": ok, "renderer": "chromium (headless)", "last_error": None if ok else detail}
+    return {"healthy": ok, "renderer": "weasyprint (python, no browser)", "last_error": None if ok else detail}
 
 
 @router.get("/visuals/mine")
 def visuals_mine(user: dict = Depends(current_user), limit: int = 30):
-    """The signed-in user's gallery — what the app's own pages read."""
+    """The signed-in user's gallery, what the app's own pages read."""
     return {"visuals": listing(user["id"], limit)}
 
 
@@ -256,12 +257,12 @@ def _tool_html(args, user_id=None, **_kw):
 def _howto(out) -> dict:
     """Handed back with every image.
 
-    The markdown line is given READY TO COPY rather than as a rule to follow — a
+    The markdown line is given READY TO COPY rather than as a rule to follow, a
     model told "use ![](url)" writes the placeholder surprisingly often. And an
     id it does not know what to do with is worse than no picture at all: it will
     describe the image instead of showing it."""
     return {
-        "show_it": "Include this line VERBATIM so the user sees the image — the url is already "
+        "show_it": "Include this line VERBATIM so the user sees the image, the url is already "
                    "complete, never put a domain in front of it: "
                    f"![{out.get('title') or 'chart'}]({out['url']})",
         "send_it": f"To put it on Telegram, call send_telegram with image_id={out['id']}. "
@@ -273,24 +274,24 @@ def _howto(out) -> dict:
 NODE_SYSTEM = (
     "You turn a trading-analysis flow's findings into ONE image, inside a flow. "
     "Decide which kind:\n"
-    "  · a price chart — when the point is what price did. Answer "
+    "  · a price chart, when the point is what price did. Answer "
     "{\"kind\":\"chart\",\"symbol\":\"…\",\"timeframe\":\"…\",\"count\":120,"
-    "\"entry\":…,\"sl\":…,\"tp\":…,\"title\":\"…\"} — include entry/sl/tp ONLY if the flow "
+    "\"entry\":…,\"sl\":…,\"tp\":…,\"title\":\"…\"}, include entry/sl/tp ONLY if the flow "
     "actually produced them, never invented.\n"
-    "  · anything else — a summary, a risk breakdown, a comparison. Answer "
+    "  · anything else: a summary, a risk breakdown, a comparison. Answer "
     "{\"kind\":\"html\",\"html\":\"<!doctype html>…\",\"title\":\"…\",\"width\":760} with the "
     "real numbers from the flow written into it.\n"
     + charts.HTML_RULES)
 
 
 def _node(text, context, ctx, nv):
-    """Plain words in, a picture out — the node decides which kind is right."""
+    """Plain words in, a picture out, the node decides which kind is right."""
     import analysis_agent as eng
     uid = (ctx or {}).get("user_id")
     if not uid:
         return {"error": "this flow has no user to draw for"}
     # Stated wins, and skips the model entirely. This node was asking an LLM
-    # which symbol to chart even when the node said `symbol=XAUUSD` — a guess
+    # which symbol to chart even when the node said `symbol=XAUUSD`, a guess
     # bought every fifteen minutes at something that was never in question.
     # The field was on the node the whole time and silently ignored here.
     stated = eng._explicit_params(nv, (context or {}).get("vars"))
@@ -331,10 +332,10 @@ def _node(text, context, ctx, nv):
                              width=_clamp(spec.get("width", 760), 200, 2000))
     except Exception as e:
         return {"error": str(e)}
-    return {"error": "nothing to draw — no symbol and no markup"}
+    return {"error": "nothing to draw: no symbol and no markup"}
 
 
-CATALOG = ("visual — draw ONE image from what the flow found: a price chart, or a card/table "
+CATALOG = ("visual: draw ONE image from what the flow found: a price chart, or a card/table "
            "the AI writes as HTML. values.text says what to show in plain words (e.g. 'chart "
            "gold with the entry, stop and target on it' or 'a card with the risk numbers'). "
            "Pair it with a telegram node to send the picture.\n")
@@ -345,16 +346,16 @@ def register(registry, module_id):
     registry.tool(
         "create_chart",
         "Draw a price chart as an IMAGE, for somewhere the app cannot reach. Use it when the "
-        "chart is LEAVING this app — going to Telegram, being saved, or shown to someone who is "
+        "chart is LEAVING this app, going to Telegram, being saved, or shown to someone who is "
         "not here. Inside the app chat, use show_chart instead: it is live, interactive, and "
-        "costs nothing to draw, where this renders a picture in a browser and stores it. "
+        "costs nothing to draw, where this renders a picture and stores it. "
         "Rendering an image for a user who is looking at the app is work nobody asked for. "
         "It returns a ready-made markdown line in `show_it`; put that line in your reply "
         "verbatim and the user sees the chart.",
         CHART_SCHEMA, _tool_chart, module=module_id)
     registry.tool(
         "create_visual",
-        "Turn HTML you write into an image — for anything that is not a price chart: a risk "
+        "Turn HTML you write into an image, for anything that is not a price chart: a risk "
         "breakdown, a position summary, a comparison table, a scorecard. Use it when a table "
         "or a set of numbers would read better as a picture, especially when it is going to "
         "Telegram. Returns an id and a url; show it with ![](url).",
@@ -378,16 +379,16 @@ def register(registry, module_id):
                                {"key": "width", "values": ["760", "1000", "1400"], "note": "px, 320-2000"},
                                {"key": "height", "values": ["420", "560", "800"], "note": "px, 200-1400"},
                                {"key": "html", "values": ["<div>…</div>"],
-                                "note": "a card instead of a chart — your own markup, no model used"},
+                                "note": "a card instead of a chart, your own markup, no model used"},
                            ]},
                   catalog=CATALOG, values=("text",), module=module_id)
     registry.system_note(
         "You can DRAW REAL IMAGES. create_chart makes a candlestick chart of an instrument with "
-        "entry/stop/target ruled on it; create_visual screenshots HTML you write, for anything "
-        "that is not a price chart — risk breakdowns, tables, summaries. "
+        "entry/stop/target ruled on it; create_visual draws HTML you write, for anything "
+        "that is not a price chart, risk breakdowns, tables, summaries. "
         "IN THE APP, show_chart is the right one: live, interactive, and free to draw. Reach for "
-        "create_chart only when the picture has to LEAVE the app — Telegram, a file, a message to "
-        "someone not here — because that is the only thing an image can do that the live chart "
+        "create_chart only when the picture has to LEAVE the app, Telegram, a file, a message to "
+        "someone not here: because that is the only thing an image can do that the live chart "
         "cannot. Do not make an image for a user who is looking at the app. "
         "NEVER write an image link you were not given: each of these tools hands back a "
         "ready-made markdown line, and you include that line exactly. Do not invent a url, do not "

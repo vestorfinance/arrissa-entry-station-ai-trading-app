@@ -1,15 +1,15 @@
 """
-The registry — the one place a capability announces itself.
+The registry: the one place a capability announces itself.
 
 A capability in this app is never one thing. "Fed Watch" is a background fetcher,
 an API route, a chat-agent tool, a flow node, a palette entry, a guide page and a
-row of settings — seven registrations that must all appear together and all
+row of settings: seven registrations that must all appear together and all
 disappear together. Today each lives in a different hardcoded list, which is why
 adding a source means editing seven files and removing one is not really possible.
 
 This is that list, once. Core registers through it and so do modules, so there is
 one path rather than two, and `forget(module)` can undo exactly what a module
-added — which is what makes uninstall a real operation instead of a claim.
+added: which is what makes uninstall a real operation instead of a claim.
 
     registry.tool("fedwatch", "CME rate-cut odds…", schema, handler, module="fedwatch")
     registry.node("fed-watch", "fedWatch", handler, palette={…}, module="fedwatch")
@@ -18,7 +18,7 @@ added — which is what makes uninstall a real operation instead of a claim.
     registry.guide(manifest, module="fedwatch")
 
 Registration happens at import/boot on one thread, so nothing here locks. If that
-ever stops being true — hot-loading a module into a running app — this is the
+ever stops being true, hot-loading a module into a running app, this is the
 file that needs a lock, and the reason will be right here.
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ _assets: dict = {}           # module id -> Path of a directory it may serve fro
 _conn_types: list = []       # [{"spec": dict, "module": str|None}]  (see connection_type())
 
 # The running FastAPI app, handed over by main. Starlette matches each request
-# against `app.router.routes`, which is an ordinary list — so a router can be
+# against `app.router.routes`, which is an ordinary list, so a router can be
 # mounted and unmounted while the app is serving. That is the whole reason
 # enabling and disabling a module does not need a restart.
 _app = None
@@ -91,8 +91,8 @@ def _own(module: str | None, kind: str, key):
 def tool(name: str, description: str, input_schema: dict, handler, *, module=None):
     """A chat-agent tool: what the model sees, and what runs when it calls it.
 
-    Schema and handler are registered TOGETHER. They are two lists today — 40
-    entries in TOOLS and 40 branches in execute_tool — which is one registry
+    Schema and handler are registered TOGETHER. They are two lists today, 40
+    entries in TOOLS and 40 branches in execute_tool, which is one registry
     written twice, and the way a tool ends up advertised but not dispatchable."""
     _tools[name] = {"schema": {"name": name, "description": description,
                                "input_schema": input_schema},
@@ -122,7 +122,7 @@ def routes(router, *, module=None):
 
 
 def worker(name: str, start, *, stop=None, module=None):
-    """A background worker. `start` is called once and must return immediately —
+    """A background worker. `start` is called once and must return immediately,
     spawn your own thread, as every fetcher does.
 
     `stop` is how a module gets switched off without a restart. Without one, the
@@ -157,16 +157,16 @@ def start_workers() -> int:
 # a column format or an icon, and core draws it. An open-ended list would mean a
 # module could only be rendered by a frontend that already knew about it, which
 # is the exact thing the format exists to avoid. See MODULE-GUIDES.md.
-# "status" is for an endpoint that answers with ONE object rather than a list —
+# "status" is for an endpoint that answers with ONE object rather than a list,
 # a health check, a connection's state, the result of an action. Without it a
 # module had to invent a one-row array to say a single thing.
 # `steps` is the odd one out and deliberately so: the other three are windows
 # onto an endpoint, and this one is static setup instructions with commands to
-# copy. A module whose hardest part happens on the USER'S machine — a client to
-# configure, a key to paste — has nowhere to put that otherwise, and telling
+# copy. A module whose hardest part happens on the USER'S machine, a client to
+# configure, a key to paste, has nowhere to put that otherwise, and telling
 # somebody to read a README that is not in the app is telling them to leave it.
 GUIDE_SECTION_TYPES = {"table", "list", "status", "steps"}
-GUIDE_FORMATS = {"text", "code", "number", "signed", "percent", "list", "time", "badge"}
+GUIDE_FORMATS = {"text", "code", "number", "signed", "percent", "list", "time", "badge", "image"}
 GUIDE_GROUPS = {"trade", "analysis", "modules"}
 
 
@@ -190,7 +190,7 @@ def validate_guide(g: dict) -> dict:
     if not isinstance(nav, dict):
         bad("`nav` must be an object")
     if nav and not nav.get("label"):
-        bad("`nav.label` is required when `nav` is present — it is the menu entry")
+        bad("`nav.label` is required when `nav` is present: it is the menu entry")
     grp = nav.get("group", "modules")
     if grp not in GUIDE_GROUPS:
         bad(f"`nav.group` must be one of {sorted(GUIDE_GROUPS)}, not {grp!r}")
@@ -251,13 +251,13 @@ def validate_guide(g: dict) -> dict:
             bad(f"{where} is a status and needs a `lead` or `footer` to say what it found")
         for j, inp in enumerate(sec.get("inputs") or []):
             if not inp.get("name"):
-                bad(f"{where}.inputs[{j}] needs a `name` — it becomes the query parameter")
+                bad(f"{where}.inputs[{j}] needs a `name`, it becomes the query parameter")
         check_actions([sec["action"]] if sec.get("action") else None, f"{where}.action")
     return g
 
 
 def guide(manifest: dict, *, module=None):
-    """A declarative guide page — see ModuleGuide on the frontend. Data, not code,
+    """A declarative guide page, see ModuleGuide on the frontend. Data, not code,
     so a module can add a page to a bundle that was built without it."""
     gid = manifest.get("id") or module
     if not gid:
@@ -275,11 +275,11 @@ def setting(key: str, spec: dict, *, module=None):
 
 
 def provider(name: str, obj, *, module=None):
-    """A named capability other code may CONSUME — `registry.get("calendar")`.
+    """A named capability other code may CONSUME, `registry.get("calendar")`.
 
     This is the rule that makes extraction real: CORE MAY NEVER IMPORT A MODULE.
     Seven core files did `import econ` directly, and the watch list did it outside
-    its own try — so an uninstalled calendar would not have degraded, it would
+    its own try: so an uninstalled calendar would not have degraded, it would
     have crashed the daily build.
 
     Asking the registry means core states its dependency as optional and handles
@@ -289,7 +289,7 @@ def provider(name: str, obj, *, module=None):
 
 
 def assets(directory, *, module=None):
-    """A directory of static files the module may serve — a logo, an image in
+    """A directory of static files the module may serve, a logo, an image in
     its guide. One directory per module, resolved once here so nothing later can
     be talked into serving a path outside it."""
     from pathlib import Path
@@ -302,7 +302,7 @@ def asset_dir(module: str):
 
 
 def connection_type(spec: dict, *, module=None):
-    """A kind of thing the user can connect to — see backend/connections.py.
+    """A kind of thing the user can connect to, see backend/connections.py.
 
     A module that talks to an outside service needs somewhere to keep the
     credential, and the Connections page is that somewhere. Declaring the shape
@@ -315,7 +315,7 @@ def connection_types() -> list:
     """Each spec, stamped with the module that registered it.
 
     The registry already knows which module a connection belongs to, and was
-    keeping it to itself — so a module-provided kind arrived with no
+    keeping it to itself, so a module-provided kind arrived with no
     `requires_module` and nothing could tell that Telegram unconnected meant the
     Telegram module was sitting there doing nothing. Asking every module to
     repeat what the registration already says is a rule somebody eventually
@@ -327,7 +327,7 @@ def connection_types() -> list:
 def system_note(text: str, *, module=None):
     """A line for the assistant's system prompt, contributed by a module.
 
-    Core must not describe a capability it may not have — telling the model about
+    Core must not describe a capability it may not have, telling the model about
     a tool that isn't installed produces confident references to something that
     cannot be called. So the module that provides the capability also provides
     the sentence that explains it, and both appear or neither does."""
@@ -368,7 +368,7 @@ def has_tool(name: str) -> bool:
 
 
 def dispatch(name: str, args: dict, **kw):
-    """Run a registered tool. Raises KeyError if it is not registered — callers
+    """Run a registered tool. Raises KeyError if it is not registered, callers
     check `has_tool` first, so reaching here with an unknown name is a bug worth
     hearing about rather than a silent None."""
     return _tools[name]["handler"](args, **kw)
@@ -404,7 +404,7 @@ def palette() -> list:
     """Palette entries for the canvas.
 
     `type` travels with each entry because the canvas picks a node component by
-    type — an entry without one could be listed and never drawn."""
+    type: an entry without one could be listed and never drawn."""
     return [{"key": k, "type": n["type"], **n["palette"]}
             for k, n in _nodes.items() if n["palette"]]
 
@@ -431,7 +431,7 @@ def settings() -> dict:
 
 
 def provided_by(module: str) -> list:
-    """Everything this module registered — the uninstall manifest, as strings.
+    """Everything this module registered, the uninstall manifest, as strings.
 
     Strings, not the objects themselves: a router key IS the live APIRouter, and
     handing that to a JSON response recurses until the encoder gives up. Callers
@@ -456,7 +456,7 @@ def forget(module: str) -> int:
 
     Routers are the exception: FastAPI has no supported way to unmount one, so a
     module that added routes needs a restart to fully leave. Saying that plainly
-    is better than pretending otherwise — the installer tells the user."""
+    is better than pretending otherwise, the installer tells the user."""
     removed = 0
     for kind, key in _by_module.pop(module, []):
         if kind == "tool" and _tools.pop(key, None) is not None:
@@ -501,7 +501,7 @@ def unstoppable_workers(module: str) -> list:
     """Workers this module registered with no way to stop them.
 
     Everything else comes off cleanly while the app serves. A worker without a
-    `stop` is the one thing a disable cannot fully undo — it stops being READ
+    `stop` is the one thing a disable cannot fully undo, it stops being READ
     immediately, but it keeps running until the next restart, and the UI says so
     rather than pretending."""
     names = {key for kind, key in _by_module.get(module, []) if kind == "worker"}

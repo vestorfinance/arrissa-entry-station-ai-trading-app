@@ -4,6 +4,12 @@ import DOMPurify from 'dompurify'
 import { ArrowRight, Wrench, Square, ChevronDown, Check, X, AlertTriangle, Brain, Mic, Zap, Star, Wallet, Clock } from 'lucide-react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import DashboardLayout from '../components/DashboardLayout.jsx'
+import EntryBot from '../components/EntryBot.jsx'
+import InstrumentFlag from '../components/InstrumentFlag.jsx'
+import FlaggedText from '../components/FlaggedText.jsx'
+import GoalActivateModal, { GoalCard, GoalPromptCard, GoalSetupPrompt, asksIn, promptIn } from '../components/GoalActivation.jsx'
+import { flagsInHtml } from '../data/flags.js'
+import { starters } from '../services/starters.js'
 import Dropdown from '../components/Dropdown.jsx'
 import TradeChart from '../components/TradeChart.jsx'
 import ToolResult from '../components/ToolResult.jsx'
@@ -17,17 +23,20 @@ import { takePending, onAsk } from '../services/askAgent.js'
 import BrokerLogo from '../components/BrokerLogo.jsx'
 
 marked.setOptions({ breaks: true, gfm: true })
-const md = (text) => ({ __html: DOMPurify.sanitize(marked.parse(text || '')) })
+const md = (text) => ({ __html: flagsInHtml(DOMPurify.sanitize(marked.parse(text || ''))) })
 
 // The agent signals a question by ending its reply with "OPTIONS: a | b | c".
 function extractOptions(text) {
   const m = /(?:^|\n)\s*OPTIONS:\s*(.+?)\s*$/i.exec(text || '')
+    // Worded a little differently, it is still a choice and not a sentence to read:
+    // "Please choose one of these options:\nA | B | C" as the last thing it says.
+    || /(?:^|\n)[^\n]*\b(?:choose|pick|select|options?)\b[^\n]*:\s*\n\s*([^\n]*\S\s\|\s\S[^\n]*?)\s*$/i.exec(text || '')
   if (!m) return { body: text || '', options: [] }
   const options = m[1].split('|').map((s) => s.trim()).filter(Boolean)
   return { body: text.slice(0, m.index).trimEnd(), options }
 }
 
-// The agent emits actionable trade setups as ```trade fenced JSON blocks — pull
+// The agent emits actionable trade setups as ```trade fenced JSON blocks, pull
 // them out of the message so they render as one-tap trade cards, not code.
 function extractTrades(text) {
   const trades = []
@@ -43,7 +52,7 @@ function extractTrades(text) {
 }
 
 // "limit" and "stop" are not decoration. A retest short is a SELL LIMIT, and
-// asking for a plain "sell" fills it at market immediately — at a worse price,
+// asking for a plain "sell" fills it at market immediately, at a worse price,
 // skipping the level the whole idea depended on.
 function orderWord(t) {
   const kind = String(t.order_type || '').toLowerCase()
@@ -57,14 +66,14 @@ function buildTradeCmd(t) {
   if (t.tp != null && t.tp !== 0) parts.push(`TP ${t.tp}`)
   const body = parts.join(' ')
   // A setup with a time on it is a different instruction, and sending "execute
-  // it now" for one would place at the wrong moment — the exact mistake the
+  // it now" for one would place at the wrong moment, the exact mistake the
   // card exists to prevent.
   return t.at
-    ? `${body}. Schedule it for ${t.at} — do not place it now, schedule it.`
+    ? `${body}. Schedule it for ${t.at}, do not place it now, schedule it.`
     : `${body}. Execute it now.`
 }
 
-// "at 15:30", "2026-08-03T14:00Z", "in 30 minutes" — shown as the agent wrote
+// "at 15:30", "2026-08-03T14:00Z", "in 30 minutes", shown as the agent wrote
 // it. Parsing it here would only invent a second opinion about what it meant.
 function whenLabel(at) {
   const d = new Date(at)
@@ -77,41 +86,54 @@ function whenLabel(at) {
 
 const PROVIDER_LABEL = { anthropic: 'Claude', openai: 'OpenAI', deepseek: 'DeepSeek' }
 
-// Whisper hallucinates these on silent/near-silent audio — never send them as a message.
+// Whisper hallucinates these on silent/near-silent audio, never send them as a message.
 const WHISPER_HALLUCINATIONS = new Set([
   'you', 'thank you', 'thanks', 'thanks for watching', 'thank you for watching',
   'bye', 'okay', 'ok', 'uh', 'um', 'so', 'the', 'please subscribe',
 ])
 
-const EXAMPLES = [
-  'What are my open positions and floating P/L?',
-  'Buy 0.1 XAUUSD with 3000 point SL and 5000 point TP',
-  'Break even all my winning gold trades',
-  "Show this week's realised profit summary",
-]
+// Which accounts the chat acts on: the ones the user last ticked that still
+// exist (one disconnected since must not stay selected), or all of them when
+// nothing is saved.
+function pickChatAccounts(pool, saved) {
+  const savedAccts = Array.isArray(saved?.chat_accounts)
+    ? saved.chat_accounts.filter((n) => pool.some((a) => a.account_number === n))
+    : []
+  return savedAccts.length ? savedAccts : pool.map((a) => a.account_number)
+}
+
+// Each starter wears the colour of the arm that does that job (see sections.js).
 
 export default function Dashboard() {
-  const hasExness = useModule('exness')
   const [models, setModels] = useState([])          // [{provider, model}]
   const [cfgLoaded, setCfgLoaded] = useState(false) // AI config fetched? (avoids no-model flash)
   const [model, setModel] = useState('')            // "provider:model"
-  const [pool, setPool] = useState([])              // account objects
-  const [acctsLoaded, setAcctsLoaded] = useState(false) // accounts fetched? (reserve space to avoid jitter)
-  const [chatAccounts, setChatAccounts] = useState([]) // account numbers selected for chat
+  // The accounts and the chat's choice of them start from what was true last
+  // time, so a saved account is on screen at once; the fresh list replaces it
+  // a moment later.
+  const [pool, setPool] = useState(() => api.peekTradableAccounts()?.accounts || [])              // account objects
+  const [acctsLoaded, setAcctsLoaded] = useState(() => !!api.peekTradableAccounts()) // known? (reserve space to avoid jitter)
+  const [chatAccounts, setChatAccounts] = useState(() => {
+    const known = api.peekTradableAccounts()
+    return known ? pickChatAccounts(known.accounts, api.peekPrefs()) : []
+  }) // account numbers selected for chat
+  const touchedAccounts = useRef(false)   // the user changed the selection since the page opened
+  const [goalAsk, setGoalAsk] = useState(null)   // the Accept and activate dialog, when open
+  const [goalPrompt, setGoalPrompt] = useState(null)   // how a goal should run, when being asked
+  const [goalTick, setGoalTick] = useState(0)    // a goal changed: its cards read it again
   const [messages, setMessages] = useState([])      // turn objects
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [recording, setRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [voiceError, setVoiceError] = useState(null)
-  const [focused, setFocused] = useState(false)      // input focus → reveal example prompts
   const [multiline, setMultiline] = useState(false)  // composer > 1 line → send button drops to bottom
   const [acctOpen, setAcctOpen] = useState(false)    // mobile: the in-input account picker popup
 
   const { activeId, setActiveId, refresh: refreshChats } = useChats()
   const billing = useBilling()
   const caps = useCapabilities()
-  // Locked means "this instance bills, and you have not paid" — never simply
+  // Locked means "this instance bills, and you have not paid", never simply
   // "you have no plan", because a Community instance has no plans at all.
   const locked = caps ? caps.chat === false : (!!billing && !billing.active)
   const sharedActive = useActiveAccount()        // linked with the live panel
@@ -130,66 +152,44 @@ export default function Dashboard() {
   const loadedRef = useRef(undefined)   // which chat's messages are currently displayed
   const activeIdRef = useRef(activeId)  // freshest activeId for async persistence
   const messagesRef = useRef(messages)  // freshest history for building the working copy
+  const pendingRef = useRef(null)       // a send pressed before the model list arrived
 
   useEffect(() => { activeIdRef.current = activeId }, [activeId])
 
-  // the URL is the source of truth for which chat is open — so a refresh (or a
+  // the URL is the source of truth for which chat is open, so a refresh (or a
   // shared/bookmarked link) restores that chat instead of dropping to a new one.
   useEffect(() => { setActiveId(chatId || null) }, [chatId, setActiveId])
   useEffect(() => { messagesRef.current = messages }, [messages])
 
   useEffect(() => {
-    // load persisted selection first, then reconcile with what's available
-    api.getPrefs().catch(() => ({ chat_model: null, chat_accounts: [] })).then((prefs) => {
-      const saved = prefs || { chat_model: null, chat_accounts: [] }
+    // All three at once. The models and accounts used to wait for the prefs to
+    // come back first, two round trips in a row, and the composer stayed
+    // disabled for all of it. The saved choice is applied when both are in.
+    const prefsP = api.getPrefs().catch(() => null)
+      .then((p) => p || { chat_model: null, chat_accounts: [] })
 
-      api.getAIConfig().then((r) => {
-        // Whatever this edition offers: the branded tiers on cloud, the models
-        // the user picked from their own providers on a Community box. Same
-        // shape either way, so nothing here has to know which.
-        const avail = (r.models || []).filter((m) => m.available)
-        setModels(avail)
-        const savedOk = saved.chat_model && avail.some((m) => m.key === saved.chat_model)
-        setModel(savedOk ? saved.chat_model : (avail[0]?.key || ''))
-      }).catch(() => {}).finally(() => setCfgLoaded(true))
+    api.getAIConfig().then(async (r) => {
+      // Whatever this edition offers: the branded tiers on cloud, the models
+      // the user picked from their own providers on a Community box. Same
+      // shape either way, so nothing here has to know which.
+      const avail = (r.models || []).filter((m) => m.available)
+      const saved = await prefsP
+      setModels(avail)
+      const savedOk = saved.chat_model && avail.some((m) => m.key === saved.chat_model)
+      setModel(savedOk ? saved.chat_model : (avail[0]?.key || ''))
+    }).catch(() => {}).finally(() => setCfgLoaded(true))
 
-      Promise.all([
-        hasExness ? api.getExnessAccounts().catch(() => ({ accounts: [], selected: [] }))
-                  : Promise.resolve({ accounts: [], selected: [] }),
-        api.getAllAccounts().catch(() => ({ tradelocker: { connections: [] } })),
-      ]).then(([ex, all]) => {
-        const selected = ex.selected || []
-        // Exness: only the MT5 accounts explicitly selected (never archived)
-        // `selected` comes back from JSONB as STRINGS; account_number is a
-        // NUMBER. ['63791908'].includes(63791908) is false, so every Exness
-        // account was filtered out and the picker showed only TradeLocker —
-        // while the Accounts page, reading the same data differently, showed
-        // them all. The TradeLocker branch below already compares as strings.
-        const exPool = (ex.accounts || []).filter(
-          (a) => !a.is_archived && a.platform === 'mt5'
-            && selected.map(String).includes(String(a.account_number)))
-        // TradeLocker: the accounts made available to the app. `available` is
-        // null when the user has never chosen, which means all of them.
-        const tlAvail = all.tradelocker?.available ?? null
-        const tlPool = (all.tradelocker?.connections || []).flatMap((c) =>
-          (c.accounts || []).filter(
-            (a) => tlAvail === null || tlAvail.map(String).includes(String(a.account_id)))
-          .map((a) => ({
-            account_number: Number(a.account_id) || a.account_id,
-            account_type: 'TradeLocker',
-            is_real: a.environment === 'live',
-            is_archived: false,
-            platform: 'tradelocker',
-          })))
-        const p = [...exPool, ...tlPool]
-        setPool(p)
-        const savedAccts = Array.isArray(saved.chat_accounts)
-          ? saved.chat_accounts.filter((n) => p.some((a) => a.account_number === n))
-          : []
-        setChatAccounts(savedAccts.length ? savedAccts : p.map((a) => a.account_number))
-      }).catch(() => {}).finally(() => setAcctsLoaded(true))
-    })
-  }, [hasExness])
+    // Every account the app may trade, whichever broker holds it. The two
+    // brokers used to be assembled separately here, each with its own idea of
+    // what an account looks like; the canonical shape was already identical,
+    // so one list is all this ever needed.
+    api.getTradableAccounts().then(async ({ accounts: p }) => {
+      const saved = await prefsP
+      setPool(p)
+      // A tick made while the fresh list was on its way is the user's, and wins.
+      if (!touchedAccounts.current) setChatAccounts(pickChatAccounts(p, saved))
+    }).catch(() => {}).finally(() => setAcctsLoaded(true))
+  }, [])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -214,7 +214,7 @@ export default function Dashboard() {
       .catch(() => { navigate('/dashboard', { replace: true }) })   // gone/invalid → new chat
   }, [activeId, navigate])
 
-  // save the finished conversation (explicit — not an effect, so no races)
+  // save the finished conversation (explicit, not an effect, so no races)
   async function persist(msgs) {
     try {
       if (activeIdRef.current) {
@@ -234,6 +234,9 @@ export default function Dashboard() {
 
   async function send(promptText) {
     const text = (promptText ?? input).trim()
+    // Sent before the model list arrived: held, and sent the moment it does,
+    // rather than silently doing nothing.
+    if (text && !model && !cfgLoaded) { pendingRef.current = { text: promptText }; return }
     if (!text || busy || !model) return
     if (locked) { navigate('/billing'); return }   // no subscription → send them to Plans
 
@@ -246,7 +249,7 @@ export default function Dashboard() {
     setBusy(true)
 
     // If a chart is on screen, photograph it before the question goes out, so
-    // "analyse this chart" has the chart — their drawings included — to analyse.
+    // "analyse this chart" has the chart, their drawings included, to analyse.
     // Awaited: the tool runs server-side during this same request, so a picture
     // that arrives afterwards is a picture of the previous question.
     await captureChart(api)
@@ -291,11 +294,24 @@ export default function Dashboard() {
       abortRef.current = null
       persist(finalMsgs)
       billingChanged()   // credits were spent → refresh the meter
+      if ((assistant.actions || []).some((a) => String(a.name).startsWith('autopilot_'))) {
+        window.dispatchEvent(new Event('goals-changed'))
+        setGoalTick((t) => t + 1)
+      }
+      // The assistant cannot start a goal. It asks, and the dialog opens here once its
+      // reply has finished, for the user to read and press.
+      // A reply cut off after the tool ran still set the question: ask it anyway.
+      const asks = asksIn(assistant.actions)
+      const asking = promptIn(assistant.actions)
+      if (!controller.signal.aborted) {
+        if (asking && !asks.length) setGoalPrompt(asking)
+        else if (asks.length) setGoalAsk(asks[asks.length - 1])
+      }
     }
   }
 
-  // A chart read itself. It goes into the transcript as a real exchange — asked
-  // and answered — so the next question can refer to it ("so should I enter?")
+  // A chart read itself. It goes into the transcript as a real exchange, asked
+  // and answered: so the next question can refer to it ("so should I enter?")
   // and the assistant has the reading in front of it. A result that only
   // appeared on screen would be invisible to the very next turn.
   useEffect(() => onAnalysed((out) => {
@@ -306,7 +322,7 @@ export default function Dashboard() {
       : ''
     const userMsg = { role: 'user', text: `Analyse the ${where} chart I am looking at.${drew}` }
     // Which model actually looked, when it was not the one they chose. Said in
-    // the reply rather than swallowed — an analysis from a substitute model is
+    // the reply rather than swallowed, an analysis from a substitute model is
     // a fact they are entitled to.
     const note = (out.note || '').trim()
     const reply = {
@@ -321,7 +337,7 @@ export default function Dashboard() {
     persist(next)
   }), [])
 
-  // A question handed over from somewhere else — "Analyse this" on an alert.
+  // A question handed over from somewhere else, "Analyse this" on an alert.
   //
   // Parked rather than sent straight away: that click usually NAVIGATES here, so
   // this component is still mounting when the ask happens, and it cannot send
@@ -329,7 +345,7 @@ export default function Dashboard() {
   // held and drained by the effect below, which is also what makes it survive
   // arriving before either is true.
   // STATE, not a ref. A ref was the bug: the bell lives in the navbar, so the
-  // click usually happens while this page is already mounted — nothing
+  // click usually happens while this page is already mounted, nothing
   // navigates, no state changes, and an effect keyed on a ref never re-runs. The
   // question sat there and was never sent.
   const [asked, setAsked] = useState(null)
@@ -355,11 +371,12 @@ export default function Dashboard() {
   }
 
   const brokerOf = (num) =>
-    (pool.find((a) => a.account_number === num)?.platform === 'tradelocker' ? 'tradelocker' : 'exness')
+    (pool.find((a) => a.account_number === num)?.broker)
 
   function toggleAccount(num) {
     const on = chatAccounts.includes(num)
     const next = on ? chatAccounts.filter((x) => x !== num) : [...chatAccounts, num]
+    touchedAccounts.current = true
     setChatAccounts(next)
     api.setPrefs({ chat_accounts: next }).catch(() => {})
     // Link to the live panel: the account you just picked becomes THE active one
@@ -378,6 +395,30 @@ export default function Dashboard() {
     api.setPrefs({ chat_accounts: next }).catch(() => {})
   }, [sharedActive, pool, chatAccounts])
 
+  // They answered the prompt, and the goal is set up. It goes into the conversation, with
+  // its card, and Accept and activate opens.
+  function goalPromptAnswered(result, { freedom, where }) {
+    setGoalPrompt(null)
+    const how = [freedom === 'full autonomy' ? 'with full autonomy' : freedom ? 'approving each trade' : '',
+                 where === 'telegram' ? 'updating you on Telegram' : where ? 'updating you here' : ''].filter(Boolean).join(', ')
+    const line = `Set up${how ? ` ${how}` : ''}. Press Accept and activate to start it.`
+    const next = [...messagesRef.current, { role: 'assistant', thinking: '', text: line, memory: [], done: true,
+      actions: [{ id: `setup-${Date.now()}`, name: 'autopilot_start', input: {}, result }] }]
+    setMessages(next)
+    persist(next)
+    window.dispatchEvent(new Event('goals-changed'))
+    setGoalAsk(result.activation)
+  }
+
+  // The press happened. It goes into the conversation as a line, so the next turn knows.
+  function goalAccepted(r) {
+    setGoalAsk(null)
+    setGoalTick((t) => t + 1)
+    const next = [...messagesRef.current, { role: 'assistant', thinking: '', text: r.note, actions: [], memory: [], done: true }]
+    setMessages(next)
+    persist(next)
+  }
+
   function onKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
@@ -386,7 +427,7 @@ export default function Dashboard() {
   }
 
   // grow the textarea with its content (up to the CSS max-height, then it scrolls).
-  // When empty, clear the inline height so the CSS single-line height applies — an
+  // When empty, clear the inline height so the CSS single-line height applies, an
   // inline height would otherwise win over CSS and leave the box deformed/too tall.
   useEffect(() => {
     const el = inputRef.current
@@ -489,7 +530,7 @@ export default function Dashboard() {
     const blob = chunks.length ? new Blob(chunks, { type: mr?.mimeType || chunks[0].type || 'audio/webm' }) : null
     // no real audio → don't send Whisper's silence hallucination ("you"/"thank you")
     if (!blob || blob.size < 1200 || level < 0.015) {
-      setVoiceError('No speech detected — check your microphone is on and unmuted, then try again.')
+      setVoiceError('No speech detected: check your microphone is on and unmuted, then try again.')
       return
     }
     setTranscribing(true)
@@ -498,7 +539,7 @@ export default function Dashboard() {
       const t = (text || '').trim()
       const bare = t.toLowerCase().replace(/[.!?,…]/g, '').trim()
       if (!t || (t.length <= 18 && WHISPER_HALLUCINATIONS.has(bare))) {
-        setVoiceError('Didn’t catch any speech — please try again.')
+        setVoiceError('Didn’t catch any speech, please try again.')
       } else {
         setInput(t); send(t)                // show what was heard, then send it
       }
@@ -510,13 +551,33 @@ export default function Dashboard() {
   }
 
   const noModels = models.length === 0
-  // only surface the "no model" message once the config has actually loaded —
+  // only surface the "no model" message once the config has actually loaded,
   // otherwise it flashes on every reload before getAIConfig resolves.
   const noModelsReady = cfgLoaded && noModels
-  const composerDisabled = noModels || locked   // no model set OR no active subscription
+  // Usable from the first paint. It used to stay disabled until the model list
+  // had loaded; now only a list that has loaded EMPTY, or no subscription, does.
+  const composerDisabled = noModelsReady || locked
+  useEffect(() => {
+    if (!cfgLoaded || !pendingRef.current) return
+    const p = pendingRef.current
+    pendingRef.current = null
+    if (model) send(p.text)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfgLoaded, model])
   const isEmpty = messages.length === 0
 
-  // account chips + hint ABOVE the input, then the input — reused in both the
+  // Starters for the empty chat, from the desk as it is now: open positions on
+  // the account in use and the next high-impact release today.
+  const starterAccount = sharedActive || chatAccounts[0] || null
+  const [starterList, setStarterList] = useState(null)
+  useEffect(() => {
+    if (!isEmpty || !acctsLoaded) return undefined
+    let live = true
+    starters(starterAccount).then((l) => { if (live) setStarterList(l) }).catch(() => { if (live) setStarterList([]) })
+    return () => { live = false }
+  }, [isEmpty, acctsLoaded, starterAccount])
+
+  // account chips + hint ABOVE the input, then the input, reused in both the
   // centered empty state and the pinned-bottom state
   const composer = (
     <>
@@ -535,14 +596,14 @@ export default function Dashboard() {
                         title={`${a.account_type} · ${a.is_real ? 'Real' : 'Demo'}`}>
                   {on && <Check size={12} strokeWidth={2.5} />}
                   {/* The pool mixes brokers, so the number alone is ambiguous. */}
-                  <BrokerLogo size={15} broker={a.platform === 'tradelocker' ? 'tradelocker' : 'exness'} />
+                  <BrokerLogo size={15} broker={a.broker} />
                   {a.account_number}
                   <span className="acct-chip-tag">{a.is_real ? 'Real' : 'Demo'}</span>
                 </button>
               )
             })}
       </div>
-      <p className="chat-hint">Arrissa can place real trades. Review actions carefully.</p>
+      <p className="chat-hint">Hexapus can place real trades. Review actions carefully.</p>
         </>
       )}
       <div className={'chat-composer' + (isEmpty ? ' chat-composer--empty' : '') + (recording ? ' chat-composer--rec' : '') + (multiline ? ' chat-composer--multiline' : '')}>
@@ -565,7 +626,7 @@ export default function Dashboard() {
                           className={'chat-acct-opt' + (on ? ' chat-acct-opt--on' : '')}
                           onClick={() => toggleAccount(a.account_number)}>
                     <span className="chat-acct-check">{on && <Check size={13} strokeWidth={3} />}</span>
-                    <BrokerLogo size={16} broker={a.platform === 'tradelocker' ? 'tradelocker' : 'exness'} />
+                    <BrokerLogo size={16} broker={a.broker} />
                     <span className="chat-acct-num">{a.account_number}</span>
                     <span className="chat-acct-tag">{a.is_real ? 'Real' : 'Demo'}</span>
                   </button>
@@ -586,14 +647,12 @@ export default function Dashboard() {
           <textarea
             ref={inputRef}
             className="chat-input"
-            placeholder={locked ? 'Subscribe to chat with Arrissa…' : noModelsReady ? 'Connect an AI provider to start…' : 'Message Arrissa…'}
+            placeholder={locked ? 'Subscribe to chat with Hexapus…' : noModelsReady ? 'Connect an AI provider to start…' : 'Message Hexapus…'}
             value={input}
             rows={1}
             disabled={composerDisabled}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
           />
         )}
         {busy ? (
@@ -631,7 +690,7 @@ export default function Dashboard() {
       onChange={changeModel}
       disabled={noModels}
       align="left"
-      placeholder={noModelsReady ? 'No models — add in Connections' : 'Select model'}
+      placeholder={noModelsReady ? 'No models: add in Connections' : 'Select model'}
       options={models.map((m) => ({ value: m.key, label: m.name }))}
     />
   )
@@ -644,7 +703,7 @@ export default function Dashboard() {
             {locked ? (
               <div className="alert alert--warn chat-config" style={{ maxWidth: 620 }}>
                 <AlertTriangle size={16} strokeWidth={1.75} />
-                <span>Your account is view-only — no active subscription. <Link to="/billing">Choose a plan</Link> to start chatting and trading with Arrissa.</span>
+                <span>Your account is view-only, no active subscription. <Link to="/billing">Choose a plan</Link> to start chatting and trading with Hexapus.</span>
               </div>
             ) : noModelsReady ? (
               <div className="alert alert--warn chat-config" style={{ maxWidth: 620 }}>
@@ -653,17 +712,27 @@ export default function Dashboard() {
               </div>
             ) : (
               <div className="chat-welcome">
+                {/* Hexapus itself, awake and following the pointer, where the
+                    conversation starts. */}
+                <div className="chat-welcome-bot"><EntryBot size={132} track label="Hexapus" /></div>
                 <h2>How can I help you trade?</h2>
                 <p>Ask in plain language. I can read prices, open and manage positions, and act across your selected accounts.</p>
               </div>
             )}
             <div className="chat-composer-wrap chat-composer-wrap--inline">{composer}</div>
-            {!noModelsReady && (
-              <div className={'chat-examples' + (focused ? '' : ' chat-examples--hidden')}>
-                {EXAMPLES.map((ex) => (
-                  <button key={ex} className="chat-example"
+            {!noModelsReady && !locked && (
+              <div className="chat-examples">
+                {/* Ghosts hold the row's place while the desk is read, so the
+                    composer does not jump when the real ones arrive. */}
+                {starterList === null && [0, 1, 2].map((i) => (
+                  <span key={i} className="chat-example chat-example--ghost live-ghost" aria-hidden="true" />
+                ))}
+                {(starterList || []).map((s) => (
+                  <button key={s.text} className={'chat-example chat-example--' + s.kind}
                           onMouseDown={(e) => e.preventDefault()}   /* keep input focused so the click registers */
-                          onClick={() => send(ex)}>{ex}</button>
+                          onClick={() => send(s.text)}>
+                    <span>{s.text}</span>
+                  </button>
                 ))}
               </div>
             )}
@@ -673,7 +742,9 @@ export default function Dashboard() {
             <div className="chat-scroll" ref={scrollRef}>
               <div className="chat-thread">
                 {messages.map((m, i) => (
-                  <Message key={i} m={m} busy={busy && i === messages.length - 1} onOption={send} onRetry={send} />
+                  <Message key={i} m={m} busy={busy && i === messages.length - 1} onOption={send} onRetry={send}
+                           onGoalAsk={setGoalAsk} goalTick={goalTick}
+                           onGoalPrompt={i === messages.length - 1 ? setGoalPrompt : null} />
                 ))}
               </div>
             </div>
@@ -681,6 +752,9 @@ export default function Dashboard() {
           </>
         )}
       </div>
+      {goalAsk && <GoalActivateModal ask={goalAsk} onClose={() => setGoalAsk(null)} onDone={goalAccepted}
+                                     onChanged={() => setGoalTick((t) => t + 1)} />}
+      {goalPrompt && <GoalSetupPrompt prompt={goalPrompt} onClose={() => setGoalPrompt(null)} onDone={goalPromptAnswered} />}
     </DashboardLayout>
   )
 }
@@ -699,6 +773,7 @@ function TradeCard({ trade, onPlace }) {
         <span className={'trade-card-side trade-card-side--' + (buy ? 'buy' : 'sell')}>
           {orderWord(trade).toUpperCase() || (buy ? 'BUY' : 'SELL')}
         </span>
+        <InstrumentFlag symbol={trade.symbol} />
         <span className="trade-card-sym">{trade.symbol}</span>
         {trade.volume ? <span className="trade-card-vol">{trade.volume} lots</span> : null}
         {conf > 0 && (
@@ -732,11 +807,11 @@ function TradeCard({ trade, onPlace }) {
   )
 }
 
-function Message({ m, busy, onOption, onRetry }) {
+function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt }) {
   if (m.role === 'user') {
     return (
       <div className="msg msg--user">
-        <div className="msg-bubble">{m.text}</div>
+        <div className="msg-bubble"><FlaggedText>{m.text}</FlaggedText></div>
       </div>
     )
   }
@@ -751,6 +826,13 @@ function Message({ m, busy, onOption, onRetry }) {
     .map((a) => a.result)
   return (
     <div className="msg msg--assistant">
+      {/* Hexapus answers in person. Its eyes say which way a read leans, and
+          anything that is not a read gets its pleased face, never a random
+          frown beside a long setup. */}
+      <div className="msg-av" aria-hidden="true">
+        <EntryBot size={30} headOnly busy={busy} mood={busy ? undefined : readMood(body, trades)} />
+      </div>
+      <div className="msg-main">
       <Activity m={m} busy={busy} hasBody={!!body} />
 
       {charts.map((c, i) => <TradeChart key={`${c.symbol}-${c.timeframe}-${i}`} spec={c} />)}
@@ -758,6 +840,10 @@ function Message({ m, busy, onOption, onRetry }) {
       {body ? <div className="msg-md" dangerouslySetInnerHTML={md(body)} /> : null}
 
       {trades.map((t, i) => <TradeCard key={i} trade={t} onPlace={(tr) => onOption(buildTradeCmd(tr))} />)}
+
+      {asksIn(m.actions).map((a) => <GoalCard key={a.goal_id} ask={a} tick={goalTick} onOpen={onGoalAsk} />)}
+      {/* Only on the latest message: once it is answered, the conversation has moved on. */}
+      {onGoalPrompt && promptIn(m.actions) && <GoalPromptCard prompt={promptIn(m.actions)} onOpen={onGoalPrompt} />}
 
       {options.length > 0 && (
         <div className="msg-options">
@@ -784,8 +870,23 @@ function Message({ m, busy, onOption, onRetry }) {
       )}
 
       {empty && busy && <div className="msg-typing"><span /><span /><span /></div>}
+      </div>
     </div>
   )
+}
+
+// Which way a reply leans, for the face beside it. A trade card is the surest
+// sign; otherwise only a reply that STARTS with its verdict counts, the way a
+// read is written ("Bearish, medium conviction."), so a sentence that merely
+// mentions a long position does not change the face. Anything else is 'up', its
+// pleased look.
+const LEAN = { bullish: 'up', long: 'up', bearish: 'down', short: 'down', neutral: 'flat' }
+function readMood(body, trades) {
+  const sides = new Set((trades || []).map((t) => String(t.side || '').toLowerCase()))
+  if (sides.size === 1 && (sides.has('buy') || sides.has('sell'))) return sides.has('buy') ? 'up' : 'down'
+  const head = String(body || '').replace(/[*_#>`]/g, '').trim().slice(0, 80).toLowerCase()
+  const m = /^(?:(?:read|bias|direction|verdict|view)\s*:\s*)?(bullish|bearish|neutral\b|long(?=[.,:;!)]|$)|short(?=[.,:;!)]|$))/.exec(head)
+  return (m && LEAN[m[1]]) || 'up'
 }
 
 // Decide the single small grey status word for the current activity phase.
@@ -836,7 +937,7 @@ function Action({ a }) {
         <Wrench size={13} strokeWidth={1.75} />
         <span className="action-name">{a.name}</span>
         {acc != null && <span className="action-acct">acct {acc}</span>}
-        {cached && <span className="action-acct" title="Served from a 5-second cache — billed at 20%">cached</span>}
+        {cached && <span className="action-acct" title="Served from a 5-second cache, billed at 20%">cached</span>}
         <span className={`action-status ${pending ? 'action-status--run' : err ? 'action-status--err' : 'action-status--ok'}`}>
           {pending ? 'running…' : err ? <><X size={11} strokeWidth={3} /> failed</> : <><Check size={11} strokeWidth={3} /> done</>}
         </span>
@@ -858,7 +959,9 @@ function ActionArgs({ input }) {
   return (
     <div className="action-args">
       {entries.map(([k, v]) => (
-        <span className="action-arg" key={k}><b>{k}</b> {typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+        <span className="action-arg" key={k}>
+          <b>{k}</b> {k === 'symbol' && <InstrumentFlag symbol={String(v)} size="sm" />} {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+        </span>
       ))}
     </div>
   )

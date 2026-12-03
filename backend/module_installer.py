@@ -1,5 +1,5 @@
 """
-Installing and removing modules — the ZIP end of the module system.
+Installing and removing modules, the ZIP end of the module system.
 
     python module_installer.py list
     python module_installer.py pack   modules/economic-calendar  [-o dist/]
@@ -12,11 +12,11 @@ Installing and removing modules — the ZIP end of the module system.
 
 A ZIP is unpacked into `modules/<id>/` and loaded on the next start. It is NOT
 loaded into the running process: FastAPI collects routes at import, so a module
-installed live would have working tools and dead endpoints — half-installed,
+installed live would have working tools and dead endpoints, half-installed,
 which is worse than not installed. The installer says "restart to finish" rather
 than pretending.
 
-SIGNING. A paid module carries `signature.txt` — the manifest's SHA-256 signed
+SIGNING. A paid module carries `signature.txt`, the manifest's SHA-256 signed
 with the vendor's ed25519 key. That is the licence check and it needs no licence
 server: a module that has not been signed by the vendor does not install. The
 public key ships with core; the private one never leaves the vendor. When
@@ -53,7 +53,7 @@ class InstallError(Exception):
 
 # ── signing ────────────────────────────────────────────────────────────────────
 def manifest_digest(manifest: dict) -> str:
-    """A stable hash of the manifest — sorted keys, so re-serialising cannot
+    """A stable hash of the manifest, sorted keys, so re-serialising cannot
     change the signature."""
     return hashlib.sha256(
         json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -65,14 +65,14 @@ def verify_signature(manifest: dict, signature_hex: str) -> bool:
     if not VENDOR_PUBLIC_KEY:
         raise InstallError(
             "this module is signed, but this build carries no vendor public key to "
-            "check it against — refusing rather than installing it unverified")
+            "check it against: refusing rather than installing it unverified")
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         from cryptography.exceptions import InvalidSignature
     except ImportError:
         raise InstallError(
             "this module is signed but `cryptography` is not installed, so the "
-            "signature cannot be checked — refusing rather than skipping the check")
+            "signature cannot be checked, refusing rather than skipping the check")
     key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(VENDOR_PUBLIC_KEY))
     try:
         key.verify(bytes.fromhex(signature_hex), manifest_digest(manifest).encode())
@@ -122,7 +122,7 @@ def inspect(zip_path) -> dict:
         except KeyError:
             signature = ""
     # Validate through the same reader the loader uses, so install-time and
-    # load-time never disagree about what a valid manifest is — but re-raise as
+    # load-time never disagree about what a valid manifest is, but re-raise as
     # an InstallError, or the CLI shows a traceback where it should show a
     # sentence, and every validation message is wasted.
     with tempfile.TemporaryDirectory() as tmp:
@@ -146,7 +146,7 @@ def install(zip_path, *, force=False) -> dict:
     if manifest.get("edition") == "paid" or info["signed"]:
         if not verify_signature(manifest, info["signature"]):
             raise InstallError(
-                f"{mid} is a paid module and its signature does not verify — it was "
+                f"{mid} is a paid module and its signature does not verify, it was "
                 "not published by the vendor, or it has been modified since")
 
     # Dependencies, checked against what is on disk rather than what is loaded, so
@@ -165,7 +165,7 @@ def install(zip_path, *, force=False) -> dict:
     if dest.exists() and not force:
         existing = module_system.read_manifest(dest)
         raise InstallError(
-            f"{mid} {existing['version']} is already installed — pass --force to "
+            f"{mid} {existing['version']} is already installed, pass --force to "
             f"replace it with {manifest['version']}")
 
     MODULES_DIR.mkdir(parents=True, exist_ok=True)
@@ -196,7 +196,7 @@ def install(zip_path, *, force=False) -> dict:
     # `applied` comes back false and the note says the restart is what will do it.
     live = module_system.apply_live(mid, True)
     note = ("installed and serving" if live.get("applied")
-            else "installed — it loads on the next restart"
+            else "installed: it loads on the next restart"
                  + (f" ({live['note']})" if live.get("note") else ""))
     return {"id": mid, "name": manifest["name"], "version": manifest["version"],
             "edition": manifest.get("edition"), "signed": info["signed"],
@@ -228,7 +228,7 @@ def remove(module_id: str, *, purge=False) -> dict:
             dependents.append(m["id"])
     if dependents:
         raise InstallError(
-            f"{module_id} is required by {', '.join(dependents)} — remove "
+            f"{module_id} is required by {', '.join(dependents)}, remove "
             + ("that" if len(dependents) == 1 else "those") + " first")
 
     # Unregister before deleting the files, so nothing can be serving from a
@@ -241,12 +241,12 @@ def remove(module_id: str, *, purge=False) -> dict:
     module_system.forget_record(module_id)
 
     # `live` counts what was UNREGISTERED, which is zero for a module that was
-    # already disabled — that is not the same as one still serving, and saying
+    # already disabled: that is not the same as one still serving, and saying
     # "restart to unload it" about something that was never loaded is a lie the
     # operator has no way to check.
     was_serving = module_system.loaded().get(module_id, {}).get("status") == "loaded"
     note = ("removed" if (live or not was_serving)
-            else "removed from disk — restart the app to unload it")
+            else "removed from disk: restart the app to unload it")
     if lingering:
         note += (f" · background worker{'s' if len(lingering) > 1 else ''} "
                  f"{', '.join(lingering)} keep running until the next restart")
@@ -270,7 +270,7 @@ def pack(module_dir, out_dir=None) -> dict:
 
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
         for f in sorted(src.rglob("*")):
-            # Code and data the module needs — not the development captures that
+            # Code and data the module needs, not the development captures that
             # happen to live beside them. A 22 MB HAR helps nobody who installs it.
             if (f.is_dir() or "__pycache__" in f.parts
                     or f.suffix in (".pyc", ".har", ".log")
@@ -298,7 +298,7 @@ def keygen() -> dict:
 
 
 def sign(module_dir, private_key_hex: str) -> dict:
-    """Write signature.txt into a module directory — the vendor's assertion that
+    """Write signature.txt into a module directory, the vendor's assertion that
     this manifest is theirs. Signing the MANIFEST rather than the archive means a
     repack cannot invalidate it, while changing the id, version or edition does."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -327,7 +327,7 @@ def _main(argv):
             for m in rows:
                 print(f"  {m['id']:<22} {str(m.get('version') or '-'):<8} "
                       f"{str(m.get('edition') or 'free'):<5} {m['status']}"
-                      + (f"  — {m['error']}" if m.get("error") else ""))
+                      + (f"{m['error']}" if m.get("error") else ""))
             return 0
         if cmd == "keygen":
             print(json.dumps(keygen(), indent=2))
@@ -353,7 +353,7 @@ def _main(argv):
             return 0
         if cmd in ("enable", "disable"):
             module_system.set_enabled(args[0], cmd == "enable")
-            print(f"{args[0]} {cmd}d — restart the app to apply")
+            print(f"{args[0]} {cmd}d: restart the app to apply")
             return 0
         print(f"unknown command {cmd!r}; try --help")
         return 2

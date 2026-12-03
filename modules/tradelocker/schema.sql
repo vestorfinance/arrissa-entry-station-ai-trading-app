@@ -1,6 +1,6 @@
 -- ── TradeLocker (second broker) ────────────────────────────────────────────────
 -- One row per TradeLocker LOGIN. A user may connect several (demo + live, or
--- different servers). Only the JWT tokens are stored — never the password.
+-- different servers). Only the JWT tokens are stored, never the password.
 CREATE TABLE IF NOT EXISTS tradelocker_user_sessions (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

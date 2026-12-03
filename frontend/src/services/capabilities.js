@@ -1,6 +1,6 @@
 // What this user may actually reach, as the SERVER sees it.
 //
-// The app used to work this out from the billing state — active subscription
+// The app used to work this out from the billing state, active subscription
 // means chat, Elite plan means the API guides, admin means the Modules page.
 // Every one of those is a question about the CLOUD. On a Community instance
 // nobody has a plan and nobody is an admin, and inferring from billing left the
@@ -12,7 +12,7 @@ import * as api from './api.js'
 
 // Persisted so a refresh knows the answer BEFORE the first paint. Without it
 // every reload rendered the cloud defaults for a moment and then took them away
-// again — a Plans & Billing entry appearing and vanishing on an instance that
+// again: a Plans & Billing entry appearing and vanishing on an instance that
 // has no billing at all. localStorage is per-origin, so the two editions cannot
 // see each other's answer.
 const STORE_KEY = 'entrystation:capabilities'
@@ -32,7 +32,7 @@ export function cachedCapabilities() {
 
 // Nothing to ask when nobody is signed in.
 //
-// `/api/me` needs a session, and the app now has public pages — the homepage,
+// `/api/me` needs a session, and the app now has public pages, the homepage,
 // login, a Buy link someone was sent. Every one of them mounted something that
 // wanted capabilities, so every visitor's console opened on
 // `GET /api/me 401 (Unauthorized)`: harmless, wasted, and the first thing a
@@ -64,7 +64,7 @@ export function capabilitiesChanged() {
   fetchCapabilities(true)          // keep the remembered value until the new one lands
 }
 
-/** Forget it on logout — the next person may not be the same person. */
+/** Forget it on logout, the next person may not be the same person. */
 export function forgetCapabilities() {
   cache = null
   confirmed = false
@@ -77,7 +77,7 @@ export function forgetCapabilities() {
  * Anything that calls a module's endpoint has to ask first. Calling
  * /api/exness/accounts when the Exness module is not installed is a 404 in
  * everyone's console on every page load, and a request the server has to refuse
- * — for an answer the frontend could already have known.
+ * for an answer the frontend could already have known.
  *
  * Unknown (capabilities not loaded yet) reads as FALSE, so nothing fires
  * speculatively during the first render.

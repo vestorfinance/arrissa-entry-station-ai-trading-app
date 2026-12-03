@@ -1,10 +1,9 @@
 """
 A price chart, written as markup.
 
-No charting library. A library would have to be loaded from somewhere at render
-time, and the renderer deliberately has no network — an image of your account's
-positions should not require a CDN to be up. Candlesticks are rectangles and
-lines, which SVG does natively, so the whole chart is a string.
+No charting library. Candlesticks are rectangles and lines, which SVG does
+natively, so the whole chart is a string, and the renderer has no network: an
+image of your account's positions should not require a CDN to be up.
 
 The style is the app's: dark ground, the same greens and reds, price on the right
 where the platforms put it.
@@ -44,7 +43,7 @@ def _dp(price) -> int:
     Counting the digits in the data seems more honest and is not: a float that
     arrived as 2371.6844550900002 is noise, not precision, and quoting it turned
     a gold chart's axis into eleven meaningless digits that ran off the edge.
-    Magnitude gives every instrument the convention its traders actually use —
+    Magnitude gives every instrument the convention its traders actually use,
     gold and indices 2, the yen crosses 3, the majors 5."""
     p = abs(float(price or 0))
     if p >= 1000:
@@ -57,7 +56,7 @@ def _dp(price) -> int:
 
 
 def _rows(candles) -> list:
-    """Accept whatever the market API gave us — dicts with o/h/l/c or open/high/…"""
+    """Accept whatever the market API gave us, dicts with o/h/l/c or open/high/…"""
     out = []
     for c in candles or []:
         if not isinstance(c, dict):
@@ -88,7 +87,7 @@ def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
                  levels=None, width=1000, height=560) -> str:
     """A candlestick chart, optionally with entry / stop / target lines drawn on.
 
-    `levels` is {label: price} — the point of the picture is usually the trade,
+    `levels` is {label: price}, the point of the picture is usually the trade,
     not the candles, so the levels are labelled ON the price axis where a trader
     reads them."""
     rows = _rows(candles)
@@ -99,7 +98,7 @@ def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
     levels = {k: float(v) for k, v in (levels or {}).items() if v not in (None, "")}
     dp = _dp(rows[-1]["c"])
 
-    # The right margin has to FIT the widest thing that goes in it — an axis
+    # The right margin has to FIT the widest thing that goes in it, an axis
     # price, or a level badge like "ENTRY 2,412.00". Guessing a constant is how
     # the first version clipped every label on a four-figure instrument.
     CH = 6.6                                      # Inter tabular digit at 11.5px
@@ -199,10 +198,12 @@ def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
         f'opacity="0.95"/>'
         f'<text x="{pad_l + 22}" y="{brand_y:.0f}" fill="{brand.INK}" font-size="13" '
         f'font-weight="500">{brand.WORDS}</text>'
-        f'<text x="{width - 8}" y="{brand_y:.0f}" fill="{brand.INK}" font-size="13" '
-        f'text-anchor="end" opacity="0.85">{brand.SITE}</text>')
+        # A solid colour, not `opacity`: the renderer drops right-anchored SVG text
+        # that carries an opacity, and the site name simply vanished.
+        f'<text x="{width - 8}" y="{brand_y:.0f}" fill="{brand.SOFT}" font-size="13" '
+        f'text-anchor="end">{brand.SITE}</text>')
 
-    return f"""<!doctype html><html><head>{fonts.style_tag()}</head>
+    return f"""<!doctype html><html><head></head>
 <body style="margin:0;background:{BG};font-family:{fonts.STACK}">
 <svg width="{width}" height="{height}" viewBox="0 0 {width} {height}"
      xmlns="http://www.w3.org/2000/svg" style="display:block">
@@ -217,7 +218,7 @@ def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
 
 
 def card_html(title, body="", rows=None, tone="neutral", width=760) -> str:
-    """A plain information card — the fallback shape when there is something to
+    """A plain information card, the fallback shape when there is something to
     say and no series to draw it from."""
     accent = {"good": UP, "bad": DOWN, "neutral": ENTRY}.get(tone, ENTRY)
     line = "".join(
@@ -225,7 +226,7 @@ def card_html(title, body="", rows=None, tone="neutral", width=760) -> str:
         f'border-top:1px solid {GRID}"><span style="color:{MUTED}">{_html.escape(str(k))}</span>'
         f'<span style="font-family:{fonts.STACK};{fonts.TABULAR}">{_html.escape(str(v))}</span></div>'
         for k, v in (rows or {}).items())
-    return f"""<!doctype html><html><head>{fonts.style_tag()}</head>
+    return f"""<!doctype html><html><head></head>
 <body style="margin:0;background:{BG};font-family:{fonts.STACK};color:{INK}">
 <div style="width:{width}px;box-sizing:border-box;background:{PANEL};padding:26px 28px;
      border-left:4px solid {accent}">
@@ -236,17 +237,21 @@ def card_html(title, body="", rows=None, tone="neutral", width=760) -> str:
 </div></body></html>"""
 
 
-# What the model is told when it writes its own markup. Constraints first,
-# because the ones that matter are the ones that make a render FAIL.
+# What the model is told when it writes its own markup. Constraints first, because
+# the ones that matter are the ones that make a card come out wrong. It is laid out by
+# a Python engine rather than a browser, so what does not exist there is named.
 HTML_RULES = (
-    "Write a complete standalone HTML document. It is screenshotted by a headless "
-    "browser with NO NETWORK, so: no external stylesheets, scripts, fonts or images — "
-    "inline everything, use system fonts, and draw shapes with CSS or inline SVG. "
-    f"Set everything in {fonts.STACK} — it is embedded and ready. "
+    "Write a complete standalone HTML document. It is laid out by a Python HTML and CSS "
+    "engine, NOT a browser, with NO NETWORK: no JavaScript, no external stylesheets, fonts "
+    "or images (they are refused and simply do not appear), and images only as data: URIs. "
+    "Use block layout, flexbox, CSS grid with fixed tracks, tables, inline SVG, gradients, "
+    "border-radius and opacity: they all work. box-shadow, filter, backdrop-filter, "
+    "animations and position:sticky do nothing, so do not rely on them. "
+    f"Inter is built in and is the default, all weights: font-family {fonts.STACK}. "
     f"Match the app: dark ground {BG}, panels {PANEL}, text {INK}, muted {MUTED}, "
     f"hairlines {GRID}, up/positive {UP}, down/negative {DOWN}, accent {ENTRY}. "
-    "Set an explicit pixel width on the outer element, let the height follow the "
-    "content. Numbers line up with font-variant-numeric:tabular-nums — do NOT reach for a "
+    "Set an explicit pixel width on the outer element and let the height follow the "
+    "content. Numbers line up with font-variant-numeric:tabular-nums; do NOT reach for a "
     "monospace family, the whole app is set in Inter. "
     "It will be read on a phone: big type, few words, no decoration that carries no "
     "information."
