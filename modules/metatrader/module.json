@@ -1,0 +1,16 @@
+{
+  "id": "metatrader",
+  "name": "Exness MT5 Gateway",
+  "version": "1.1.1",
+  "edition": "free",
+  "description": "Trade your Exness MT5 account over the web-terminal protocol: direct login, live prices and candles, orders, positions and history, no browser. Other brokers come with the MT5 Gateway module.",
+  "requires": {
+    "core": ">=1.0"
+  },
+  "provides": {
+    "setup": "backend.module:register",
+    "schema": "schema.sql",
+    "guide": "frontend/guide.json",
+    "assets": "frontend/assets"
+  }
+}

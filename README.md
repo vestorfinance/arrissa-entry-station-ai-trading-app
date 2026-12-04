@@ -6,9 +6,10 @@ market-analysis agents on a canvas, drive everything from a plain-URL API with a
 connect it to any MCP client as a **Model Context Protocol server** — so Claude, Cursor or your own
 agent can read your market data and manage your account directly.
 
-It never holds your money and never stores your broker password. Funds, margin and execution stay
-at your broker; connecting captures a revocable session and discards the password. EntryStation is
-the intelligence and control layer over an account that stays entirely yours.
+It never holds your money. Funds, margin and execution stay at your broker. MT5 has no lasting
+login session, so the Exness MT5 Gateway keeps your account password to log in again, encrypted
+with a key that exists only on your own machine. EntryStation is the intelligence and control layer
+over an account that stays entirely yours.
 
 ---
 
@@ -31,14 +32,13 @@ Core boots with nothing. Every capability is a signed module you install or remo
 
 | Module | What it gives an agent |
 |---|---|
-| **Exness** / **TradeLocker** | Live prices and candles, orders, positions, history — your own account, your own login |
+| **Exness MT5 Gateway** / **TradeLocker** | Live prices and candles, orders, positions, history: your own account, your own login, no browser. Both free and installed from the start |
 | **Economic Calendar** | Scheduled releases with the instruments each one moves, and the actual within seconds of the print |
 | **Market News** | TradingView and FXStreet, impact-scored and tagged to instruments |
 | **Retail Sentiment** | Myfxbook community positioning — where the crowd actually is, per instrument |
 | **Bond Yields** | Government yields mapped onto your instruments — the rate differential that drives an FX pair |
 | **Fed Watch** | The market's own odds on the next Fed decision, from CME FedWatch |
 | **Truth Social** | Posts from watched accounts, labelled high or low market impact by an AI gate |
-| **High Margin Requirements** | Exness HMR windows — when leverage is capped and sizing needs more care |
 | **Telegram** | Message yourself from an agent, and talk to your agent from your phone |
 | **Visuals** | Real price charts with the trade drawn on them |
 

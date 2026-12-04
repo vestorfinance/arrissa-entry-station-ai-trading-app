@@ -1,0 +1,198 @@
+{
+  "id": "metatrader",
+  "nav": {
+    "label": "Exness MT5",
+    "icon": "CandlestickChart",
+    "group": "trade",
+    "order": 80
+  },
+  "title": "Exness MT5 Gateway Guide",
+  "heading": "Trading: Exness MT5 Gateway",
+  "intro": [
+    "This module is a broker: your Exness MT5 account, reached directly. With it installed, every trading endpoint (/api/v1/orders, /positions, /balance, /instruments, /market/candles) acts on your Exness MT5 account whenever it is the active one. The API you call does not change; only which broker answers it.",
+    "It connects the way the MT5 web terminal does: one encrypted WebSocket to Exness's gateway, then a login. There is no browser involved, nothing to install on the server, and no reCAPTCHA to get past, which is why it costs a couple of megabytes instead of half a gigabyte per login.",
+    "Pick the Exness server shown in your MT5 terminal, give your account number and password, and it connects. Any other MT5 broker, imported from its own web terminal, comes with the MT5 Gateway module."
+  ],
+  "sections": [
+    {
+      "id": "accounts",
+      "type": "table",
+      "title": "Your Exness MT5 accounts",
+      "sub": "Each MT5 login, the broker and server it authenticates against, and whether a live session is open. Connect and disconnect from the Accounts page.",
+      "icon": "Wallet",
+      "auth": "session",
+      "endpoint": "/api/metatrader/connection",
+      "rows": "connections",
+      "empty": "No Exness MT5 account connected yet. Connect one on the Connections page.",
+      "columns": [
+        {
+          "key": "account",
+          "label": "Account",
+          "format": "code"
+        },
+        {
+          "key": "broker_name",
+          "label": "Broker"
+        },
+        {
+          "key": "server",
+          "label": "Server",
+          "format": "code"
+        },
+        {
+          "key": "currency",
+          "label": "Currency"
+        },
+        {
+          "key": "is_real",
+          "label": "Live",
+          "format": "badge"
+        },
+        {
+          "key": "read_only",
+          "label": "Read-only",
+          "format": "badge"
+        },
+        {
+          "key": "status",
+          "label": "Status"
+        }
+      ],
+      "action": {
+        "label": "Add account",
+        "to": "/accounts",
+        "icon": "Plus"
+      }
+    },
+    {
+      "id": "brokers",
+      "type": "table",
+      "title": "Available brokers",
+      "sub": "The MT5 gateways this instance can reach. Your operator adds brokers; a new one needs no code change.",
+      "icon": "Building2",
+      "auth": "session",
+      "endpoint": "/api/metatrader/brokers",
+      "rows": "brokers",
+      "empty": "No brokers in the catalogue yet, ask your operator to add one.",
+      "columns": [
+        {
+          "key": "name",
+          "label": "Broker"
+        },
+        {
+          "key": "code",
+          "label": "Code",
+          "format": "code"
+        },
+        {
+          "key": "default_server",
+          "label": "Default server",
+          "format": "code"
+        },
+        {
+          "key": "symbol_suffix",
+          "label": "Symbol suffix",
+          "format": "code"
+        }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "mt-brokers",
+      "path": "/api/metatrader/brokers",
+      "title": "Available brokers",
+      "desc": "Every MT5 broker in this instance's catalogue, with the trade servers each one offers. Read this first, the `code` it returns is what the connect call expects, and the `servers` list is what your account's server must be chosen from.",
+      "auth": "session",
+      "params": []
+    },
+    {
+      "id": "mt-connection",
+      "path": "/api/metatrader/connection",
+      "title": "Connected accounts",
+      "desc": "Every MT5 account you have connected, with its broker, server, currency and whether a gateway session is currently open. Session-authenticated (a bearer token), not an API key, connecting a broker is an account action, not a data read.",
+      "auth": "session",
+      "params": []
+    },
+    {
+      "id": "mt-connect",
+      "path": "/api/metatrader/connect",
+      "title": "Connect an account",
+      "method": "POST",
+      "desc": "Log in and store an MT5 account. The login is performed before anything is saved, so a wrong password or the wrong trade server fails here rather than on your first order. Set read_only when you are connecting with an investor password.",
+      "auth": "session",
+      "params": [
+        {
+          "name": "broker",
+          "desc": "a broker code from /api/metatrader/brokers"
+        },
+        {
+          "name": "account",
+          "desc": "your MT5 account number"
+        },
+        {
+          "name": "password",
+          "desc": "the account's password"
+        },
+        {
+          "name": "server",
+          "desc": "the trade server, as shown in your MT5 terminal (optional, the broker's default is used)"
+        },
+        {
+          "name": "read_only",
+          "desc": "true if this is an investor (read-only) password"
+        }
+      ]
+    },
+    {
+      "id": "mt-verify",
+      "path": "/api/metatrader/verify",
+      "title": "Re-check an account",
+      "method": "POST",
+      "desc": "Log the account in again and refresh its balance, currency and leverage. This is the answer to \"is it still connected?\", and when it is not, it records why, so the Accounts page can tell you instead of simply failing later.",
+      "auth": "session",
+      "params": [
+        {
+          "name": "account",
+          "desc": "the account number to re-check"
+        }
+      ]
+    },
+    {
+      "id": "mt-disconnect",
+      "path": "/api/metatrader/disconnect",
+      "title": "Disconnect",
+      "method": "POST",
+      "desc": "Remove one account, or every MT5 account if no account is given. The stored password is deleted with the row and any open gateway session is closed immediately.",
+      "auth": "session",
+      "params": [
+        {
+          "name": "account",
+          "desc": "the account to remove (omit for all)"
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Everything the app can do against any other broker it can do here. The adapter subclasses the shared broker spine, so the SL/TP calculators, position sizing, break-even, lock-profit and bulk operations are the same code, not a second implementation.",
+    "Your password is stored, encrypted. This is the one broker where that is unavoidable: an MT5 login sends the password itself and the protocol issues no refresh token, so reconnecting after a restart or an idle timeout needs it again. It is encrypted with the same key that protects your AI provider keys, it is never written to a log, and no endpoint will give it back, the API reports only that it is 'set'.",
+    "An investor password is a good idea if you only want charts and position monitoring. It logs in and reads everything, and the broker refuses any order. Connect with read_only set and the app will tell you that plainly instead of letting an order fail at the gateway.",
+    "Get your trade server name right. It is the exact string in your MT5 terminal's login dialog, like Exness-MT5Real12 or FxPro-MT5 Demo. The right password on the wrong server looks exactly like a wrong password, because the server is the only thing that knows your account exists.",
+    "Live prices are pushed, not polled. The gateway streams ticks over the open socket, so charts and floating P/L update as the market moves rather than on a timer. MT5 pushes only ticks, never account updates, so floating profit is recomputed from the live tick against the position snapshot.",
+    "Sessions are opened on demand and closed when idle. The first call on an account pays for a login; after that the socket stays warm. An idle session is dropped after ten minutes and silently re-opened on your next call, so you will never be asked to reconnect because of it.",
+    "Which broker a call goes to is decided by the ACTIVE account on the Accounts page, not by which modules are installed. With an MT5 account active, /api/v1/* is MT5; switch the active account and the same endpoints answer from the other broker."
+  ],
+  "actions": [
+    {
+      "label": "Add a MetaTrader account",
+      "to": "/accounts",
+      "icon": "Plus"
+    },
+    {
+      "label": "Set risk parameters",
+      "to": "/risk-settings",
+      "icon": "ShieldCheck",
+      "primary": false
+    }
+  ]
+}
