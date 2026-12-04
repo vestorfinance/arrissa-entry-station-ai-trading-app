@@ -137,9 +137,12 @@ CONNECTION = {
                    "status": "/api/metatrader/connection?only=exness",
                    "disconnect": "/api/metatrader/disconnect?only=exness"},
     "blurb": "Exness trading API gateway for market data and trading.",
-    # The owner's Exness partner link: someone without an account opens one here.
-    "docs": "https://one.toexness.com/a/entrystati",
-    "docs_label": "Where to find these",
+    # Somebody without an Exness account opens one here (the owner's partner
+    # link): a button on the card while not connected, and a line at the top of
+    # the connect form, which is where someone with nothing to type finds out.
+    "signup_url": mt_store.EXNESS_SIGNUP,
+    "signup_label": "Open Exness account",
+    "signup_prompt": "Do not have an Exness account?",
     "fields": [
         {"key": "server", "label": "Exness server", "required": True, "type": "select",
          "placeholder": "Choose the server shown in your terminal",

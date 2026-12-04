@@ -532,6 +532,18 @@ function ConnectionForm({ type, conn, onClose, onSaved, onError }) {
           <span className="modal-title">{conn ? `Edit ${conn.name}` : `Connect ${type.name}`}</span>
         </div>
 
+        {/* Somebody opening this form without the account has nothing to type:
+            the way to get one belongs here, not only on the card behind it. */}
+        {!conn && type.signup_url && (
+          <div className="conn-signup">
+            <span>{type.signup_prompt || 'Do not have an account yet?'} Open one, then come
+              back and connect it here.</span>
+            <a className="btn btn--ghost btn--sm" href={type.signup_url} target="_blank" rel="noreferrer">
+              {type.signup_label || 'Open an account'} <ExternalLink size={12} />
+            </a>
+          </div>
+        )}
+
         <label className="field">
           <span className="field-label">Name</span>
           <input className="input" value={name} autoFocus

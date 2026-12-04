@@ -344,6 +344,17 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
               <Plug size={16} strokeWidth={1.9} />
               <span className="modal-title">{anyBroker ? 'Connect a MetaTrader account' : 'Connect your Exness MT5 account'}</span>
             </div>
+            {/* The way to get an account, for the broker picked (Exness carries
+                the owner's sign-up link; brokers without one show nothing). */}
+            {picked?.signup_url && (
+              <div className="conn-signup">
+                <span>Do not have {picked.name ? `an ${picked.name.split(' ')[0]}` : 'an'} account?
+                  Open one, then come back and connect it here.</span>
+                <a className="btn btn--ghost btn--sm" href={picked.signup_url} target="_blank" rel="noreferrer">
+                  Open {picked.name ? picked.name.split(' ')[0] : 'an'} account <ExternalLink size={12} />
+                </a>
+              </div>
+            )}
             <p className="card-sub" style={{ marginBottom: 12 }}>
               Use the account number, password and server from your MT5 terminal. The password
               is stored <strong>encrypted</strong>, MetaTrader has no session token, so it is

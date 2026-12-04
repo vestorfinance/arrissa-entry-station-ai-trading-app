@@ -115,6 +115,9 @@ def all_brokers() -> list[Broker]:
 # The broker this module is for. Every other broker needs the MT5 Gateway module
 # (`mt5-gateway`), which registers `metatrader:any-broker` while it is installed.
 EXNESS = "exness"
+# Where somebody without an Exness account opens one: the owner's partner link.
+# One copy, used by the Connections card and the Accounts page's connect form.
+EXNESS_SIGNUP = "https://one.toexness.com/boarding/sign-up/a/entrystati"
 
 
 def any_broker() -> bool:
@@ -166,6 +169,7 @@ def listing(user_id=None) -> list[dict]:
         "symbol_suffix": b.symbol_suffix,
         "desktop_setup_url": b.desktop_setup_url, "notes": b.notes,
         "imported": own.get(b.code) is not None,
+        "signup_url": EXNESS_SIGNUP if b.code == EXNESS else None,
     } for b in all_brokers() if usable(b.code, user_id, own)]
 
 

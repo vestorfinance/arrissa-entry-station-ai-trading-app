@@ -7003,6 +7003,14 @@ a.dv-card-title:hover { text-decoration: underline; }
    link would have to make it for them. */
 .conn-brokers { width: min(460px, calc(100vw - 32px)); }
 .conn-brokers-lead { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+/* "Do not have an account? Open one" at the top of a broker's connect form. */
+.conn-signup {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-bottom: 12px; padding: 12px 14px; border-radius: 14px;
+  background: var(--surface-2); color: var(--text-secondary);
+  font-size: 13px; line-height: 1.5;
+}
+.conn-signup .btn { flex-shrink: 0; }
 .conn-brokers-list { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; }
 .conn-broker {
   display: flex; align-items: center; gap: 10px;
