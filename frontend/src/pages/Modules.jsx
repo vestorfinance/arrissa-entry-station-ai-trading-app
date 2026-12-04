@@ -93,6 +93,7 @@ export default function Modules() {
   const [licence, setLicence] = useState('')
   const [showLicence, setShowLicence] = useState(false)
   const [query, setQuery] = useState('')
+  const [kind, setKind] = useState('all')          // all | free | paid
   const fileRef = useRef(null)
 
   const load = useCallback(() => {
@@ -218,10 +219,19 @@ export default function Modules() {
     || (data?.bundles || []).find((b) => b.id === id)?.name
     || id
   const q = query.trim().toLowerCase()
-  const shown = q
+  const searched = q
     ? mods.filter((m) => [m.name, m.id, m.tagline].some(
         (f) => String(f || '').toLowerCase().includes(q)))
     : mods
+  // Free or paid, by the same rule the price on each card follows: free is a
+  // price of 0; paid is a price, or coming with something that has to be
+  // bought. A module the store does not price is in "all" only.
+  const kindOf = (m) => (m.price_usd === 0 ? 'free'
+    : (m.price_usd > 0 || m.included_with) ? 'paid' : null)
+  const counts = { all: searched.length, free: 0, paid: 0 }
+  searched.forEach((m) => { const k = kindOf(m); if (k) counts[k] += 1 })
+  const shown = kind === 'all' ? searched : searched.filter((m) => kindOf(m) === kind)
+  const filtering = !!q || kind !== 'all'
 
   return (
     <DashboardLayout title="Module Store">
@@ -237,6 +247,17 @@ export default function Modules() {
             </button>
           )}
         </div>
+
+        {data && (
+          <div className="sched-filters">
+            {['all', 'free', 'paid'].map((k) => (
+              <button key={k} className={'pill sched-filter' + (kind === k ? ' sched-filter--active' : '')}
+                      onClick={() => setKind(k)}>
+                {k} ({counts[k]})
+              </button>
+            ))}
+          </div>
+        )}
 
         <input ref={fileRef} type="file" accept=".zip" hidden
                onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
@@ -377,7 +398,7 @@ export default function Modules() {
             price change anywhere cannot leave this quoting a stale saving. */}
         {(() => {
           const all = (data?.bundles || []).find((b) => b.all_access)
-          if (!all || !all.saving_usd) return null
+          if (!all || !all.saving_usd || kind === 'free') return null
           const missing = mods.filter((m) => m.price_usd !== 0 && !m.owned)
           if (!missing.length) return null
           return (
@@ -405,9 +426,11 @@ export default function Modules() {
 
         {!data && <Loader label="Reading the catalogue" />}
 
-        {data && q && shown.length === 0 && (
+        {data && filtering && shown.length === 0 && (
           <p className="muted" style={{ textAlign: 'center', padding: '18px 0' }}>
-            Nothing matches “{query}”.
+            {q
+              ? <>Nothing {kind === 'all' ? '' : `${kind} `}matches “{query}”.</>
+              : `No ${kind} modules.`}
           </p>
         )}
 
@@ -435,7 +458,7 @@ export default function Modules() {
 
         {data && (
           <p className="card-sub" style={{ textAlign: 'center' }}>
-            {q ? `${shown.length} of ${mods.length} shown · ` : ''}{running} of {mods.length} modules running
+            {filtering ? `${shown.length} of ${mods.length} shown · ` : ''}{running} of {mods.length} modules running
             <button className="btn btn--ghost btn--sm" style={{ marginLeft: 10 }} onClick={load}>
               <RefreshCw size={13} strokeWidth={1.9} /> Refresh
             </button>
