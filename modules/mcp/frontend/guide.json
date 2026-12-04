@@ -1,0 +1,85 @@
+{
+  "id": "mcp",
+  "nav": {
+    "label": "MCP Server",
+    "icon": "Plug",
+    "group": "modules",
+    "order": 95
+  },
+  "title": "MCP Server Guide",
+  "heading": "MCP: your own AI client, driving this instance",
+  "intro": [
+    "Everything this app can do goes through one place internally: the accounts, the market data, the modules you have bought, the analysis agents. MCP exposes that same set to software you already use, Claude Desktop, Claude Code, Cursor, or anything else that speaks the protocol.",
+    "It is the same toolset the assistant here uses, not a reduced copy of it: the core tools, every installed module's tools, Autopilot, and your own analysis agents. A module you have not installed contributes nothing; one you install tomorrow, or an agent you build, appears without any configuration, because the list is read at the moment a client asks for it."
+  ],
+  "sections": [
+    {
+      "id": "health",
+      "type": "status",
+      "title": "What is exposed",
+      "sub": "The tools an MCP client would see right now, from this instance.",
+      "icon": "Plug",
+      "endpoint": "/api/v1/mcp/health",
+      "refresh_seconds": 0,
+      "lead": "{tools} tools · protocol {protocol}",
+      "footer": "Tools that change an account are marked so your client can ask before using one. Add read_only=true to the URL and they are not offered at all."
+    },
+    {
+      "id": "connect",
+      "type": "steps",
+      "title": "Connecting a client",
+      "sub": "Your address and your key are already in these. Copy, paste, done.",
+      "icon": "Plug",
+      "steps": [
+        {
+          "title": "Claude Desktop",
+          "body": "Settings → Developer → Edit Config, then add this and restart Claude.",
+          "code": "{\n  \"mcpServers\": {\n    \"entrystation\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"mcp-remote\",\n        \"{origin}/api/v1/mcp\",\n        \"--header\",\n        \"Authorization: Bearer {api_key}\"\n      ]\n    }\n  }\n}"
+        },
+        {
+          "title": "Claude Code",
+          "body": "One command, from any directory.",
+          "code": "claude mcp add entrystation -- npx -y mcp-remote \\\n  {origin}/api/v1/mcp \\\n  --header \"Authorization: Bearer {api_key}\""
+        },
+        {
+          "title": "Cursor",
+          "body": "Settings → MCP → Add new server, with the same shape as Claude Desktop.",
+          "code": "{\n  \"mcpServers\": {\n    \"entrystation\": {\n      \"url\": \"{origin}/api/v1/mcp?api_key={api_key}\"\n    }\n  }\n}"
+        },
+        {
+          "title": "Start read-only",
+          "body": "Until you trust what your client does unprompted, add read_only=true to the URL. It then sees prices, positions and analysis, and cannot place or close anything.",
+          "code": "{origin}/api/v1/mcp?read_only=true"
+        }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "mcp",
+      "path": "/api/v1/mcp",
+      "method": "POST",
+      "title": "The MCP endpoint",
+      "desc": "JSON-RPC 2.0. Point your client at this URL with your API key. It answers initialize, tools/list and tools/call, which is everything a client needs.",
+      "params": [
+        {
+          "name": "api_key",
+          "required": false,
+          "desc": "Your EntryStation API key, if your client cannot send an Authorization header."
+        },
+        {
+          "name": "read_only",
+          "required": false,
+          "desc": "true to offer only the tools that read. Right for a client you are still experimenting with, nothing can place or close a trade."
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Your API key is the one from Settings. It is the same key the REST API uses; there is nothing new to create.",
+    "Every call runs as you. An MCP client sees your accounts and no one else's.",
+    "Anything that is not purely a read is marked as taking an action, so a client that asks first knows to ask. That covers trades, Autopilot, Telegram, images and analysis agents. Start with read_only=true: only the tools that read are offered, and a new tool counts as an action until it is known not to be.",
+    "An analysis agent uses the model you chose for agents and costs credits, the same as the Analysis API. Its answer says how many it used.",
+    "create_chart and create_visual send the picture itself to your client, along with a full address for it."
+  ]
+}

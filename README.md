@@ -41,6 +41,7 @@ Core boots with nothing. Every capability is a signed module you install or remo
 | **Truth Social** | Posts from watched accounts, labelled high or low market impact by an AI gate |
 | **Telegram** | Message yourself from an agent, and talk to your agent from your phone |
 | **Visuals** | Real price charts with the trade drawn on them |
+| **MCP Server** | Drive this instance from Claude Desktop, Claude Code or Cursor: every tool, over MCP. Free and installed from the start |
 
 The free modules install themselves on first start. The rest are bought from the store and arrive on
 their own: the instance asks what it owns, proves it is itself, and applies the licence.

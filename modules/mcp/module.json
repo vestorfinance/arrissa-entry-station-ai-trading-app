@@ -1,0 +1,16 @@
+{
+  "id": "mcp",
+  "name": "MCP Server",
+  "version": "1.1.1",
+  "edition": "free",
+  "price_usd": 0,
+  "icon": "Plug",
+  "group": "connect",
+  "tagline": "Drive this instance from Claude Desktop, Claude Code or Cursor. Every tool, over MCP.",
+  "requires": [],
+  "tone": "violet",
+  "provides": {
+    "setup": "backend.module:register",
+    "guide": "frontend/guide.json"
+  }
+}
