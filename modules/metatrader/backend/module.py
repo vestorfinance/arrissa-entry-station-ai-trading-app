@@ -136,9 +136,9 @@ CONNECTION = {
     "managed_by": {"connect": "/api/metatrader/connect",
                    "status": "/api/metatrader/connection?only=exness",
                    "disconnect": "/api/metatrader/disconnect?only=exness"},
-    "blurb": "Your Exness MT5 account, connected directly over the MT5 web protocol: "
-             "no browser and nothing to install. Other brokers need the MT5 Gateway module.",
-    "docs": "https://www.metatrader5.com/en/terminal/help/startworking/start_work",
+    "blurb": "Exness trading API gateway for market data and trading.",
+    # The owner's Exness partner link: someone without an account opens one here.
+    "docs": "https://one.toexness.com/a/entrystati",
     "docs_label": "Where to find these",
     "fields": [
         {"key": "server", "label": "Exness server", "required": True, "type": "select",
