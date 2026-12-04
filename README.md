@@ -35,8 +35,8 @@ Core boots with nothing. Every capability is a signed module you install or remo
 | **Exness MT5 Gateway** / **TradeLocker** | Live prices and candles, orders, positions, history: your own account, your own login, no browser. Both free and installed from the start |
 | **Economic Calendar** | Scheduled releases with the instruments each one moves, and the actual within seconds of the print |
 | **Market News** | TradingView and FXStreet, impact-scored and tagged to instruments |
-| **Retail Sentiment** | Myfxbook community positioning — where the crowd actually is, per instrument |
-| **Bond Yields** | Government yields mapped onto your instruments — the rate differential that drives an FX pair |
+| **Retail Sentiment** | Myfxbook community positioning: where the crowd actually is, per instrument. Free and installed from the start |
+| **Bond Yields** | Government yields mapped onto your instruments: the rate differential that drives an FX pair. Free and installed from the start |
 | **Fed Watch** | The market's own odds on the next Fed decision, from CME FedWatch |
 | **Truth Social** | Posts from watched accounts, labelled high or low market impact by an AI gate |
 | **Telegram** | Message yourself from an agent, and talk to your agent from your phone |

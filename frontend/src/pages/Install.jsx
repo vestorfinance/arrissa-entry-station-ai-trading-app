@@ -770,9 +770,10 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
             <h2><span className="ins-n">{after + 2}</span>Modules</h2>
             <p>
               The install ships with the free modules already on and working, including the
-              Exness MT5 Gateway for your Exness account and the MCP Server for Claude Desktop,
-              Claude Code or Cursor. Everything else: Fed Watch, Retail
-              Sentiment, Bond Yields, Truth Social, is bought from the store and arrives on its own.
+              Exness MT5 Gateway for your Exness account, the MCP Server for Claude Desktop,
+              Claude Code or Cursor, Retail Sentiment and Bond Yields. Everything else: Fed
+              Watch, Truth Social, and the MT5 Gateway for any other MT5 broker, is bought from
+              the store and arrives on its own.
             </p>
             <p>
               Press Buy inside your own Module Store rather than on the website. The link carries

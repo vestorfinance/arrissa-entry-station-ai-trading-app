@@ -204,6 +204,10 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
 
   const picked = brokers.find((b) => b.code === form.broker)
   const servers = picked?.servers || []
+  // The free Exness MT5 Gateway reaches Exness and nothing else; other brokers
+  // appear here only when the paid MT5 Gateway add-on is installed. So the card
+  // says "any broker" only when it can actually connect one.
+  const anyBroker = brokers.some((b) => b.code !== 'exness')
 
   function open() {
     const first = brokers[0]
@@ -258,10 +262,12 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
       <div className="card-head">
         <BrokerLogo broker="metatrader" size={26} />
         <div>
-          <h2 className="card-title">MetaTrader Gateway</h2>
+          <h2 className="card-title">{anyBroker ? 'MT5 Gateway' : 'Exness MT5 Gateway'}</h2>
           <p className="card-sub">
-            Connect any MetaTrader 5 account, Exness, FxPro and the rest speak the same
-            protocol. No browser, no app to install; charts and prices stream live.
+            {anyBroker
+              ? 'Connect a MetaTrader 5 account at any broker you have added. '
+              : 'Connect your Exness MT5 account directly. '}
+            No browser, no app to install; charts and prices stream live.
           </p>
         </div>
       </div>
@@ -274,7 +280,7 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
           </span>
           <span className="conn-actions">
             <button className="btn btn--primary btn--sm" onClick={open} disabled={!brokers.length}>
-              <Plus size={15} strokeWidth={2} /> Connect MetaTrader
+              <Plus size={15} strokeWidth={2} /> {anyBroker ? 'Connect MetaTrader' : 'Connect Exness MT5'}
             </button>
           </span>
         </div>
@@ -336,7 +342,7 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={doConnect}>
             <div className="modal-head">
               <Plug size={16} strokeWidth={1.9} />
-              <span className="modal-title">Connect a MetaTrader account</span>
+              <span className="modal-title">{anyBroker ? 'Connect a MetaTrader account' : 'Connect your Exness MT5 account'}</span>
             </div>
             <p className="card-sub" style={{ marginBottom: 12 }}>
               Use the account number, password and server from your MT5 terminal. The password

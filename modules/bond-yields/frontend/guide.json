@@ -1,0 +1,230 @@
+{
+  "id": "bond-yields",
+  "nav": {
+    "label": "Bond Yields",
+    "icon": "Percent",
+    "group": "analysis",
+    "order": 40
+  },
+  "title": "Bond Yields API Guide",
+  "heading": "Analysis: Government bond yields",
+  "intro": [
+    "Sovereign yields, and: more useful, which of your instruments each one moves. Ask for GBPUSD and you get UK gilts beside US treasuries: the rate differential that actually drives the pair. A metal returns the US real-yield proxies; an index returns its home curve.",
+    "Live tenors refresh every 15 minutes through the US session; the rest of the curve is the last daily close. Nothing is fetched at weekends, because nothing changes, and the freshness limit widens to say so rather than calling Friday's close stale."
+  ],
+  "sections": [
+    {
+      "id": "by-instrument",
+      "type": "table",
+      "title": "Yields that move an instrument",
+      "sub": "Type a symbol: GBPUSD, gold, nasdaq, to see only the sovereign yields that drive it.",
+      "icon": "Search",
+      "endpoint": "/api/v1/bonds",
+      "query": {
+        "lookback": 5
+      },
+      "inputs": [
+        {
+          "name": "symbol",
+          "label": "Instrument",
+          "default": "GBPUSD",
+          "placeholder": "GBPUSD"
+        }
+      ],
+      "submit": "Find yields",
+      "rows": "yields",
+      "lead": "{symbol} · {count} yield(s) · saved {age_seconds}s ago",
+      "empty": "No sovereign yield drives that instrument.",
+      "columns": [
+        {
+          "key": "name",
+          "label": "Instrument"
+        },
+        {
+          "key": "currency",
+          "label": "Ccy",
+          "format": "code"
+        },
+        {
+          "key": "tenor",
+          "label": "Tenor"
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "muted": true
+        },
+        {
+          "key": "last",
+          "label": "Last",
+          "format": "number",
+          "digits": 3
+        },
+        {
+          "key": "change",
+          "label": "Change",
+          "format": "signed",
+          "digits": 3,
+          "tone": "sign"
+        }
+      ]
+    },
+    {
+      "id": "all-yields",
+      "type": "table",
+      "title": "All tracked yields",
+      "sub": "The freshest saved snapshot, refreshed every 30 seconds.",
+      "icon": "Percent",
+      "endpoint": "/api/v1/bonds",
+      "query": {
+        "lookback": 2
+      },
+      "refresh_seconds": 30,
+      "rows": "yields",
+      "footer": "{count} yields · saved {age_seconds}s ago",
+      "status": {
+        "endpoint": "/api/v1/bonds/status",
+        "ok": "healthy",
+        "label_ok": "fetching",
+        "label_bad": "market closed or not fetching",
+        "error": "last_error"
+      },
+      "columns": [
+        {
+          "key": "name",
+          "label": "Instrument"
+        },
+        {
+          "key": "currency",
+          "label": "Ccy",
+          "format": "code"
+        },
+        {
+          "key": "tenor",
+          "label": "Tenor"
+        },
+        {
+          "key": "last",
+          "label": "Last",
+          "format": "number",
+          "digits": 3
+        },
+        {
+          "key": "change",
+          "label": "Change",
+          "format": "signed",
+          "digits": 3,
+          "tone": "sign"
+        },
+        {
+          "key": "affected_symbols",
+          "label": "Moves",
+          "format": "list",
+          "limit": 5,
+          "muted": true
+        }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "bonds",
+      "path": "/api/v1/bonds",
+      "title": "Yields that move an instrument",
+      "desc": "Government bond yields: US treasuries, Bunds, gilts, JGBs, read from the database. Pass `symbol` for ONLY the yields that move it: an FX pair returns both legs (GBPUSD → gilts + treasuries), a metal returns the US real-yield proxies, an index its home yields. Or filter directly by currency, tenor or kind. Each yield carries up to 30 recent bars.",
+      "params": [
+        {
+          "name": "symbol",
+          "example": "GBPUSD",
+          "level": "optional",
+          "desc": "Instrument whose driving yields you want. Forgiving: eur/usd, XAU, dax all resolve. Omit for everything tracked."
+        },
+        {
+          "name": "currency",
+          "example": "",
+          "level": "optional",
+          "desc": "Instead, filter by the yield's own currency, e.g. USD,GBP."
+        },
+        {
+          "name": "tenor",
+          "example": "",
+          "level": "optional",
+          "desc": "Filter by maturity, e.g. 10Y or 2Y,10Y."
+        },
+        {
+          "name": "kind",
+          "example": "",
+          "level": "optional",
+          "desc": "govbond (cash) or future."
+        },
+        {
+          "name": "lookback",
+          "example": "10",
+          "level": "optional",
+          "desc": "Recent bars each yield carries. Default 30, hard-capped at 30."
+        },
+        {
+          "name": "max_age_seconds",
+          "example": "",
+          "level": "optional",
+          "desc": "Override the freshness limit. The default already accounts for the market being shut."
+        },
+        {
+          "name": "pretend_date",
+          "example": "",
+          "level": "optional",
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+        },
+        {
+          "name": "pretend_time",
+          "example": "",
+          "level": "optional",
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
+        }
+      ],
+      "examples": [
+        {
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
+          "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
+          "params": {
+            "pretend_date": "2026-08-25",
+            "pretend_time": "13:12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bonds-tracked",
+      "path": "/api/v1/bonds/tracked",
+      "title": "Tracked yields",
+      "desc": "Every yield held, each with the tradable symbols its rates move.",
+      "params": []
+    },
+    {
+      "id": "bonds-status",
+      "path": "/api/v1/bonds/status",
+      "title": "Fetcher health",
+      "desc": "Is data still arriving? Last save, yields stored, the freshness limit that applies right now, and whether the market is even open for anything to change.",
+      "params": []
+    }
+  ],
+  "notes": [
+    "Crypto, oil, gas and the dollar index take the US curve. They are dollar-priced and re-priced by the US real yield, so refusing them would be a precision the market does not have.",
+    "A 503 means the snapshot is older than the limit that applies now, not that the endpoint is broken. Check /bonds/status before assuming the worst.",
+    "Any read here accepts pretend_date and pretend_time (UTC) and answers as of that moment: ?pretend_date=2026-08-25&pretend_time=13:12. Anything published later is hidden. Anything merely SCHEDULED for later survives with its actual blanked and pretend_pending set, the schedule was known in advance, the number was not. Responses carry X-Pretend-Time so a replay is never mistaken for the present."
+  ],
+  "actions": [
+    {
+      "label": "Use it in an agent",
+      "to": "/analysis-agents",
+      "icon": "Bot",
+      "primary": false
+    },
+    {
+      "label": "Module Store",
+      "to": "/modules",
+      "icon": "Puzzle",
+      "primary": false
+    }
+  ]
+}

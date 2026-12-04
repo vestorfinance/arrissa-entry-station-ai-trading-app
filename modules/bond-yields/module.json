@@ -1,0 +1,24 @@
+{
+  "id": "bond-yields",
+  "name": "Bond Yields",
+  "version": "1.0.5",
+  "edition": "free",
+  "description": "Government yields and the instruments they move, the rate differential that actually drives an FX pair.",
+  "requires": {
+    "core": ">=1.0"
+  },
+  "provides": {
+    "setup": "backend.module:register",
+    "guide": "frontend/guide.json",
+    "schema": "schema.sql"
+  },
+  "backfill": {
+    "tables": [
+      {
+        "table": "bond_yields",
+        "since": null
+      }
+    ],
+    "days": 0
+  }
+}

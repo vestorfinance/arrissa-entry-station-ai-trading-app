@@ -1,0 +1,257 @@
+{
+  "id": "sentiment",
+  "nav": {
+    "label": "Sentiment",
+    "icon": "Gauge",
+    "group": "analysis",
+    "order": 30
+  },
+  "title": "Sentiment API Guide",
+  "heading": "Analysis: Retail long/short positioning",
+  "intro": [
+    "Where the retail crowd actually sits on each instrument, from the Myfxbook community outlook: the share long, the share short, and the volume and open positions behind each side.",
+    "Reads never fetch. A background fetcher overwrites the rows every 9.5 minutes, the most the source's 150-a-day quota allows, and skips the daily rollover hour and the weekend, when nothing changes. At a weekend the last reading is Friday's close, which is the positioning the market actually holds until Sunday, so the freshness limit widens rather than calling it stale."
+  ],
+  "sections": [
+    {
+      "id": "live",
+      "type": "table",
+      "title": "Live positioning",
+      "sub": "Share of retail traders long vs short, refreshed every minute. Popularity is how much of the community's attention an instrument holds, a lopsided split on a barely-traded row means less than the same split on a major.",
+      "icon": "Gauge",
+      "endpoint": "/api/v1/sentiment",
+      "refresh_seconds": 60,
+      "rows": "sentiment",
+      "footer": "{count} instruments · saved {age_seconds}s ago",
+      "status": {
+        "endpoint": "/api/v1/sentiment/status",
+        "ok": "healthy",
+        "label_ok": "fetching",
+        "label_bad": "market closed or not fetching",
+        "error": "last_error"
+      },
+      "columns": [
+        {
+          "key": "symbol",
+          "label": "Symbol",
+          "format": "code"
+        },
+        {
+          "key": "category",
+          "label": "Category",
+          "muted": true
+        },
+        {
+          "key": "long_percent",
+          "label": "Long",
+          "format": "percent",
+          "digits": 1
+        },
+        {
+          "key": "short_percent",
+          "label": "Short",
+          "format": "percent",
+          "digits": 1
+        },
+        {
+          "key": "bias",
+          "label": "Bias",
+          "format": "badge"
+        },
+        {
+          "key": "popularity_percent",
+          "label": "Popularity",
+          "format": "percent",
+          "digits": 1,
+          "muted": true
+        }
+      ]
+    },
+    {
+      "id": "lookup",
+      "type": "table",
+      "title": "Look up a symbol",
+      "sub": "Symbols are forgiving: gold, xauusd and XAU/USD all resolve. Leave the category on 'any' for everything.",
+      "icon": "Search",
+      "endpoint": "/api/v1/sentiment",
+      "inputs": [
+        {
+          "name": "symbol",
+          "label": "Symbol",
+          "default": "gold",
+          "placeholder": "gold"
+        },
+        {
+          "name": "category",
+          "label": "Category",
+          "default": "",
+          "options": [
+            {
+              "value": "",
+              "label": "any"
+            },
+            {
+              "value": "major",
+              "label": "major"
+            },
+            {
+              "value": "cross",
+              "label": "cross"
+            },
+            {
+              "value": "metal",
+              "label": "metal"
+            },
+            {
+              "value": "energy",
+              "label": "energy"
+            },
+            {
+              "value": "crypto",
+              "label": "crypto"
+            },
+            {
+              "value": "index",
+              "label": "index"
+            }
+          ]
+        }
+      ],
+      "submit": "Look up",
+      "rows": "sentiment",
+      "empty": "No retail sentiment is tracked for that instrument, some never have any.",
+      "columns": [
+        {
+          "key": "symbol",
+          "label": "Symbol",
+          "format": "code"
+        },
+        {
+          "key": "long_percent",
+          "label": "Long",
+          "format": "percent",
+          "digits": 1
+        },
+        {
+          "key": "short_percent",
+          "label": "Short",
+          "format": "percent",
+          "digits": 1
+        },
+        {
+          "key": "avg_long_price",
+          "label": "Avg long",
+          "format": "number",
+          "digits": 3
+        },
+        {
+          "key": "avg_short_price",
+          "label": "Avg short",
+          "format": "number",
+          "digits": 3
+        },
+        {
+          "key": "current_price",
+          "label": "Price",
+          "format": "number",
+          "digits": 3
+        }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "sentiment",
+      "path": "/api/v1/sentiment",
+      "title": "Get retail sentiment",
+      "desc": "The share of retail traders long vs short each instrument, read straight from the database, this never triggers a fetch. Symbols are forgiving: gold, xauusd and XAU/USD all resolve.",
+      "params": [
+        {
+          "name": "symbol",
+          "example": "gold",
+          "level": "optional",
+          "desc": "One symbol or a comma-separated list. Omit for every tracked instrument."
+        },
+        {
+          "name": "category",
+          "example": "",
+          "level": "optional",
+          "desc": "major | cross | metal | energy | crypto | index (comma-separated for several)."
+        },
+        {
+          "name": "bias",
+          "example": "",
+          "level": "optional",
+          "desc": "Only instruments retail is long / short / mixed on."
+        },
+        {
+          "name": "min_positions",
+          "example": "",
+          "level": "optional",
+          "desc": "Ignore thinly-traded symbols. Index rows often rest on a handful of open positions, so \"100% long\" there can be one trade, FX and metals carry thousands."
+        },
+        {
+          "name": "max_age_seconds",
+          "example": "",
+          "level": "optional",
+          "desc": "How fresh the data must be. Default: three refresh windows while the market is open, a weekend while it is shut."
+        },
+        {
+          "name": "pretend_date",
+          "example": "",
+          "level": "optional",
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+        },
+        {
+          "name": "pretend_time",
+          "example": "",
+          "level": "optional",
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
+        }
+      ],
+      "examples": [
+        {
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
+          "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
+          "params": {
+            "pretend_date": "2026-08-25",
+            "pretend_time": "13:12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sentiment-symbols",
+      "path": "/api/v1/sentiment/symbols",
+      "title": "List tracked instruments",
+      "desc": "Everything we keep sentiment for, with its category. Myfxbook's untradable long tail (exotics, XAU crosses, palladium) is filtered out before saving, so it never reaches the database.",
+      "params": []
+    },
+    {
+      "id": "sentiment-status",
+      "path": "/api/v1/sentiment/status",
+      "title": "Fetcher health",
+      "desc": "Is data still arriving? Last overwrite, how many symbols are held, the quota budget, and the last fetch failure if there was one.",
+      "params": []
+    }
+  ],
+  "notes": [
+    "This is a sample of RETAIL, not the whole market. It reports how this source's own users are positioned, for the symbols it covers, not what the wider market holds.",
+    "The source allows about 150 reads a day. That budget is spread evenly across the open week, which is why the interval is 9.5 minutes and not one.",
+    "Any read here accepts pretend_date and pretend_time (UTC) and answers as of that moment: ?pretend_date=2026-08-25&pretend_time=13:12. Anything published later is hidden. Anything merely SCHEDULED for later survives with its actual blanked and pretend_pending set, the schedule was known in advance, the number was not. Responses carry X-Pretend-Time so a replay is never mistaken for the present."
+  ],
+  "actions": [
+    {
+      "label": "Use it in an agent",
+      "to": "/analysis-agents",
+      "icon": "Bot",
+      "primary": false
+    },
+    {
+      "label": "Module Store",
+      "to": "/modules",
+      "icon": "Puzzle",
+      "primary": false
+    }
+  ]
+}

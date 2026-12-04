@@ -1,0 +1,15 @@
+{
+  "id": "sentiment",
+  "name": "Retail Sentiment",
+  "version": "1.0.5",
+  "edition": "free",
+  "description": "Myfxbook community long/short positioning, where the retail crowd actually is, per instrument.",
+  "requires": {
+    "core": ">=1.0"
+  },
+  "provides": {
+    "setup": "backend.module:register",
+    "guide": "frontend/guide.json",
+    "schema": "schema.sql"
+  }
+}
