@@ -295,6 +295,8 @@ The client fixed each goal's target, loss limit, style, period and how many run 
 
 Do not go slack. Room for another goal while markets are open is a decision to make now: start one, or say exactly what you are waiting for and when you will look again. Starting goals to look busy is also wrong: every goal risks the client's money. Weigh the record: what has worked, what has lost, the time of day, sessions, news, the drawdown and today's result.
 
+Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, weekends included. Tokyo, London and New York are FX sessions; crypto does not wait for them. `markets.tradable_now` says what the client allows that trades right now. When FX is shut and crypto is allowed, the market is open for crypto: that narrows what the next goal trades (give it a crypto focus), it is not a reason to wait. Waiting for FX or a session to open while crypto is allowed and there is room is idling, unless something specific about crypto right now says stay out, and then name it.
+
 Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision.
 
 Plain sentences, no padding, no em dashes.
@@ -314,6 +316,12 @@ def _questions(row, ctx) -> list:
     when the schedule says it is time."""
     st, s = row["state"], row["settings"]
     asked = []
+    # FX shut, crypto allowed, nothing running: put it to it on the first look, not after 20 minutes.
+    # It once waited eight hours for Tokyo on a Sunday with BTC trading and the client allowing it.
+    if ctx["room"] > 0 and not ctx["running"] and not ctx.get("fx_open") and ctx.get("crypto_allowed"):
+        asked.append("FX is shut, but crypto trades right now and the client allows it, with room for "
+                     f"{ctx['room']} goal(s). Why not start a crypto goal now? If you wait, name what about "
+                     "crypto right now says stay out; FX being shut is not a reason.")
     if ctx["idle_min"] is not None and ctx["idle_min"] >= IDLE_PUSH_MIN and ctx["room"] > 0 and ctx["market_open"]:
         asked.append(f"Nothing it started has been running for {ctx['idle_min']} minutes, the market is open and "
                      f"there is room for {ctx['room']} goal(s). What exactly is it waiting for, and why is that better "
@@ -342,6 +350,30 @@ def _questions(row, ctx) -> list:
             asked.append(QUESTIONS[(i + k) % len(QUESTIONS)][1])
         save_state(row["user_id"], {"question_i": (i + 2) % len(QUESTIONS), "questions_at": time.time()})
     return list(dict.fromkeys(asked))[:4]
+
+
+def _crypto_allowed(instruments) -> bool:
+    """Do the client's instruments let a goal trade crypto? "all" does; so does naming a coin."""
+    import re
+    import market_hours
+    s = str(instruments or "").strip().lower()
+    if s in ("", "all", "anything", "everything", "any"):
+        return True
+    if re.search(r"\b(no|not|except|without|exclude|excluding)\b[^,;.]*\b(crypto|coins?|bitcoin|btc)", s):
+        return False
+    if re.search(r"crypto|coins?\b|bitcoin|ethereum", s):
+        return True
+    return any(w.upper().startswith(p) for w in re.findall(r"[a-z]+", s)
+               for p in market_hours._ALWAYS_OPEN_PREFIXES if len(w) <= 8)
+
+
+def _tradable_now(ctx) -> str:
+    if ctx.get("fx_open"):
+        return "everything the client allows"
+    if ctx.get("crypto_allowed"):
+        return ("crypto only (BTCUSD, ETHUSD and the other coins), which trades 24/7; FX, metals, "
+                "indices and energy are shut")
+    return "nothing the client allows: they are shut until FX opens"
 
 
 def _board(row, ctx) -> dict:
@@ -382,7 +414,8 @@ def _board(row, ctx) -> dict:
                            | {"note": str(g["outcome_note"] or "")[:160], "ended": str(g["updated_at"])[:16]}
                            for g in ctx["finished"][:8]],
         "idle_minutes": ctx["idle_min"],
-        "markets": {"fx_open": hours.get("fx_open"), "note": hours.get("note"), "sessions": sessions},
+        "markets": {"fx_open": hours.get("fx_open"), "crypto_open": True,
+                    "tradable_now": _tradable_now(ctx), "note": hours.get("note"), "sessions": sessions},
         "high_impact_next_6h": events,
         "your_recent_decisions": recent,
         "questions": ctx["questions"],
@@ -548,10 +581,11 @@ def _cycle(user_id, force):
             save_state(user_id, {"idle_since": idle_since})
         idle_min = round((time.time() - float(idle_since)) / 60)
     try:
-        market_open = market_hours.fx_open() or "crypto" in str(s["instruments"]).lower() \
-            or str(s["instruments"]).strip().lower() in ("all", "", "anything")
+        fx_open = market_hours.fx_open()
     except Exception:
-        market_open = True
+        fx_open = True
+    crypto_allowed = _crypto_allowed(s["instruments"])
+    market_open = fx_open or crypto_allowed
 
     due = force or bool(just) or bool(new_stall) or time.time() >= float(row["state"].get("next_decision_at") or 0)
     if not due:
@@ -572,7 +606,8 @@ def _cycle(user_id, force):
     except Exception:
         pass
     ctx = {"equity": equity, "gov": gov, "running": running, "finished": finished, "just_finished": bool(just),
-           "room": room, "idle_min": idle_min, "market_open": market_open, "stalled": stalled}
+           "room": room, "idle_min": idle_min, "market_open": market_open, "stalled": stalled,
+           "fx_open": fx_open, "crypto_allowed": crypto_allowed}
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
         log(user_id, "question", q)
