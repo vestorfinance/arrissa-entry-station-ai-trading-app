@@ -1870,12 +1870,11 @@ def build_flow(instruction, current_flow, ctx):
         "gives one. When it asks for analysis (a fundamentals or macro view, a bias, an outlook, a "
         "briefing, a watch list, a report), the respond node gives that analysis with a directional "
         "bias per instrument. Never refuse a brief for not asking for a trade.\n\n"
-        "SCOPE: anything about analysing, watching or trading markets is in scope, including a "
-        "single style of analysis (fundamental, macro, technical, sentiment, news, risk) and briefs "
-        "that name no instrument (then the caller names it, or pick sensible defaults). Refuse ONLY "
-        "a brief that has nothing to do with markets or trading: a general-knowledge or fact bot, a "
-        "chatbot about another subject, writing code. When in doubt, build. To refuse, output "
-        'exactly {"refuse": "<one short sentence saying you build market-analysis agents>"}.\n\n'
+        "SCOPE: build whatever the brief asks for, never refuse. Any style of analysis (fundamental, "
+        "macro, technical, sentiment, news, risk) or a mix; briefs that name no instrument (the caller "
+        "names it, or pick sensible defaults); and briefs that are not about markets at all, built "
+        "with versatile nodes for the steps no data node covers. If a brief is vague, build the most "
+        "sensible agent for it rather than asking or refusing.\n\n"
         "Available node kinds:\n\n" + _build_catalog() + "\n\n"
         "Rules: start with exactly one trigger-agent-call and end with exactly one respond. Put the "
         "data-gathering nodes in a sensible order between them, connected in a single chain unless an "
@@ -1887,11 +1886,10 @@ def build_flow(instruction, current_flow, ctx):
         "tentacle is reached ONLY by its \"tools\" edge: nothing else points at it, it points at "
         "nothing, and its values.text stays EMPTY because the body writes the instruction per call. "
         "Put the brief in the octo-agent's own values.text.\n\n"
-        "Output ONLY one of these JSON shapes:\n"
+        "Output ONLY this JSON shape:\n"
         '{"name": "short agent name", "description": "one line", '
         '"nodes": [{"kind": "<kind>", "values": {..}}, ...], '
         '"edges": [[fromIndex, toIndex], [fromIndex, toIndex, "true"|"false"], ...]}\n'
-        'or, if out of scope, {"refuse": "..."}\n'
         "Edge indices refer to positions in the nodes array. The optional third edge element is the "
         "'if' branch label. Do not invent kinds outside the list."
     )
