@@ -1,0 +1,24 @@
+{
+  "id": "truth-social",
+  "name": "Truth Social",
+  "version": "1.0.5",
+  "edition": "free",
+  "description": "Market-moving political posts, labelled high or low impact by an AI gate so callers can skip the noise.",
+  "requires": {
+    "core": ">=1.0"
+  },
+  "provides": {
+    "setup": "backend.module:register",
+    "guide": "frontend/guide.json",
+    "schema": "schema.sql"
+  },
+  "backfill": {
+    "tables": [
+      {
+        "table": "truth_posts",
+        "since": "posted_at"
+      }
+    ],
+    "days": 180
+  }
+}

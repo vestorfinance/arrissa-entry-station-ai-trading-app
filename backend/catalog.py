@@ -113,6 +113,27 @@ def _mark_seeded(ids) -> None:
         conn.commit()
 
 
+_HISTORY_DUE: list = []
+
+
+def backfill_bundled(log=print) -> None:
+    """History for the modules the install image already carried, queued by
+    install_free. Run after the modules have loaded, off the startup path: the
+    store can be slow or down, and the app must not wait on it. Never raises."""
+    import modules as module_system
+    while _HISTORY_DUE:
+        mid = _HISTORY_DUE.pop(0)
+        try:
+            spec = module_system.read_manifest(module_system.MODULES_DIR / mid).get("backfill") or {}
+            if not spec.get("tables"):
+                continue
+            got = backfill(mid, log=log)
+            if got.get("rows"):
+                log(f"[seed] {mid}: {got['rows']} historical row(s) from the store")
+        except Exception as e:
+            log(f"[seed] {mid}: history could not be fetched: {e}")
+
+
 def install_free(log=print) -> list:
     """Put every free module the store offers onto this instance. Returns what
     it did, and raises nothing: no network, a store that is down, or one module
@@ -138,6 +159,11 @@ def install_free(log=print) -> list:
             continue
         if (module_system.MODULES_DIR / mid).is_dir():
             added.append(mid)                     # present already: seeded, quietly
+            # The Docker image carries the bundled modules, so they land here and
+            # used to get no history at all: Truth Social and Fed Watch opened
+            # empty. Their tables do not exist until they load, so the fill is
+            # queued for after load_all (main.py), and runs once, like the seed.
+            _HISTORY_DUE.append(mid)
             continue
         if not m.get("deliverable"):
             log(f"[seed] {mid} is free but the store has no build of it yet")
@@ -468,9 +494,10 @@ def backfill(module_id: str, log=print) -> dict:
     if not tables:
         return {"rows": 0, "note": body.get("note") or "the store had nothing to send"}
 
+    import json
     import re
     ok = re.compile(r"^[a-z_][a-z0-9_]*$")
-    written = 0
+    written, failed, first_error = 0, 0, None
     with db.connect() as conn:
         for name, rows in tables.items():
             if not ok.match(name) or not rows:
@@ -485,17 +512,39 @@ def backfill(module_id: str, log=print) -> dict:
             # the local row always wins.
             sql = (f"INSERT INTO {name} ({collist}) VALUES ({marks}) "
                    f"ON CONFLICT DO NOTHING")
+            # A list column (text[]) arrives as JSON text, '["GBPUSD", ...]',
+            # which Postgres refuses as an array literal: every calendar event
+            # failed on its instruments. Such values go back to a list, which
+            # the driver sends as a real array.
+            arrays = {r["column_name"] for r in conn.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = %s AND data_type = 'ARRAY'", (name,)).fetchall()}
             for row in rows:
+                vals = []
+                for c in cols:
+                    v = row.get(c)
+                    if c in arrays and isinstance(v, str) and v.startswith("["):
+                        try:
+                            v = json.loads(v)
+                        except ValueError:
+                            pass
+                    vals.append(v)
+                # One malformed row must not cost the other 19,999. A savepoint
+                # per row: a plain rollback here undid every row before it too.
+                conn.execute("SAVEPOINT backfill_row")
                 try:
-                    conn.execute(sql, tuple(row.get(c) for c in cols))
-                    written += 1
-                except Exception:
-                    # One malformed row must not cost the other 19,999.
-                    conn.rollback()
-                    continue
+                    cur = conn.execute(sql, tuple(vals))
+                    conn.execute("RELEASE SAVEPOINT backfill_row")
+                    written += max(cur.rowcount or 0, 0)
+                except Exception as e:
+                    conn.execute("ROLLBACK TO SAVEPOINT backfill_row")
+                    failed += 1
+                    first_error = first_error or f"{name}: {type(e).__name__}: {str(e)[:200]}"
         conn.commit()
+    if failed:
+        log(f"[backfill] {module_id}: {failed} row(s) refused, first: {first_error}")
     log(f"[backfill] {module_id}: {written} row(s) from the store")
-    return {"rows": written}
+    return {"rows": written, "refused": failed}
 
 
 def download(module_id: str, dest_dir) -> Path:

@@ -27,7 +27,7 @@ const ENDPOINTS = [
     id: 'candles',
     path: '/api/v1/market/candles',
     title: 'Get candles',
-    desc: "OHLC price history straight off the live Exness session, oldest first. Nothing is cached: every call is live, so there is no staleness to worry about. Symbols are forgiving: gold, nasdaq, btc and cable all resolve against the account's own instrument list.",
+    desc: "OHLC price history straight off your active account's broker, oldest first. Nothing is cached: every call is live, so there is no staleness to worry about. Symbols are forgiving: gold, nasdaq, btc and cable all resolve against the account's own instrument list.",
     params: [
       { name: 'symbol', example: 'gold', level: R, desc: 'Instrument: a real symbol (XAUUSD) or a nickname (gold, nasdaq, cable).' },
       { name: 'timeframe', example: 'M15', level: O, desc: `One of ${TFS.join(', ')}, or the equivalent in minutes (15, 240…), or 1h / 4h / daily. Default M15.` },
@@ -92,8 +92,8 @@ export default function MarketDataGuide() {
           <div className="card-body">
             <h2 className="card-title">Analysis: Market data</h2>
             <p className="card-sub">
-              OHLC candles and live quotes read directly from the Exness session the trading engine
-              already holds open. Unlike the other analysis sources there is no fetcher and no
+              OHLC candles and live quotes read directly from the broker your active account is on
+              (Exness MT5 Gateway, MT5 Gateway or TradeLocker). Unlike the other analysis sources there is no fetcher and no
               database behind this: candles are always available at source, so every call goes
               live. Ask for an instrument, a timeframe and a count.
             </p>

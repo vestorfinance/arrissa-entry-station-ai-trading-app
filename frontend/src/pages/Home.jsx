@@ -325,7 +325,8 @@ export default function Home() {
   const mods = (store?.modules || []).filter((m) => m.id !== 'exness')
   const paid = mods.filter((m) => m.price_usd > 0)
   const free = mods.filter((m) => m.price_usd === 0)
-  const everything = (store?.bundles || []).find((b) => b.all_access)
+  // Only while it is on sale: over a single paid module it has no price.
+  const everything = (store?.bundles || []).find((b) => b.all_access && b.price_usd)
 
   // Arriving from another page at /#pricing. The browser cannot do this itself: the page
   // is drawn after it loads and scrolls inside its own container. Pricing appears when the

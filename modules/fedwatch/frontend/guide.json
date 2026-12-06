@@ -1,0 +1,213 @@
+{
+  "id": "fedwatch",
+  "nav": {
+    "label": "Fed Watch Tool",
+    "icon": "Landmark",
+    "group": "analysis",
+    "order": 20
+  },
+  "title": "Fed Watch API Guide",
+  "heading": "Analysis: CME FedWatch",
+  "intro": [
+    "The market's own odds on the next Fed decision, taken from CME FedWatch and stored as a running series. A background fetcher keeps it current; reads never fetch.",
+    "This is the macro backdrop for gold, the indices and every USD pair, when the odds move, those move with them."
+  ],
+  "endpoints": [
+    {
+      "id": "fedwatch",
+      "path": "/api/v1/fedwatch",
+      "title": "Current probabilities",
+      "desc": "The latest snapshot, or the one nearest a past moment. Fails with 503 rather than serving odds that are no longer live.",
+      "params": [
+        {
+          "name": "at",
+          "example": "",
+          "level": "optional",
+          "desc": "A past moment, e.g. 2026-08-01T14:00Z. Omit for the latest."
+        },
+        {
+          "name": "date",
+          "example": "",
+          "level": "optional",
+          "desc": "Date half of a past moment, if you prefer them separate."
+        },
+        {
+          "name": "time",
+          "example": "",
+          "level": "optional",
+          "desc": "Time half of a past moment."
+        },
+        {
+          "name": "window_minutes",
+          "example": "",
+          "level": "optional",
+          "desc": "How far either side of `at` to accept a snapshot."
+        },
+        {
+          "name": "max_age_seconds",
+          "example": "",
+          "level": "optional",
+          "desc": "How fresh the latest snapshot must be."
+        },
+        {
+          "name": "pretend_date",
+          "example": "",
+          "level": "optional",
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+        },
+        {
+          "name": "pretend_time",
+          "example": "",
+          "level": "optional",
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
+        }
+      ],
+      "examples": [
+        {
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
+          "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
+          "params": {
+            "pretend_date": "2026-08-25",
+            "pretend_time": "13:12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fedwatch-history",
+      "path": "/api/v1/fedwatch/history",
+      "title": "How the odds moved",
+      "desc": "The series over a window, what the market changed its mind about, and when.",
+      "params": [
+        {
+          "name": "minutes",
+          "example": "",
+          "level": "optional",
+          "desc": "The last N minutes."
+        },
+        {
+          "name": "hours",
+          "example": "6",
+          "level": "optional",
+          "desc": "The last N hours."
+        },
+        {
+          "name": "days",
+          "example": "",
+          "level": "optional",
+          "desc": "The last N days."
+        },
+        {
+          "name": "limit",
+          "example": "",
+          "level": "optional",
+          "desc": "How many snapshots to return. Left off with a range, it covers the whole window rather than truncating it, the older 200 default turned any window into the last few hours. `truncated` in the reply says whether anything was cut."
+        },
+        {
+          "name": "pretend_date",
+          "example": "",
+          "level": "optional",
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+        },
+        {
+          "name": "pretend_time",
+          "example": "",
+          "level": "optional",
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
+        },
+        {
+          "name": "range",
+          "example": "",
+          "level": "optional",
+          "desc": "last-<N>-<unit>last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years."
+        }
+      ],
+      "examples": [
+        {
+          "label": "By range: the last 3 days",
+          "hint": "last-<N>-<unit> works on every data API that is a time window. A snapshot is written about every 90 seconds, so a multi-day range returns thousands of rows, the reply carries `available`, `limit` and `truncated` so a capped answer always says so.",
+          "params": {
+            "range": "last-3-days",
+            "hours": "",
+            "minutes": "",
+            "days": ""
+          }
+        },
+        {
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
+          "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
+          "params": {
+            "pretend_date": "2026-08-25",
+            "pretend_time": "13:12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fedwatch-status",
+      "path": "/api/v1/fedwatch/status",
+      "title": "Fetcher health",
+      "desc": "Is data still arriving? Last fetch, how many snapshots are held, and the last failure.",
+      "params": []
+    }
+  ],
+  "sections": [
+    {
+      "id": "odds",
+      "type": "table",
+      "title": "The market's odds on the next decision",
+      "sub": "Each possible target rate and the probability the market assigns it, now, and how that compares with a day, a week and a month ago.",
+      "icon": "Landmark",
+      "endpoint": "/api/v1/fedwatch",
+      "refresh_seconds": 120,
+      "rows": "distribution",
+      "lead": "Next meeting {next_meeting} · current target {current_target_rate_bps} bps · as of {as_of}",
+      "footer": "snapshot {snapshot_id} · fetched {age_seconds}s ago",
+      "status": {
+        "endpoint": "/api/v1/fedwatch/status",
+        "ok": "healthy",
+        "label_ok": "fetching",
+        "label_bad": "not fetching",
+        "error": "last_error"
+      },
+      "columns": [
+        {
+          "key": "target_rate_bps",
+          "label": "Target (bps)",
+          "format": "code"
+        },
+        {
+          "key": "now",
+          "label": "Now",
+          "format": "percent",
+          "digits": 1,
+          "tone": "none"
+        },
+        {
+          "key": "is_current",
+          "label": "Current",
+          "muted": true
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "This is the market's opinion, not a forecast of ours. It is priced from Fed funds futures, which is why it moves the moment a print lands rather than when a commentator writes about it.",
+    "The odds are the macro backdrop for gold, the indices and every USD pair, when they move, those move with them.",
+    "Any read here accepts pretend_date and pretend_time (UTC) and answers as of that moment: ?pretend_date=2026-08-25&pretend_time=13:12. Anything published later is hidden. Anything merely SCHEDULED for later survives with its actual blanked and pretend_pending set, the schedule was known in advance, the number was not. Responses carry X-Pretend-Time so a replay is never mistaken for the present."
+  ],
+  "actions": [
+    {
+      "label": "Use it in an agent",
+      "to": "/analysis-agents",
+      "icon": "Bot",
+      "primary": false
+    },
+    {
+      "label": "Module Store",
+      "to": "/modules",
+      "icon": "Puzzle",
+      "primary": false
+    }
+  ]
+}

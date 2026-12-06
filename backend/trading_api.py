@@ -125,7 +125,7 @@ def api_user(api_key: str):
             raise HTTPException(401, "Invalid or revoked api_key")
         conn.execute("UPDATE api_keys SET last_used_at = now() WHERE id = %s", (row["id"],))
         conn.commit()
-    # every action runs on THIS user's own Exness session + active account
+    # every action runs on THIS user's own active account, whichever broker it is on
     import user_session
     user_session.bind(row["user_id"])   # sets session AND active account (no hardcoded fallback)
     return row
@@ -218,7 +218,11 @@ def symbol_details(api_key: str = Query(...), symbol: str = Query(...)):
     account's open positions and pending orders on it."""
     api_user(api_key)
     t = trader()
-    sym = symbol.upper()
+    # The same forgiving lookup as market data and the assistant: XAUUSD finds
+    # Exness's XAUUSDm, 'gold' finds gold. An exact match only, as this was,
+    # answered "Unknown symbol: XAUUSD" on every broker that suffixes names.
+    import agent
+    sym = str(agent._resolve_symbol(t, symbol) or symbol).upper()
     instrument = next((i for i in t.instruments() if i.get("symbol", "").upper() == sym), None)
     if not instrument:
         raise HTTPException(404, f"Unknown symbol: {symbol}")
@@ -1100,7 +1104,7 @@ def market_candles(
     end: str = Query(None),          # walk back from a past moment instead of now
     account: int = Query(None),      # read them through THIS account (default: the active one)
 ):
-    """OHLC candles straight off the live Exness session, oldest first.
+    """OHLC candles straight off the active account's broker, oldest first.
 
     `symbol` is forgiving: `gold`, `nasdaq`, `btc` and `cable` resolve against the
     account's own instrument list. Nothing is cached; every call is live.

@@ -1,6 +1,7 @@
 """
-Market data: OHLC candles and live prices straight off the Exness session the
-trading engine already holds open.
+Market data: OHLC candles and live prices straight off the broker connection
+the trading engine already holds open (the active account's broker: Exness MT5
+Gateway, MT5 Gateway or TradeLocker).
 
 This one deliberately does NOT cache into Postgres, candles are always
 available from the source, are large, and go stale the moment they're stored.

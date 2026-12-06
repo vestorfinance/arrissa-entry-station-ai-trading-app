@@ -277,7 +277,11 @@ def _collect(tables, window, module_id):
             if room == 0:
                 break
             if since and window:
-                sql = (f"SELECT * FROM {name} WHERE {since} > now() - interval '%s days' "
+                # make_interval, not interval '%s days': the driver binds
+                # parameters server-side, so a placeholder inside a quoted
+                # literal is never filled in, and Postgres read '$1 days' as ONE
+                # day. Every module's "180 days of history" was the last day.
+                sql = (f"SELECT * FROM {name} WHERE {since} > now() - make_interval(days => %s) "
                        f"ORDER BY {since} DESC LIMIT %s")
                 args = (window, room)
             else:
@@ -866,6 +870,8 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     usd, grants = _priced(product)
     if not grants:
         raise HTTPException(404, f"No module or bundle called {product!r}")
+    if usd is None:
+        raise HTTPException(400, f"{product} is not on sale on its own right now.")
     if not usd:
         raise HTTPException(400, f"{product} is free: install it without paying.")
 

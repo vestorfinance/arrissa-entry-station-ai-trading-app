@@ -37,14 +37,14 @@ Core boots with nothing. Every capability is a signed module you install or remo
 | **Market News** | TradingView and FXStreet, impact-scored and tagged to instruments |
 | **Retail Sentiment** | Myfxbook community positioning: where the crowd actually is, per instrument. Free and installed from the start |
 | **Bond Yields** | Government yields mapped onto your instruments: the rate differential that drives an FX pair. Free and installed from the start |
-| **Fed Watch** | The market's own odds on the next Fed decision, from CME FedWatch |
-| **Truth Social** | Posts from watched accounts, labelled high or low market impact by an AI gate |
+| **Fed Watch** | The market's own odds on the next Fed decision, from CME FedWatch. Free and installed from the start |
+| **Truth Social** | Posts from watched accounts, labelled high or low market impact by an AI gate. Free and installed from the start |
 | **Telegram** | Message yourself from an agent, and talk to your agent from your phone |
 | **Visuals** | Real price charts with the trade drawn on them |
 | **MCP Server** | Drive this instance from Claude Desktop, Claude Code or Cursor: every tool, over MCP. Free and installed from the start |
 
-The free modules install themselves on first start. The rest are bought from the store and arrive on
-their own: the instance asks what it owns, proves it is itself, and applies the licence.
+The free modules install themselves on first start. The one paid module, the MT5 Gateway for any other
+MT5 broker, is bought from the store and arrives on its own: the instance asks what it owns, proves it is itself, and applies the licence.
 
 ## Bring your own model
 

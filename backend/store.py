@@ -249,6 +249,20 @@ def bundles() -> list:
         if b.get("all_access"):
             b["includes"] = sorted(
                 mid for mid, m in mods.items() if (m.get("price_usd") or 0) > 0)
+            # "Everything" over ONE paid module is that module at a discount:
+            # with only the MT5 Gateway priced, it would sell the $69 module for
+            # $55 and quietly undercut the owner's own price. So it stops being
+            # SOLD (no price: checkout, Paystack plans and every page skip it)
+            # but stays LISTED, because licences already naming it must keep
+            # opening what it contains.
+            if len(b["includes"]) < 2:
+                b["price_usd"] = None
+                b.pop("discount_pct", None)
+                b["full_price_usd"] = None
+                b.pop("saving_usd", None)
+                b["on_sale"] = False
+                out.append(b)
+                continue
         # A member may be a module or another bundle, an all-access tier
         # contains the packs as well as the singles, and the full price has to
         # count each product once, at what it actually sells for.

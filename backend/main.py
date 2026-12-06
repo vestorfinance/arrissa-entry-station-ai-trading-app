@@ -59,11 +59,26 @@ import brokers as _brokers
 
 @app.exception_handler(_brokers.SessionExpired)
 def _session_expired_handler(request, exc):
+    # The broker's own words when it gave any. A fixed "your session has
+    # expired, reconnect" used to replace them, so a gateway that was already
+    # reconnecting by itself, or a market that was simply closed, sent people to
+    # reconnect an account that was fine. The code is not named after one broker
+    # either: every broker raises this.
+    reason = str(exc).strip()
     return JSONResponse(
         status_code=401,
-        content={"detail": "Your broker session has expired. Please reconnect your account.",
-                 "code": "exness_session_expired"},
+        content={"detail": reason or "Your broker session has expired. Please reconnect your account.",
+                 "code": "broker_session_expired"},
     )
+
+
+@app.exception_handler(ValueError)
+def _value_error_handler(request, exc):
+    # A broker adapter says "that symbol is not tradable here" or "volume below
+    # the minimum" with a ValueError. Unhandled, that was a bare "Internal Server
+    # Error" page, which an API caller cannot parse and a guide's Run button
+    # showed as a crash. It is a bad request, in the adapter's own words.
+    return JSONResponse(status_code=400, content={"detail": str(exc), "code": "bad_request"})
 
 
 # The same courtesy for a failure the BROKER raises. An upstream HTTP error is
@@ -108,7 +123,7 @@ if _UpstreamHTTPError is not None:
                 status_code=401,
                 content={"detail": "Your broker rejected this request's session. "
                                    "Please reconnect your account.",
-                         "code": "exness_session_expired"})
+                         "code": "broker_session_expired"})
         return JSONResponse(
             status_code=502,
             content={"detail": f"The broker's API answered HTTP {status or 'error'}. "
@@ -215,6 +230,18 @@ try:
     module_system.load_all()
 except Exception as _e:                     # one bad module must never stop the app
     print(f"[modules] the module system itself failed: {_e!r}", flush=True)
+
+# History for bundled modules, now that their tables exist. In the background:
+# it is a network call to the store, and startup never waits on the network.
+try:
+    import edition
+    if edition.is_community():
+        import threading
+        import catalog as _catalog
+        threading.Thread(target=_catalog.backfill_bundled, daemon=True,
+                         name="bundled-history").start()
+except Exception as _e:
+    print(f"[seed] bundled module history was not started: {_e!r}", flush=True)
 
 # Hand the live app over. This mounts everything registered so far AND lets a
 # module mounted later: enabled from the Modules page, serve immediately,

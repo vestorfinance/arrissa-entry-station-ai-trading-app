@@ -381,8 +381,18 @@ def _resolve_symbol(t, name):
         intl = (i.get("international") or "").upper().replace("/", "")
         if any(term in sym or term in intl for term in terms):
             matches.append(i["symbol"])
-    if matches:   # prefer the canonical one: shortest, USD-quoted first
-        matches.sort(key=lambda s: (len(s), 0 if s.upper().endswith("USD") else 1))
+    if matches:
+        # Prefer the canonical one, judged on the symbol's CORE: brokers add a
+        # suffix (Exness XAUUSDm, XM XAUUSD#), so "ends with USD" never held for
+        # them and 'gold' could land on BTCXAUm, bitcoin priced in gold, by list
+        # order. Starts with the asked-for name first, then USD-quoted, then
+        # shortest.
+        def core(s):
+            m = re.match(r"[A-Z0-9]+", s)
+            return m.group(0) if m else s.upper()
+        matches.sort(key=lambda s: (0 if any(core(s).startswith(term) for term in terms) else 1,
+                                    0 if core(s).endswith("USD") else 1,
+                                    len(core(s)), len(s)))
         return matches[0]
     return name
 

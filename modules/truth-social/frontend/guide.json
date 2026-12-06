@@ -1,0 +1,220 @@
+{
+  "id": "truth-social",
+  "nav": {
+    "label": "Truth Social Scrapper",
+    "icon": "Megaphone",
+    "group": "analysis",
+    "order": 60
+  },
+  "title": "Truth Social API Guide",
+  "heading": "Analysis: Truth Social",
+  "intro": [
+    "Posts from watched accounts, stored as they appear and labelled high or low market impact by an AI gate, each post exactly once, so the labelling costs nothing to read.",
+    "Ask for impact=high and you get only what moved markets: tariffs, the Fed, oil, geopolitics."
+  ],
+  "endpoints": [
+    {
+      "id": "truth-posts",
+      "path": "/api/v1/truth/posts",
+      "title": "Recent posts",
+      "desc": "A user's posts in a window. Watched users come from the database; anyone else is fetched on demand.",
+      "params": [
+        {
+          "name": "user",
+          "example": "trump",
+          "level": "optional",
+          "desc": "Handle or name. Defaults to Trump, who is always watched."
+        },
+        {
+          "name": "hours",
+          "example": "24",
+          "level": "optional",
+          "desc": "The last N hours."
+        },
+        {
+          "name": "days",
+          "example": "",
+          "level": "optional",
+          "desc": "The last N days."
+        },
+        {
+          "name": "range",
+          "example": "",
+          "level": "optional",
+          "desc": "Named preset (today, yesterday, this_week) or last-<N>-<unit>last-30-minutes, last-6-hours, last-3-days, last-2-weeks, last-6-months, last-1-years. Months and years are 30 and 365 days; use since/until when the boundary must be exact."
+        },
+        {
+          "name": "impact",
+          "example": "high",
+          "level": "optional",
+          "desc": "high = market-moving only. Each post carries impact and impact_reason."
+        },
+        {
+          "name": "limit",
+          "example": "",
+          "level": "optional",
+          "desc": "Cap the number returned."
+        },
+        {
+          "name": "pretend_date",
+          "example": "",
+          "level": "optional",
+          "desc": "Answer as if the request were made on this UTC date, e.g. ?pretend_date=2026-08-25&pretend_time=13:12. For backtests and agent reruns that must not see the outcome. Left off, you get the present."
+        },
+        {
+          "name": "pretend_time",
+          "example": "",
+          "level": "optional",
+          "desc": "UTC time of day to pair with pretend_date, e.g. 13:12. Omitted, the moment is midnight, not the whole day."
+        }
+      ],
+      "examples": [
+        {
+          "label": "By range: the last 6 hours",
+          "hint": "last-<N>-<unit> works on every data API: seconds, minutes, hours, days, weeks, months or years.",
+          "params": {
+            "range": "last-6-hours",
+            "hours": "",
+            "days": ""
+          }
+        },
+        {
+          "label": "Point in time: as of 25 Aug 2026, 13:12 UTC",
+          "hint": "Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked and pretend_pending set.",
+          "params": {
+            "pretend_date": "2026-08-25",
+            "pretend_time": "13:12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "truth-users",
+      "path": "/api/v1/truth/users",
+      "title": "Watched accounts",
+      "desc": "Who is being listened to continuously.",
+      "params": []
+    },
+    {
+      "id": "truth-watch",
+      "path": "/api/v1/truth/watch",
+      "title": "Start watching someone",
+      "desc": "Add an account to the listener so its posts are stored as they appear.",
+      "params": [
+        {
+          "name": "user",
+          "example": "trump",
+          "level": "required",
+          "desc": "Handle to start watching."
+        }
+      ]
+    },
+    {
+      "id": "truth-unwatch",
+      "path": "/api/v1/truth/unwatch",
+      "title": "Stop watching",
+      "params": [
+        {
+          "name": "user",
+          "example": "",
+          "level": "required",
+          "desc": "Handle to stop watching."
+        }
+      ],
+      "desc": "Remove an account from the listener."
+    }
+  ],
+  "sections": [
+    {
+      "id": "recent",
+      "type": "list",
+      "title": "Recent posts",
+      "sub": "Watched accounts, newest first. The impact label is set once per post by an AI gate, so reading it costs nothing.",
+      "icon": "Megaphone",
+      "endpoint": "/api/v1/truth/posts",
+      "query": {
+        "hours": 48,
+        "limit": 10
+      },
+      "refresh_seconds": 120,
+      "rows": "posts",
+      "lead": "{display_name} · {count} post(s)",
+      "empty": "Nothing posted in that window.",
+      "item": {
+        "title": "{content}",
+        "badge": "{impact}",
+        "meta": "{datetime} · @{handle}",
+        "body": "{impact_reason}"
+      }
+    },
+    {
+      "id": "lookup",
+      "type": "list",
+      "title": "Look up an account",
+      "sub": "Anyone, not just the watched accounts, someone unwatched is fetched on demand.",
+      "icon": "Search",
+      "endpoint": "/api/v1/truth/posts",
+      "query": {
+        "limit": 10
+      },
+      "inputs": [
+        {
+          "name": "user",
+          "label": "Account",
+          "default": "trump",
+          "placeholder": "trump"
+        },
+        {
+          "name": "hours",
+          "label": "Last N hours",
+          "default": "24",
+          "placeholder": "24"
+        },
+        {
+          "name": "impact",
+          "label": "Impact",
+          "default": "",
+          "options": [
+            {
+              "value": "",
+              "label": "any"
+            },
+            {
+              "value": "high",
+              "label": "market-moving only"
+            }
+          ]
+        }
+      ],
+      "submit": "Fetch posts",
+      "rows": "posts",
+      "lead": "{display_name} · {count} post(s)",
+      "empty": "Nothing in that window.",
+      "item": {
+        "title": "{content}",
+        "badge": "{impact}",
+        "meta": "{datetime} · @{handle}",
+        "body": "{impact_reason}"
+      }
+    }
+  ],
+  "notes": [
+    "Each post is labelled exactly once, when it first appears. A quiet day therefore costs no AI credits at all, there is nothing new to label.",
+    "impact=high is the filter worth using: tariffs, the Fed, oil and geopolitics, without the rest.",
+    "Any read here accepts pretend_date and pretend_time (UTC) and answers as of that moment: ?pretend_date=2026-08-25&pretend_time=13:12. Anything published later is hidden. Anything merely SCHEDULED for later survives with its actual blanked and pretend_pending set, the schedule was known in advance, the number was not. Responses carry X-Pretend-Time so a replay is never mistaken for the present."
+  ],
+  "actions": [
+    {
+      "label": "Use it in an agent",
+      "to": "/analysis-agents",
+      "icon": "Bot",
+      "primary": false
+    },
+    {
+      "label": "Module Store",
+      "to": "/modules",
+      "icon": "Puzzle",
+      "primary": false
+    }
+  ]
+}

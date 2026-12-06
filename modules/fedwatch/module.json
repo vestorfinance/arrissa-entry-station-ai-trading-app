@@ -1,0 +1,24 @@
+{
+  "id": "fedwatch",
+  "name": "Fed Watch Tool",
+  "version": "1.0.3",
+  "edition": "free",
+  "description": "CME FedWatch rate-cut probabilities, the market's own odds on the next Fed decision, refreshed continuously.",
+  "requires": {
+    "core": ">=1.0"
+  },
+  "provides": {
+    "setup": "backend.module:register",
+    "guide": "frontend/guide.json",
+    "schema": "schema.sql"
+  },
+  "backfill": {
+    "tables": [
+      {
+        "table": "fedwatch_snapshots",
+        "since": "fetched_at"
+      }
+    ],
+    "days": 180
+  }
+}

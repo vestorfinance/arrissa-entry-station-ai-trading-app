@@ -41,6 +41,16 @@ _TF_BY_MIN = {
 }
 
 _FX = re.compile(r"^[A-Z]{6}$")
+# Currencies, so a six-letter name is only a pair when both halves are money
+# (SNXUSD is six letters and a coin).
+_FIAT = set("""USD EUR GBP JPY CHF AUD NZD CAD SEK NOK DKK PLN TRY ZAR MXN SGD HKD ILS CNH
+CNY CZK HUF RON BGN HRK ISK RUB RUR UAH INR IDR KRW MYR PHP THB TWD VND PKR BDT LKR NPR AED
+SAR QAR KWD BHD OMR JOD IQD LBP SYP EGP MAD DZD TND NGN GHS KES UGX MZN AOA XOF BWP ARS BRL
+CLP COP BOB GTQ HNL AMD AZN GEL KZT KGS TJS TMT UZS BND VUV""".split())
+# Index names that do not follow the region-plus-number pattern.
+_INDICES = {"USTEC", "NAS100", "US100", "US30", "US500", "SPX", "NDX", "DXY", "STOXX50",
+            "JP225", "UK100", "DE30", "DE40", "GER30", "GER40", "FR40", "AUS200", "HK50",
+            "IN50", "CHINA50", "VIX"}
 
 # The latest epoch second MT5 can carry. Every timestamp in this protocol is a
 # signed 32-bit int (cmd 5 and cmd 11 both pack with '<i'), so anything larger
@@ -97,13 +107,29 @@ def _categorize(symbol: str, path: str, description: str = "") -> str:
                         ("equit", "stocks"), ("bond", "bonds"), ("etf", "etfs")):
         if needle in p:
             return cat
-    s = (symbol or "").upper()
-    if s.startswith(("XAU", "XAG", "XPT", "XPD")):
+    # The symbol's own shape. Brokers decorate names (Exness: EURUSDm, XM:
+    # EURUSD#, contract variants: US30_x10m), so read the CORE: the leading run
+    # of capitals and digits. Reading the whole name filed every Exness pair,
+    # index and share under "other", because EURUSDM is not six letters.
+    m = re.match(r"[A-Z0-9]+", symbol or "")
+    s = m.group(0) if m else (symbol or "").upper()
+    if s.startswith(("XAU", "XAG", "XPT", "XPD", "XAL", "XCU", "XNI", "XPB", "XZN")):
         return "metals"
-    if s.startswith(("BTC", "ETH", "XRP", "LTC", "SOL", "DOGE", "ADA")):
+    if s.startswith(("XNG", "XBR", "XTI", "USOIL", "UKOIL", "WTI", "BRENT", "NGAS")):
+        return "energies"
+    if s in _INDICES or s.rstrip("0123456789") in ("US", "DE", "GER", "UK", "JP", "FR", "AUS",
+                                                    "HK", "IN", "STOXX", "ES", "IT", "CHINA"):
+        return "indices"
+    if s.startswith(("BTC", "ETH", "XRP", "LTC", "SOL", "DOGE", "ADA", "MBT")):
         return "crypto"
-    if _FX.match(s):
+    if _FX.match(s) and s[:3] in _FIAT and s[3:] in _FIAT:
         return "forex"
+    # A coin quoted in a currency: SNXUSD, 1INCHUSD, AAVEUSD.
+    for q in ("USDT", "USD"):
+        if s.endswith(q) and len(s) > len(q) and s[:-len(q)] not in _FIAT:
+            return "crypto"
+    if s.isalpha() and len(s) <= 5:
+        return "stocks"                   # AAPL, TSLA, C, BA: a share's ticker
     return "other"
 
 
@@ -250,13 +276,30 @@ class MetaTraderTrader(TraderBase):
     # ── prices ─────────────────────────────────────────────────────────────────
     def price(self, symbol: str, side: str = "bid") -> float:
         name = self.resolve(symbol)
+        want_ask = str(side).lower() == "ask"
         prices = self._run(lambda c: c.live_prices([name], wait=2.0))
         pair = (prices or {}).get(name)
-        if not pair:
-            raise core_brokers.SessionExpired(
-                f"No live price for {name} yet: the market may be closed.")
-        bid, ask = pair
-        return float(ask if str(side).lower() == "ask" else bid)
+        if pair:
+            bid, ask = pair
+            return float(ask if want_ask else bid)
+        # No tick: the market is closed (a weekend, a holiday) or the symbol is
+        # quiet. The price is still the last one it traded at, which is what a
+        # terminal shows: the last one-minute bar's close (MT5 bars are the bid),
+        # plus the spread that bar recorded for the ask.
+        #
+        # This used to raise SessionExpired, so every weekend price, quote and
+        # calculator answered "your session has expired, reconnect", which no
+        # reconnect could fix.
+        bars = self._run(lambda c: c.get_bars(name, _tf_string(1), count=1), timeout=30)
+        if bars:
+            b = bars[-1]
+            bid = float(b["close"])
+            if not want_ask:
+                return bid
+            digits = int((self._symbol_table().get(name) or {}).get("digits") or 5)
+            return round(bid + int(b.get("spread") or 0) * 10 ** -digits, digits)
+        raise ValueError(f"No price for {name}: no live tick and no recent bars. "
+                         "The market may be closed.")
 
     # ── account ────────────────────────────────────────────────────────────────
     def balance(self) -> dict:
