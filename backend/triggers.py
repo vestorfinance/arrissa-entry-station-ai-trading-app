@@ -41,7 +41,8 @@ def _fmt(cond, above, value, symbol):
         what = f"total open profit on {symbol}"
     if cond == "trade_profit" and symbol:
         what = f"a {symbol} trade's profit"
-    return f"{what} {'reaches' if above else 'falls to'} {value:g} {'or more' if above else 'or less'}"
+    num = f"{value:,.5f}".rstrip("0").rstrip(".")      # 10, 3,700.5, 1,000,000: never 1e+06
+    return f"{what} {'reaches' if above else 'falls to'} {num} {'or more' if above else 'or less'}"
 
 
 def create(user_id, *, account, condition, value, above=True, symbol=None,
