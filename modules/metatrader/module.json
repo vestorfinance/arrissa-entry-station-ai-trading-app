@@ -1,7 +1,7 @@
 {
   "id": "metatrader",
   "name": "Exness MT5 Gateway",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "edition": "free",
   "description": "Exness trading API gateway for market data and trading.",
   "requires": {

@@ -24,7 +24,17 @@ import db
 
 import contextvars
 
+import brokers as _brokers
+
 router = APIRouter(prefix="/api/v1")
+
+# Errors that already carry their own HTTP answer. The calculators and order
+# placement wrap their work in `except Exception: 400`, which flattened these
+# too: a broker that failed to log in came back as "bad request" from the
+# calculator and as 502 from /price for the same fault. Re-raised untouched,
+# they reach the handlers in main.py like everywhere else.
+_KNOWN_ERRORS = (HTTPException, _brokers.SessionExpired, _brokers.AccountRefused,
+                 _brokers.NoBroker, _brokers.NoAccount)
 
 _traders = {}
 _active_ctx = contextvars.ContextVar("active_account", default=None)
@@ -284,6 +294,8 @@ def calc_sltp(api_key: str = Query(...), symbol: str = Query(...),
     try:
         return trader().sltp_calc(symbol, volume, side, entry=entry, level=level,
                                   points=points, money=money, mode=mode)
+    except _KNOWN_ERRORS:
+        raise
     except Exception as e:
         raise HTTPException(400, str(e))
 
@@ -326,6 +338,8 @@ def calc_risk(api_key: str = Query(...), symbol: str = Query(...), side: str = Q
                                   risk_money=risk_money, sl=sl, sl_points=sl_points,
                                   tp=tp, tp_points=tp_points, rr=rr, volume=volume,
                                   basis=basis or s["risk_basis"])
+    except _KNOWN_ERRORS:
+        raise
     except Exception as e:
         raise HTTPException(400, str(e))
 
@@ -499,6 +513,8 @@ def calc_auto_sltp(api_key: str = Query(...), symbol: str = Query(...), side: st
         return trader().auto_sltp(symbol, side, style=style or s["trade_style"] or "intraday",
                                   entry=entry, risk_pct=risk_pct, risk_money=risk_money,
                                   rr=rr, basis=basis or s["risk_basis"], sl_mode=sl_mode)
+    except _KNOWN_ERRORS:
+        raise
     except Exception as e:
         raise HTTPException(400, str(e))
 
@@ -512,6 +528,8 @@ def risk_status_endpoint(api_key: str = Query(...)):
     api_user(api_key)
     try:
         return risk_status()
+    except _KNOWN_ERRORS:
+        raise
     except Exception as e:
         raise HTTPException(400, str(e))
 
@@ -621,6 +639,8 @@ def place_order(
     try:
         return trader().place_order(symbol, volume, side, sl=sl, tp=tp, deviation=deviation,
                                     sl_points=sl_points, tp_points=tp_points, emergency=emergency)
+    except _KNOWN_ERRORS:
+        raise
     except Exception as e:
         raise HTTPException(400, str(e))
 

@@ -51,6 +51,13 @@ RESUB_EVERY = float(os.getenv("MT_RESUB_EVERY", "120"))  # but not more often th
 # Retcodes that mean "your password cannot do this", not "the trade was bad".
 _RETCODE_NO_PERMISSION = {10027}      # AutoTrading disabled / read-only login
 
+# Login answers that say nothing about the password: MT5's general error (2),
+# network (7), timeout (9), no connection (10), no service (11), too frequent
+# (12), shutting down (15), and the server-side auth faults: internal (1007),
+# busy (1018), connection limit (1022). Retried with backoff, never reported as
+# "check your password".
+_LOGIN_TEMPORARY = {2, 7, 9, 10, 11, 12, 15, 1007, 1018, 1022}
+
 
 class LoginFailed(core_brokers.AccountRefused):
     """The gateway answered and refused this account, wrong password, wrong
@@ -95,6 +102,10 @@ class SessionHub:
         # every caller (a goal's look, price watches every 5s, open screens) used to reconnect at
         # once, which is how a broker that rate-limits by address keeps blocking us.
         self._fail: dict[tuple, tuple] = {}
+        # Keys that have logged in with their current credentials since this
+        # process started: lets a temporary refusal say "it is not the password"
+        # only when that is known. Forgotten on disconnect or a password change.
+        self._logged_in: set[tuple] = set()
 
     # ── the loop ───────────────────────────────────────────────────────────────
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
@@ -173,6 +184,7 @@ class SessionHub:
         """Drop one session now, used on disconnect, and after a password change
         so the next call cannot keep trading on the old credentials."""
         key = self._key(user_id, account)
+        self._logged_in.discard(key)
         loop = self._loop
         if loop is None or not loop.is_running():
             self._fail.pop(key, None)
@@ -270,6 +282,19 @@ class SessionHub:
                 timeout=LOGIN_TIMEOUT)
         except MT5Error as e:
             await _quiet_close(client)
+            if e.code in _LOGIN_TEMPORARY:
+                # MT5's own "general error / busy / too frequent / no service"
+                # family. Exness answered code 2 to a login on 6 Dec 2026 and the
+                # same password logged in a minute later, while the message told
+                # the owner to check their password. Not this account's fault:
+                # said so, and _open retries it by itself with backoff.
+                ok_before = key in self._logged_in
+                raise core_brokers.SessionExpired(
+                    f"{broker.name}'s server did not log account {account} in just now: it answered "
+                    f"with a general error (code {e.code}). That is on their side, most often maintenance "
+                    f"or a busy server, and it passes by itself."
+                    + (" The same password logged in earlier, so it is not the password." if ok_before else "")
+                ) from e
             raise LoginFailed(
                 f"{broker.name} refused the login for account {account} (code {e.code}). Check the "
                 f"password and that the account is on {creds.get('server') or broker.default_server or 'this server'}."
@@ -293,6 +318,7 @@ class SessionHub:
         s = _Session(client, broker, str(account), creds.get("server"),
                      bool(creds.get("read_only")))
         self._sessions[key] = s
+        self._logged_in.add(key)
         return s
 
     async def _evict_if_full(self) -> None:
