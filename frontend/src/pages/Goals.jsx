@@ -12,6 +12,7 @@ import FlaggedText from '../components/FlaggedText.jsx'
 import { detectSymbol } from '../data/flags.js'
 import * as api from '../services/api.js'
 import { Skeleton } from '../components/Loader.jsx'
+import { useMetered } from '../services/appConfig.js'
 
 // Every status that holds a place on the plan. The same list the server counts
 // (autopilot_api.OPEN); a goal that has finished frees its place.
@@ -80,6 +81,7 @@ export function prose(s) {
 }
 
 export default function Goals() {
+  const metered = useMetered()
   // Drawn at once from what this page showed last time; the fresh list replaces it.
   const [goals, setGoals] = useState(() => api.peekGoals()?.goals ?? null)
   const [limit, setLimit] = useState(() => api.peekGoals()?.limit ?? null)
@@ -233,7 +235,7 @@ export default function Goals() {
                     {g.status === 'scheduled' && g.starts_at
                       ? <div><dt>Starts in</dt><dd>{timeLeft(Math.round((new Date(g.starts_at) - Date.now()) / 60000))}</dd></div>
                       : <div><dt>Time left</dt><dd>{timeLeft(g.why?.clock?.minutes_left)}</dd></div>}
-                    <div><dt>Credits</dt><dd>{g.credits_spent ?? 0}</dd></div>
+                    {metered && <div><dt>Credits</dt><dd>{g.credits_spent ?? 0}</dd></div>}
                   </dl>
                   {/* Cancel, on the card, for a goal that is not running.
                       A running one is stopped from its own page, where the
@@ -434,9 +436,13 @@ function Intake({ onDone, onCancel }) {
               {plan.reality.map((r) => <p key={r}>{r}</p>)}
             </div>
           )}
+          {/* No credit figure where there are no credits (Community): the server
+              sends per_day null and says what it costs instead. */}
           <p className="muted">
-            About {plan.cost?.per_day?.toLocaleString()} credits a day. Watching the market is
-            free; credits are spent when it sits down to decide.
+            {plan.cost?.per_day != null
+              ? <>About {plan.cost.per_day.toLocaleString()} credits a day. Watching the market is
+                free; credits are spent when it sits down to decide.</>
+              : (plan.cost?.note || '')}
           </p>
           {(plan.refusals || []).length > 0 && (
             <div className="alert alert--danger">

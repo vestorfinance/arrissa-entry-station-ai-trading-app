@@ -10,6 +10,7 @@ import InstrumentFlag from '../components/InstrumentFlag.jsx'
 import FlaggedText from '../components/FlaggedText.jsx'
 import { detectSymbol } from '../data/flags.js'
 import * as api from '../services/api.js'
+import { useMetered } from '../services/appConfig.js'
 import { STATE, STARTED, when, money, prose, timeLeft, LimitsEditor } from './Goals.jsx'
 import GoalActivateModal, { TelegramLink } from '../components/GoalActivation.jsx'
 import Dropdown from '../components/Dropdown.jsx'
@@ -463,6 +464,7 @@ function Empty({ Icon, title, text }) {
 
 // ── overview ──────────────────────────────────────────────────────────────────
 function Overview({ g, busy, canGoLive, onGoLive }) {
+  const metered = useMetered()
   const d = g.desk || {}
   const goal = g.goal
   const why = goal.why
@@ -532,8 +534,10 @@ function Overview({ g, busy, canGoLive, onGoLive }) {
           <Kpi label="Realised" value={money(pl.realised)} tone={pl.realised} />
           <Kpi label="Floating" value={money(pl.floating)} tone={pl.floating} />
           <Kpi label="Open positions" value={pl.open ?? 0} />
-          <Kpi label="Credits used"
-               value={`${goal.credits_spent ?? 0}${goal.credit_budget ? ` / ${goal.credit_budget}` : ''}`} />
+          {metered && (
+            <Kpi label="Credits used"
+                 value={`${goal.credits_spent ?? 0}${goal.credit_budget ? ` / ${goal.credit_budget}` : ''}`} />
+          )}
         </div>
         {why && (
           <div className="goal-counts">

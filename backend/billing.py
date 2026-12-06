@@ -308,9 +308,10 @@ def _ledger(conn, user_id, delta, reason, ref=None):
 
 def charge(user_id, credits, reason, ref=None):
     """Debit `credits` from the user. Returns True on success, False if the balance
-    is insufficient (nothing is debited)."""
+    is insufficient (nothing is debited). On an unmetered edition (Community) there
+    are no credits: nothing is debited and it always succeeds."""
     credits = int(credits)
-    if credits <= 0:
+    if credits <= 0 or not edition.metered():
         return True
     with db.connect() as conn:
         bal = balance(user_id, conn)
@@ -326,7 +327,10 @@ def debit(user_id, credits, reason, ref=None):
     real-token metering AFTER an action, the tokens were already spent, so we must
     record the cost even if it slightly overshoots; the next request is then gated."""
     credits = int(credits)
-    if credits <= 0:
+    # Community sells no credits, so it has none to spend. Debiting anyway took
+    # a self-hosted owner's balance below zero on their own key, and Autopilot
+    # then refused to start: "Only -34 credits left".
+    if credits <= 0 or not edition.metered():
         return
     with db.connect() as conn:
         _ledger(conn, user_id, -credits, reason, ref)
@@ -345,6 +349,8 @@ def charge_cost(user_id, cost_usd, reason, ref=None, provider=None):
     `provider` is what makes that knowable. Without it the charge falls back to
     the full cost, which is the safe direction: we would rather bill a BYOK user
     as though they were on our key than hand out free runs by accident."""
+    if not edition.metered():
+        return 0                          # nothing is charged where nothing is sold
     import ai_keys
     factor = 1.0
     if provider and ai_keys.on_own_key(user_id, provider):

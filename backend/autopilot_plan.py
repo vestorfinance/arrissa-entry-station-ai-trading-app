@@ -658,8 +658,10 @@ def read_account(user_id, account=None) -> dict:
     try:
         import billing
         st = billing.get_state(user_id)
+        import edition
         out["plan"] = {"key": st.get("plan"), "active": st.get("active"),
-                       "credits": billing.balance(user_id),
+                       # None on Community: no credits exist, so none can run short.
+                       "credits": billing.balance(user_id) if edition.metered() else None,
                        "limits": (st.get("limits") or {})}
     except Exception as e:
         errors["plan"] = str(e)[:200]
@@ -828,7 +830,9 @@ def refusals(user_id, plan, snapshot, mode="shadow") -> list:
         # Not a refusal: it is normal to set a goal up outside your own hours.
         pass
     pl = snapshot.get("plan") or {}
-    if pl.get("credits") is not None and int(pl["credits"]) < 500:
+    # Metered editions only. A goal keeps the snapshot it was set up with, so one made on
+    # Community before credits stopped applying there still carries a balance (-34).
+    if _metered() and pl.get("credits") is not None and int(pl["credits"]) < 500:
         out.append(f"Only {pl['credits']} credits left, which will not cover a day of "
                    f"running. Top up first.")
     if mode == "live" and _is_real(snapshot, (hard.get("accounts") or [None])[0]):
@@ -881,7 +885,7 @@ def describe(plan) -> str:
         f"news, the calendar, Fed Watch, yields, positioning, political posts and your analysis "
         f"agents. A trade needs a read across those, not just a chart. Break-even, trailing and "
         f"exits are my judgment on each trade, not a fixed rule. A cheap check watches between "
-        f"sittings, so credits go on real decisions.",
+        f"sittings, so {'credits go' if _metered() else 'model calls go'} on real decisions.",
         ("**Trades you already have.** I run these too."
          if h.get("manage_existing") else "**Trades you already have.** I leave them alone."),
         ("**News.** Whether to be in the market for a release is my call." if h.get("trade_the_news")
@@ -964,6 +968,14 @@ def loosens(old, new) -> list:
     return out
 
 
+def _metered() -> bool:
+    try:
+        import edition
+        return edition.metered()
+    except Exception:
+        return True
+
+
 def estimate_credits(plan) -> dict:
     """What a day of this will cost, before the user says yes. Watching and glancing are
     next to nothing; a sitting is a model turn, and more when it runs an analysis agent."""
@@ -978,6 +990,12 @@ def estimate_credits(plan) -> dict:
     except Exception:
         pass
     turns = int(sittings * hours)
+    import edition
+    if not edition.metered():
+        # Community runs on the owner's own AI key: there is no credit figure to quote.
+        return {"per_day": None, "turns": turns,
+                "note": "Runs on your own AI key. Watching the market makes no model calls; "
+                        "the model is called when it sits down to decide."}
     return {"per_day": int(turns * TURN_CREDITS + glances * hours * GLANCE_CREDITS), "turns": turns,
             "note": "Watching the market is free. Credits are spent when it sits down to decide."}
 

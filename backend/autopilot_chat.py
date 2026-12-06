@@ -152,6 +152,15 @@ ASK_NOTE = ("Nothing has started. A button is being put in front of the user, a 
             "and stop.")
 
 
+def _metered() -> bool:
+    """Credits exist only on a metered edition; Community runs on the owner's key."""
+    try:
+        import edition
+        return edition.metered()
+    except Exception:
+        return True
+
+
 class _Err(Exception):
     pass
 
@@ -357,7 +366,9 @@ def _summary(g, live_read=True) -> dict:
            "time": _left(g.get("horizon_end")),
            "limits": {"loss": hard.get("max_loss_money"), "target": autopilot._target(g),
                       "currency": hard.get("currency")},
-           "credits_used": g["credits_spent"], "page": f"/goals/{g['id']}"}
+           # No credits on Community (own AI key): nothing to report, so nothing said.
+           **({"credits_used": g["credits_spent"]} if _metered() else {}),
+           "page": f"/goals/{g['id']}"}
     if g.get("origin") == "continuum":
         out["set_by"] = ("the Continuum Transfunctioner. It ends this goal and starts the next by itself while it "
                          "is on; stopping this one does not stop it setting another (see the continuum tool).")
@@ -626,7 +637,8 @@ def _plan_reply(g_id, result, heard=None, **extra) -> dict:
                                            "allow_classes", "deny_classes")},
         "starts": plan.get("starts_at") or "as soon as the user approves it",
         "ends": plan.get("horizon_end"),
-        "expected_credits_per_day": (result.get("cost") or {}).get("per_day"),
+        **({"expected_credits_per_day": (result.get("cost") or {}).get("per_day")} if _metered()
+           else {"cost": "runs on the user's own AI key, no credits"}),
         "is_demo_account": result.get("is_demo"),
         "reality_check": result.get("reality"),
         "cannot_start_because": result.get("refusals") or None,

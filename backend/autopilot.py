@@ -1030,13 +1030,17 @@ def tier0(goal) -> dict:
 
     # Out of credits is not out of duty: the limit and the book have already run, and the
     # stops are where they were left. Only the thinking stops, and the client is told.
+    # A metered-edition rule: Community runs on the owner's own AI key and has no
+    # credits, so it can never be "out of" them.
     budget_left = True
     try:
         import billing
-        bal = billing.balance(uid)
-        cap_c = goal.get("credit_budget")
-        if bal <= 0 or (cap_c is not None and int(goal.get("credits_spent") or 0) >= int(cap_c)):
-            budget_left = False
+        import edition
+        if edition.metered():
+            bal = billing.balance(uid)
+            cap_c = goal.get("credit_budget")
+            if bal <= 0 or (cap_c is not None and int(goal.get("credits_spent") or 0) >= int(cap_c)):
+                budget_left = False
     except Exception:
         pass
     if not budget_left:

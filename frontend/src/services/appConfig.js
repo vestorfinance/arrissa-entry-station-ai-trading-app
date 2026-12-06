@@ -52,6 +52,14 @@ export function useAppConfig() {
   return cfg
 }
 
+// Does anyone pay per use here? False on Community, which runs on the owner's
+// own AI key and has no credits, so credit figures are not shown there. Until
+// the config arrives, the host decides: only the cloud sells credits.
+export function useMetered() {
+  const cfg = useAppConfig()
+  return cfg ? cfg.edition !== 'community' : isCloudHost()
+}
+
 export function getAppName() { return _name || 'EntryStation' }
 
 export function setAppNameCache(name) {
