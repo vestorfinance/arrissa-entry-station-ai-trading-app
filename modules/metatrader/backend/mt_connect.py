@@ -276,6 +276,18 @@ def accounts(user_id, only=None) -> list[dict]:
     } for r in rows]
 
 
+# Every account here goes through this one module, so the module's own logo (Exness) would
+# mark an FxPro or IC Markets account as Exness. Each account carries its own: Exness's for
+# Exness, MetaTrader 5's for any other broker. New file names, not icon.png: Cloudflare keeps
+# an asset URL for a day.
+EXNESS_LOGO = "/api/modules/metatrader/asset/exness-mt5.png"
+MT5_LOGO = "/api/modules/metatrader/asset/mt5-logo.png"
+
+
+def account_logo(broker_code) -> str:
+    return EXNESS_LOGO if str(broker_code or "").lower() == mt_store.EXNESS else MT5_LOGO
+
+
 def accounts_view(user_id, only=None) -> dict:
     """The Accounts page, in the shape every broker returns.
 
@@ -289,8 +301,10 @@ def accounts_view(user_id, only=None) -> dict:
     return {
         "connected": bool(accs),
         "brokers": mt_store.listing(user_id),
-        "connections": [dict(a, live=a["account"] in live) for a in accs],
+        "mt5_logo": MT5_LOGO,
+        "connections": [dict(a, live=a["account"] in live, logo=account_logo(a["broker"])) for a in accs],
         "accounts": [{
+            "logo": account_logo(a["broker"]),
             "account_number": a["account"],
             "account_type": a["name"] or a["broker_name"],
             "server": a["server"],

@@ -43,6 +43,12 @@ export default function Accounts() {
   const active = data?.active || { broker: null, account: null }
   const isActive = (broker, acc) =>
     active.broker === broker && String(active.account) === String(acc)
+  // The active account's own mark and broker: an MT5 account at FxPro is not Exness,
+  // although the same module carries both.
+  const activeRow = (data?.[active.broker]?.accounts || [])
+    .find((a) => String(a.account_number) === String(active.account))
+  const activeConn = (data?.[active.broker]?.connections || [])
+    .find((c) => String(c.account) === String(active.account))
 
   async function makeActive(broker, account) {
     setMsg(null)
@@ -76,7 +82,8 @@ export default function Accounts() {
               <span className="pill pill--ok">Active</span>
               {active.account ? (
                 <span className="muted">
-                  <BrokerBadge broker={active.broker} /> · {active.account}
+                  <BrokerBadge broker={active.broker} src={activeRow?.logo}
+                               name={activeConn?.broker_name} /> · {active.account}
                 </span>
               ) : (
                 <span className="muted">No active account yet, connect one below.</span>
@@ -169,14 +176,15 @@ function AvailableToggle({ account, available, allAccounts, onChange }) {
   )
 }
 
-function BrokerBadge({ broker }) {
+function BrokerBadge({ broker, src, name }) {
   // The name comes from the broker module, not from a map in here, core has no
-  // business knowing that "tradelocker" is spelled "TradeLocker".
+  // business knowing that "tradelocker" is spelled "TradeLocker". An account's own
+  // broker name and mark win when it has them (an MT5 account at any broker).
   const b = useBrokers().find((x) => x.id === broker)
   return (
     <span className={`pill pill--broker pill--${broker}`}>
-      <BrokerLogo broker={broker} size={16} />
-      {b?.name || broker}
+      <BrokerLogo broker={broker} src={src} size={16} />
+      {name || b?.name || broker}
     </span>
   )
 }
@@ -260,7 +268,7 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
   return (
     <section className="card">
       <div className="card-head">
-        <BrokerLogo broker="metatrader" size={26} />
+        <BrokerLogo broker="metatrader" src={anyBroker ? mt.mt5_logo : undefined} size={26} />
         <div>
           <h2 className="card-title">{anyBroker ? 'MT5 Gateway' : 'Exness MT5 Gateway'}</h2>
           <p className="card-sub">
@@ -296,7 +304,7 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
           {accounts.map((a) => (
             <div className={`key-row acct-row ${isActive('metatrader', a.account) ? 'acct-row--on' : ''}`}
                  key={a.account}>
-              <BrokerLogo broker="metatrader" size={30} />
+              <BrokerLogo broker="metatrader" src={a.logo} size={30} />
               <div className="key-row-main">
                 <span className="key-name">Account {a.account}</span>
                 <span className="key-masked">

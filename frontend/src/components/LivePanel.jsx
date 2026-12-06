@@ -280,7 +280,7 @@ export default function LivePanel() {
                             onClick={() => { setActive(a.account_number); setActiveAccount(a.account_number, { broker: a.broker }) }}>
                       {/* An account number alone does not say whose it is, and
                           these tabs mix brokers. The mark does. */}
-                      <BrokerLogo size={16}
+                      <BrokerLogo size={16} src={a.logo}
                                   broker={a.broker} />
                       {a.account_number}
                       <span className="live-tab-tag">{a.is_real ? 'Real' : 'Demo'}</span>

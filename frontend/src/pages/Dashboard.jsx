@@ -596,7 +596,7 @@ export default function Dashboard() {
                         title={`${a.account_type} · ${a.is_real ? 'Real' : 'Demo'}`}>
                   {on && <Check size={12} strokeWidth={2.5} />}
                   {/* The pool mixes brokers, so the number alone is ambiguous. */}
-                  <BrokerLogo size={15} broker={a.broker} />
+                  <BrokerLogo size={15} broker={a.broker} src={a.logo} />
                   {a.account_number}
                   <span className="acct-chip-tag">{a.is_real ? 'Real' : 'Demo'}</span>
                 </button>
@@ -626,7 +626,7 @@ export default function Dashboard() {
                           className={'chat-acct-opt' + (on ? ' chat-acct-opt--on' : '')}
                           onClick={() => toggleAccount(a.account_number)}>
                     <span className="chat-acct-check">{on && <Check size={13} strokeWidth={3} />}</span>
-                    <BrokerLogo size={16} broker={a.broker} />
+                    <BrokerLogo size={16} broker={a.broker} src={a.logo} />
                     <span className="chat-acct-num">{a.account_number}</span>
                     <span className="chat-acct-tag">{a.is_real ? 'Real' : 'Demo'}</span>
                   </button>

@@ -40,15 +40,19 @@ export function useBrokers() {
  * rather than trusted to be round themselves, a new broker can drop in any
  * square image and it will match the others.
  */
-export default function BrokerLogo({ broker, size = 22, className = '' }) {
+export default function BrokerLogo({ broker, src, size = 22, className = '' }) {
   const brokers = useBrokers()
   const b = brokers.find((x) => x.id === broker)
   const label = b?.name || broker || ''
+  // An account may carry its own mark: one MT5 module reaches Exness and any other MT5
+  // broker, so the module's logo (Exness) is only right for Exness accounts.
+  const logo = src || b?.logo
   const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [logo])
 
   const style = { width: size, height: size, minWidth: size, fontSize: Math.round(size * 0.42) }
 
-  if (!b?.logo || failed) {
+  if (!logo || failed) {
     // No logo, or one that would not load: the initial keeps the same circle, so
     // a row never reflows depending on whether an image happened to arrive.
     return (
@@ -58,18 +62,18 @@ export default function BrokerLogo({ broker, size = 22, className = '' }) {
     )
   }
   return (
-    <img className={`broker-logo ${className}`} style={style} src={b.logo}
+    <img className={`broker-logo ${className}`} style={style} src={logo}
          alt={label} title={label} loading="lazy" onError={() => setFailed(true)} />
   )
 }
 
 /** The mark and the name together, for headings and status lines. */
-export function BrokerMark({ broker, size = 22, showName = true }) {
+export function BrokerMark({ broker, src, size = 22, showName = true }) {
   const brokers = useBrokers()
   const b = brokers.find((x) => x.id === broker)
   return (
     <span className="broker-mark">
-      <BrokerLogo broker={broker} size={size} />
+      <BrokerLogo broker={broker} src={src} size={size} />
       {showName && <span>{b?.name || broker}</span>}
     </span>
   )
