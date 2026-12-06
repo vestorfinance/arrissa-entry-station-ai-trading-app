@@ -39,9 +39,17 @@ import modules as module_system
 
 MODULES_DIR = module_system.MODULES_DIR
 SIGNATURE_FILE = "signature.txt"
-# The vendor's ed25519 public key, hex. Empty here: this build signs nothing, so
-# every module is treated as unsigned/free. Set it in the release build.
-VENDOR_PUBLIC_KEY = "af8334d4ff20e102feddf24c1cdae638016d1e5d70efc73dd4c2c8345392dae9"
+# The vendor's ed25519 public keys, hex, newest first. A signature from any of them
+# verifies. New releases are signed with the first (VENDOR_PUBLIC_KEY); the private
+# half lives outside the repo at ~/.entrystation/signing.key (server: /root, with a
+# backup on the owner's Mac). The 4 Aug 2026 key (af83...) signed modules that are
+# installed today, so it stays trusted for those; its private half was gone by
+# 6 Dec 2026, when the current key was made and the unsigned MT5 Gateway build signed.
+VENDOR_PUBLIC_KEYS = (
+    "17799fb2df1486d968bee6b6b0de6b934341173272746405257aca59305e991f",   # 6 Dec 2026
+    "af8334d4ff20e102feddf24c1cdae638016d1e5d70efc73dd4c2c8345392dae9",   # 4 Aug 2026
+)
+VENDOR_PUBLIC_KEY = VENDOR_PUBLIC_KEYS[0]
 
 # Never unpack these, whatever a ZIP contains.
 UNSAFE = ("..", "/etc", "/usr", "\\")
@@ -73,12 +81,30 @@ def verify_signature(manifest: dict, signature_hex: str) -> bool:
         raise InstallError(
             "this module is signed but `cryptography` is not installed, so the "
             "signature cannot be checked, refusing rather than skipping the check")
-    key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(VENDOR_PUBLIC_KEY))
-    try:
-        key.verify(bytes.fromhex(signature_hex), manifest_digest(manifest).encode())
-        return True
-    except (InvalidSignature, ValueError):
-        return False
+    digest = manifest_digest(manifest).encode()
+    for pub in VENDOR_PUBLIC_KEYS:
+        try:
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub)).verify(bytes.fromhex(signature_hex), digest)
+            return True
+        except (InvalidSignature, ValueError):
+            continue
+    return False
+
+
+def refusal(manifest: dict, signature_hex: str) -> str | None:
+    """Why install() would refuse this manifest + signature, or None if it would take it.
+    Packing asks the same question, so a ZIP the installer refuses is never built."""
+    if manifest.get("edition") == "paid" or signature_hex:
+        try:
+            ok = verify_signature(manifest, signature_hex)
+        except InstallError as e:
+            return str(e)
+        if not ok:
+            if not signature_hex:
+                return "it is paid and not signed: sign it first (scripts/release.py, or `sign`)"
+            return ("its signature.txt does not match its module.json: re-sign it, or, if it is free, "
+                    "delete signature.txt (a free module needs none)")
+    return None
 
 
 # ── inspecting an archive ──────────────────────────────────────────────────────
@@ -264,6 +290,12 @@ def pack(module_dir, out_dir=None) -> dict:
     """Build a distributable ZIP from a module directory."""
     src = Path(module_dir).resolve()
     manifest = module_system.read_manifest(src)
+    # A build the installer would refuse is a sale nobody can install (6 Dec 2026: every module
+    # was packed unsigned, and a buyer's MT5 Gateway was refused). So it is never built.
+    sig_file = src / SIGNATURE_FILE
+    why = refusal(manifest, sig_file.read_text().strip() if sig_file.is_file() else "")
+    if why:
+        raise InstallError(f"not packed: {manifest['id']} {manifest['version']} would be refused at install, {why}")
     out_dir = Path(out_dir or src.parent.parent / "dist")
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f"{manifest['id']}-{manifest['version']}.zip"
@@ -338,6 +370,52 @@ def _main(argv):
         if cmd == "pack":
             print(json.dumps(pack(args[0], args[1] if len(args) > 1 else None), indent=2))
             return 0
+        if cmd == "pack-all":
+            # Every module in modules/, packed into dist/ in one go.
+            #
+            # This exists because the store happily listed twelve modules for
+            # sale while dist/ was empty, so every one of them was a thing you
+            # could buy and could not receive. A buyer paid, the licence was
+            # issued correctly, and the Install button stayed grey. Packing one
+            # module at a time is how eleven of them got forgotten.
+            from pathlib import Path as _P
+            mods = sorted(d for d in (_P(__file__).parent.parent / "modules").iterdir()
+                          if (d / "module.json").is_file())
+            done, failed = [], []
+            for d in mods:
+                try:
+                    out = pack(str(d), args[0] if args else None)
+                    done.append(f"{out['id']} {out['version']}")
+                    print(f"packed   {out['id']:<22} {out['version']}")
+                except Exception as e:
+                    failed.append(d.name)
+                    print(f"FAILED   {d.name:<22} {e}")
+            print(f"\n{len(done)} packed, {len(failed)} failed")
+            return 1 if failed else 0
+        if cmd == "undeliverable":
+            # What is for sale and cannot be shipped. Non-zero exit so a deploy
+            # script can refuse to finish on a broken promise.
+            import store as _store
+            have = _store.available_versions()
+            missing = [m["id"] for m in _store.catalog()
+                       if m.get("id") and m["id"] not in have]
+            for mid in missing:
+                print(f"NO BUILD  {mid}")
+            # A build that exists but would be refused at install is just as undeliverable.
+            refused = []
+            for mid, ver in sorted(have.items()):
+                z = _store.zip_for(mid)
+                try:
+                    info = inspect(z)
+                    why = refusal(info["manifest"], info["signature"])
+                except Exception as e:
+                    why = str(e)
+                if why:
+                    refused.append(mid)
+                    print(f"REFUSED   {mid} {ver}: {why}")
+            print(f"{len(missing)} module(s) on sale with no build in dist/, "
+                  f"{len(refused)} build(s) the installer would refuse")
+            return 1 if missing or refused else 0
         if cmd == "verify":
             info = inspect(args[0])
             print(json.dumps({"id": info["manifest"]["id"],

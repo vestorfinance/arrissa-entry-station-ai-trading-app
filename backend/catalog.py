@@ -566,3 +566,140 @@ def download(module_id: str, dest_dir) -> Path:
     p = Path(dest_dir) / f"{module_id}.zip"
     p.write_bytes(r.content)
     return p
+
+
+# ── Collecting a licence automatically ────────────────────────────────────────
+#
+# A buyer pays and their instance has its licence a few seconds later, with
+# nothing to copy and nothing to type. That was the missing half of the shop:
+# the money arrived, the key was issued, and the box still said "Not purchased"
+# because it had no way to find out.
+#
+# The claim flow cannot cover this. It proves a box by having the store fetch a
+# challenge FROM it, which needs the box to be reachable from the internet. An
+# instance on localhost, on a laptop, or behind NAT never is, and those buyers
+# were left pasting a key out of an email.
+#
+# So the proof runs the other way. Before sending the buyer to checkout this box
+# mints a secret, keeps it here, and sends only sha256(secret) with the
+# purchase. Afterwards it presents the secret and the store hands back the key.
+# The secret never leaves this machine, so the checkout URL, the browser history
+# and the store's own logs are all useless for collecting somebody else's key.
+
+CLAIM_POLL_SECONDS = 5
+CLAIM_GIVE_UP_AFTER = 3600          # an hour of asking is plenty for a card payment
+
+
+def _claims_table():
+    with db.connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS store_claims (
+                secret      TEXT PRIMARY KEY,
+                product     TEXT NOT NULL,
+                created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                collected_at TIMESTAMPTZ,
+                licence_key TEXT
+            )""")
+        conn.commit()
+
+
+def start_claim(product: str) -> str:
+    """Mint and remember a claim secret for a purchase about to be started."""
+    import secrets as _secrets
+    _claims_table()
+    secret = _secrets.token_hex(32)
+    with db.connect() as conn:
+        conn.execute("INSERT INTO store_claims (secret, product) VALUES (%s, %s)",
+                     (secret, product))
+        # Old attempts are not interesting and should not be polled forever.
+        conn.execute("DELETE FROM store_claims WHERE collected_at IS NULL "
+                     "AND created_at < now() - interval '1 day'")
+        conn.commit()
+    return secret
+
+
+def claim_hash_of(secret: str) -> str:
+    import hashlib
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def buy_url(product: str, instance: str, email: str, return_url: str) -> str:
+    """The address to send a buyer to, carrying the hash of a fresh secret."""
+    from urllib.parse import urlencode
+    secret = start_claim(product)
+    q = urlencode({
+        "product": product,
+        "instance": instance,
+        "email": email or "",
+        "return_url": return_url or "",
+        "claim_hash": claim_hash_of(secret),
+    })
+    return f"{STORE_URL}/modules/{product}?{q}"
+
+
+def collect_once() -> dict:
+    """Ask the store about every outstanding claim, and apply what comes back.
+
+    Returns what happened rather than raising: this runs on a timer and in a
+    request, and neither wants an exception because the store was restarting.
+    """
+    from curl_cffi import requests as creq
+    _claims_table()
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT secret, product FROM store_claims WHERE collected_at IS NULL "
+            "AND created_at > now() - interval '1 day' ORDER BY created_at").fetchall()
+
+    applied = []
+    for row in rows:
+        try:
+            r = creq.post(f"{STORE_URL}/api/store/claim/collect",
+                          params={"secret": row["secret"]},
+                          impersonate="chrome", timeout=20)
+            if r.status_code != 200:
+                continue
+            out = r.json() or {}
+        except Exception:
+            continue                      # the store is unreachable; try again later
+        if not out.get("ready") or not out.get("licence_key"):
+            continue                      # not paid yet, which is the normal answer
+
+        key = out["licence_key"]
+        set_licence_key(key)              # this is the whole point: no typing
+        with db.connect() as conn:
+            conn.execute("UPDATE store_claims SET collected_at = now(), licence_key = %s "
+                         "WHERE secret = %s", (key, row["secret"]))
+            conn.commit()
+        applied.append({"product": out.get("product") or row["product"],
+                        "expires_at": out.get("expires_at")})
+        print(f"[store] licence collected automatically for {out.get('product')}, "
+              f"applied without the operator doing anything", flush=True)
+
+    return {"checked": len(rows), "applied": applied}
+
+
+def _collect_loop():
+    """Poll while a purchase is outstanding, and sleep when none is.
+
+    Nothing is asked of the store while nobody is buying: the loop looks at a
+    local table first and only goes out when there is something to collect.
+    """
+    import time as _time
+    while True:
+        try:
+            _claims_table()
+            with db.connect() as conn:
+                row = conn.execute(
+                    "SELECT count(*) AS n FROM store_claims WHERE collected_at IS NULL "
+                    "AND created_at > now() - interval %s", (f"{CLAIM_GIVE_UP_AFTER} seconds",)
+                ).fetchone()
+            if row and row["n"]:
+                collect_once()
+        except Exception as e:
+            print(f"[store] licence collector: {e}", flush=True)
+        _time.sleep(CLAIM_POLL_SECONDS)
+
+
+def start_collector():
+    import threading
+    threading.Thread(target=_collect_loop, daemon=True, name="licence-collector").start()

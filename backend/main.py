@@ -243,6 +243,10 @@ try:
         import catalog as _catalog
         threading.Thread(target=_catalog.backfill_bundled, daemon=True,
                          name="bundled-history").start()
+        # Collects a licence the moment a purchase is paid, so a buyer never
+        # has to copy a key out of an email. Idle until something is actually
+        # outstanding: it reads a local table before it asks the store anything.
+        _catalog.start_collector()
 except Exception as _e:
     print(f"[seed] bundled module history was not started: {_e!r}", flush=True)
 

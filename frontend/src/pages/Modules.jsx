@@ -59,27 +59,62 @@ let operatorEmail = ''
 // fetches it.
 let instanceId = ''
 
-function buyLink(url) {
-  if (!url) return url
+// The product a purchase_url is for, since the link is now built on the box.
+function productOf(url) {
+  if (!url) return ''
+  try { return new URL(url).pathname.split('/').filter(Boolean).pop() || '' }
+  catch { return '' }
+}
+
+/**
+ * Opens checkout for a module.
+ *
+ * The address comes from this box's own backend rather than being assembled
+ * here, because it carries the hash of a claim secret that has to stay on the
+ * box. That secret is what lets the licence be collected automatically
+ * afterwards, with nothing to copy and nothing to type.
+ *
+ * The tab is opened BEFORE the request. A window.open that happens after an
+ * await is a pop-up as far as the browser is concerned, and gets blocked.
+ */
+async function openCheckout(purchaseUrl) {
+  const product = productOf(purchaseUrl)
+  const tab = window.open('', '_blank')
   try {
-    const u = new URL(url)
-    // The id, not the hostname. `localhost` is every install in the world, so a
-    // licence bound to it is bound to all of them and provable by none, which
-    // is what sent people to type a key by hand. Falls back to the host only
-    // until the id has loaded.
-    u.searchParams.set('instance', instanceId || window.location.host)
-    if (operatorEmail) u.searchParams.set('email', operatorEmail)
-    // Where to come back to. The id says WHICH box owns the licence and nothing
-    // about how to reach it, different questions, and answering only the first
-    // is what left a local buyer on a page of raw JSON with nowhere to go.
-    u.searchParams.set('return_url', window.location.origin)
-    return u.toString()
-  } catch { return url }
+    const { url } = await api.moduleBuyLink(product, operatorEmail || '')
+    if (tab) tab.location = url
+    else window.location.assign(url)
+  } catch (e) {
+    if (tab) tab.close()
+    throw e
+  }
 }
 
 export default function Modules() {
   // Prefills the checkout so the operator confirms rather than types.
   useEffect(() => { api.me().then((p) => { operatorEmail = p?.email || '' }).catch(() => {}) }, [])
+
+  // Returning to this tab after paying in another one is the exact moment a
+  // buyer expects the module to be theirs, so ask then rather than waiting for
+  // the next poll.
+  useEffect(() => {
+    const onFocus = async () => {
+      if (document.hidden) return
+      try {
+        const got = await api.collectLicence()
+        if (got?.applied?.length) {
+          setData(got)
+          setNote(`${got.applied[0].product} is yours. The licence arrived on its own.`)
+        }
+      } catch { /* nothing to collect, or the store is unreachable */ }
+    }
+    document.addEventListener('visibilitychange', onFocus)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      document.removeEventListener('visibilitychange', onFocus)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
 
   const [data, setData] = useState(null)
   const [err, setErr] = useState(null)
@@ -158,6 +193,22 @@ export default function Modules() {
       // being unreachable must not take the toggle down with it.
       api.moduleUpdates().then((u) => { if (!dead) setUpd(u) }).catch(() => {})
       api.moduleInstance().then((i) => { instanceId = i.instance_id || '' }).catch(() => {})
+      if (dead) return
+
+      // A purchase that has been paid is collected here, before anything else
+      // is tried. This is what makes buying seamless: the buyer comes back from
+      // paying and the module is simply theirs, with no key to copy. The box
+      // polls in the background too, so closing the tab changes nothing.
+      try {
+        const got = await api.collectLicence()
+        if (!dead && got?.applied?.length) {
+          setData(got)
+          setNote(got.applied.length === 1
+            ? `${got.applied[0].product} is yours. The licence arrived on its own.`
+            : 'Your purchases have arrived.')
+          return
+        }
+      } catch { /* the store may be unreachable; the claim below still tries */ }
       if (dead) return
 
       const d = await claim(false)
@@ -402,7 +453,9 @@ export default function Modules() {
           const missing = mods.filter((m) => m.price_usd !== 0 && !m.owned)
           if (!missing.length) return null
           return (
-            <a className="mod-allaccess" href={buyLink(all.purchase_url)} target="_blank" rel="noreferrer">
+            <a className="mod-allaccess" href="#" onClick={(e) => {
+              e.preventDefault(); openCheckout(all.purchase_url)
+            }}>
               <span className="mod-allaccess-icon"><Sparkles size={20} strokeWidth={1.8} /></span>
               <span className="mod-allaccess-main">
                 <span className="mod-allaccess-title">
@@ -514,11 +567,11 @@ function ModuleCard({ m, busy, act, nameOf, billing }) {
         <span className="mod-card-actions">
           {/* One primary action: the single next thing that makes sense here. */}
           {!m.owned && (
-            <a className="btn btn--primary btn--sm" href={buyLink(m.purchase_url)}
-               target="_blank" rel="noreferrer">
+            <button className="btn btn--primary btn--sm"
+                    onClick={() => openCheckout(m.purchase_url)}>
               <ShoppingCart size={14} strokeWidth={2} />
               {m.included_with ? `Buy ${nameOf(m.included_with)}` : 'Buy'}
-            </a>
+            </button>
           )}
           {m.owned && !installed && (
             <button className="btn btn--primary btn--sm" disabled={busy || !m.deliverable}

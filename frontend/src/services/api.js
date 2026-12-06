@@ -478,6 +478,14 @@ export const chooseAiModels = (models) =>
 export const moduleCatalog = () => req('/modules/catalog')
 export const setModuleLicence = (key) =>
   req('/modules/licence', { method: 'POST', body: JSON.stringify({ key }) })
+// Where to send a buyer. Built on the box, never here: it carries the hash of a
+// claim secret that must only ever exist on the box, or whatever else is in the
+// browser could collect the licence.
+export const moduleBuyLink = (product, email) =>
+  req('/modules/buy-link', { method: 'POST', body: JSON.stringify({ product, email }) })
+// Has an outstanding purchase been paid? Applies the licence if so. The
+// collector polls anyway; this is the fast path when the buyer lands back.
+export const collectLicence = () => req('/modules/collect', { method: 'POST' })
 // Ask the store what this box has bought and apply it. The host is sent because
 // it is the name the purchase was made against, the same one Buy carried out.
 export const claimEntitlements = () =>

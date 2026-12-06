@@ -24,6 +24,67 @@ from admin_api import require_admin, audit
 router = APIRouter(tags=["store"])
 
 
+def _clean_hash(raw: str):
+    """A claim hash is 64 hex characters, or NULL.
+
+    Validated rather than trusted, so a caller cannot store a pattern here and
+    later match rows with it. NULL rather than an empty string for "none",
+    because an empty string reads as a value: a purchase with no claim looked
+    identical to one with a claim when glanced at in the database.
+    """
+    h = (raw or "").strip().lower()
+    return h if _re.fullmatch(r"[0-9a-f]{64}", h) else None
+
+
+@router.post("/api/store/claim/collect")
+def store_claim_collect(secret: str = Query(..., description="the box's claim secret")):
+    """Hand a paid purchase's licence back to the box that started it.
+
+    This is the automatic path: the buyer pays and their instance picks the key
+    up by itself, with nothing to copy and nothing to type.
+
+    Possession of the secret IS the proof. It never travelled: only its hash
+    went out with the checkout, so holding it means being the box that began
+    this purchase. That is a different proof from the challenge flow, which
+    asks the store to fetch something FROM the box, and which therefore cannot
+    work at all for an instance on localhost or behind NAT.
+
+    Answers the same way whether the secret is unknown, the purchase is
+    unpaid, or it has no key yet. A caller guessing secrets learns nothing from
+    the difference.
+    """
+    import hashlib
+    raw = (secret or "").strip()
+    if len(raw) < 32:
+        raise HTTPException(400, "A claim secret is required.")
+    digest = hashlib.sha256(raw.encode()).hexdigest()
+
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT reference, product, status, licence_key, instance_id, expires_at "
+            "FROM store_purchases p "
+            "LEFT JOIN LATERAL (SELECT expires_at FROM store_licences l "
+            "                    WHERE l.key = p.licence_key) lic ON true "
+            "WHERE p.claim_hash = %s "
+            "ORDER BY p.created_at DESC LIMIT 1", (digest,)).fetchone()
+
+    if not row or row["status"] != "paid" or not row["licence_key"]:
+        # Not an error: the usual case is simply "not paid yet", and the box
+        # polls. Saying which of the three it is would be a guessing oracle.
+        return {"ready": False}
+
+    return {
+        "ready": True,
+        "licence_key": row["licence_key"],
+        "product": row["product"],
+        "reference": row["reference"],
+        "instance_id": row["instance_id"],
+        "expires_at": str(row["expires_at"])[:10] if row["expires_at"] else None,
+    }
+
+
 @router.get("/api/store/catalog")
 def store_catalog(key: str = Query("", description="Licence key, if the caller has one")):
     """Everything on sale, and, when a key is given, which of it that key owns.
@@ -398,6 +459,23 @@ def _purchases_table():
         # different questions, and answering only the first is why a localhost
         # buyer was left staring at raw JSON.
         conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS return_url TEXT")
+        # How a buying box proves a paid purchase is its own, so it can collect
+        # its licence without anybody typing a key.
+        #
+        # The box mints a secret, keeps it, and sends only sha256(secret) here.
+        # Afterwards it presents the secret and gets its key back. The hash is
+        # what travels through the browser, so a leaked checkout URL, a browser
+        # history or this server's own logs cannot be used to collect: only the
+        # box that started the purchase holds the thing that opens it.
+        #
+        # This exists because the claim flow cannot work for every buyer. That
+        # one proves a box by fetching a challenge FROM it, which needs the box
+        # to be reachable from the internet, and a self-hosted instance on
+        # localhost or behind NAT never is. Those buyers paid and then saw "Not
+        # purchased".
+        conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS claim_hash TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS store_purchases_claim_idx "
+                     "ON store_purchases (claim_hash)")
         # What a RENEWAL will arrive against. Paystack sends a fresh reference
         # every cycle, so the original purchase cannot be found by it; the
         # customer and the plan are what stay the same, and together they say
@@ -501,8 +579,9 @@ def apply_paid_purchase(reference: str, note: str = "arrissa-pay"):
             + (f"<p>Updates are included until <strong>{until}</strong>. What you have "
                f"installed keeps working after that; renewing resumes new versions.</p>"
                if until else ""))
+        print(f"[store] licence email sent to {row['email']} for {reference}", flush=True)
     except Exception as e:
-        print(f"[store] licence email failed for {reference}: {e}", flush=True)
+        print(f"[store] licence email FAILED for {reference}: {e}", flush=True)
 
     print(f"[store] granted {row['product']} for {row['instance_id'][:16]} "
           f"until {until or 'perpetual'}", flush=True)
@@ -964,7 +1043,8 @@ async def paystack_webhook(request: Request):
 def store_checkout(product: str = Query(..., description="module or bundle id"),
                    instance: str = Query(..., description="the buying instance's domain or id"),
                    email: str = Query(..., description="where the key is sent"),
-                   return_url: str = Query("", description="where to send the buyer back to")):
+                   return_url: str = Query("", description="where to send the buyer back to"),
+                   claim_hash: str = Query("", description="sha256 of the box's claim secret")):
     """Begin a purchase. Returns the Paystack URL to send the buyer to."""
     inst = _store.normalise_instance(instance)
     if not inst:
@@ -994,9 +1074,10 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     import db
     with db.connect() as conn:
         conn.execute("INSERT INTO store_purchases (reference, product, email, instance_id, "
-                     "amount_zar, mode, return_url) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                     "amount_zar, mode, return_url, claim_hash) "
+                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
                      (ref, product, email.lower().strip(), inst, zar, mode,
-                      _safe_return(return_url)))
+                      _safe_return(return_url), _clean_hash(claim_hash)))
         conn.commit()
 
     if atp:

@@ -126,6 +126,43 @@ def set_licence(body: LicenceBody, user=Depends(require_admin)):
     return {"has_licence": has, **catalog.view()}
 
 
+class BuyLinkBody(BaseModel):
+    product: str = ""
+    email: str = ""
+
+
+@router.post("/buy-link")
+def buy_link(body: BuyLinkBody, request: Request, user=Depends(require_admin)):
+    """Where to send a buyer, with this box's claim secret already arranged.
+
+    Minting the secret here rather than in the browser is the point: it is kept
+    on this machine and only its hash travels, so the licence can be collected
+    afterwards by this box and by nothing else.
+    """
+    import catalog
+    import instance as _instance
+    inst = _instance.instance_id() or ""
+    if not inst:
+        raise HTTPException(400, "This instance has no id yet.")
+    back = str(request.headers.get("referer") or "").strip()
+    url = catalog.buy_url(body.product, inst, body.email, back)
+    audit(user["email"], "module.buy", "module", body.product, {})
+    return {"url": url}
+
+
+@router.post("/collect")
+def collect_licence(user=Depends(require_admin)):
+    """Ask the store whether an outstanding purchase has been paid, and apply it.
+
+    The collector already polls in the background; this is the fast path for
+    the moment the buyer lands back on the Modules page, so the module is
+    already theirs by the time they look at it.
+    """
+    import catalog
+    out = catalog.collect_once()
+    return {**out, **catalog.view()}
+
+
 @router.get("/instance-check")
 def instance_check(request: Request):
     """The challenge this box is currently proving, for the store to come and read.
