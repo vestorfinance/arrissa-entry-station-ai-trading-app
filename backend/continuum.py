@@ -458,7 +458,10 @@ def _act(row, ctx, out):
             continue
         kind = a.get("type")
         if kind == "create_goal":
-            if created >= room:
+            # Counted again from the database right before starting: the client's "up to N at once"
+            # holds whatever else started a goal since this decision began.
+            running_now = sum(1 for g in _goals(uid) if g["status"] in RUNNING)
+            if created >= room or running_now >= int(s["max_goals"]):
                 log(uid, "note", f"Wanted another goal but there is no room: {ctx['gov'].get('why_not') or 'the goals it may run are running'}.")
                 continue
             try:
@@ -508,7 +511,12 @@ def _act(row, ctx, out):
 
 # ── the cycle ────────────────────────────────────────────────────────────────
 def cycle(user_id, force=False) -> dict:
-    """Bookkeeping always; a decision only when something needs deciding. Never raises."""
+    """Bookkeeping always; a decision only when something needs deciding. Never raises.
+
+    One at a time per user. The id is made a string first: the API passes the users row's UUID and
+    the loop a string, so the two never matched and switching on ran two decisions at once (each
+    started a goal; with room for 2 each could have started 2)."""
+    user_id = str(user_id)
     with _lock:
         if user_id in _running_users:
             return {"busy": True}
