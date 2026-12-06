@@ -18,7 +18,8 @@ export default function AgentBuilderChat({ agentId, onBuilt }) {
   const [busy, setBusy] = useState(false)
   const [msgs, setMsgs] = useState([
     { role: 'ai', text: 'Ask AI to build your agent. Describe what it should watch and decide, '
-      + 'e.g. "analyse gold using price, news and sentiment, then give a trade".' },
+      + 'e.g. "analyse gold using price, news and sentiment, then give a trade" or '
+      + '"a fundamentals agent for the dollar pairs".' },
   ])
   const bodyRef = useRef(null)
   const taRef = useRef(null)

@@ -57,9 +57,24 @@ export default function Buy() {
       const q = new URLSearchParams({ product: id, instance, email })
       if (returnUrl) q.set('return_url', returnUrl)
       const r = await fetch(`/api/store/checkout?${q}`)
-      const d = await r.json()
-      if (!r.ok) throw new Error(d.detail || 'Could not start the purchase.')
-      window.location.href = d.authorization_url   // hand over to Paystack
+
+      // Read the body before trusting it to be JSON. A proxy in front of this
+      // service answers some failures with its own HTML page instead of ours,
+      // and r.json() on that threw "Unexpected token '<'" — a buyer with their
+      // hand on a card was shown a JavaScript parser error. Whatever arrives,
+      // what they see from here is a sentence.
+      const body = await r.text()
+      let d = null
+      try { d = JSON.parse(body) } catch { /* not ours; handled below */ }
+
+      if (!r.ok) {
+        throw new Error((d && d.detail)
+          || 'Could not start the purchase. Please try again in a moment.')
+      }
+      if (!d || !d.authorization_url) {
+        throw new Error('Could not start the purchase. Please try again in a moment.')
+      }
+      window.location.href = d.authorization_url   // hand over to the payment page
     } catch (e) { setErr(e.message); setBusy(false) }
   }
 

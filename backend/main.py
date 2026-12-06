@@ -4,7 +4,7 @@ FastAPI + Postgres. Auth (login, change password) and API-key management.
 
 Run:  uvicorn main:app --reload --port 8000
 """
-from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, UploadFile, File
+from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, UploadFile, File, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, constr
 
@@ -27,6 +27,9 @@ import ai_keys
 import agent
 import billing
 import paystack
+import config
+import arrissa_pay
+import store_api
 from trading_api import router as trading_router, start_scheduler
 
 app = FastAPI(title="ArrissaTrade")
@@ -1743,17 +1746,73 @@ class VerifyBody(BaseModel):
     reference: str
 
 
+def _atp_description(tx, body) -> str:
+    """What the buyer is paying for, in words.
+
+    Built from what was actually asked for rather than from the amount, so a
+    dashboard row says "Growth - monthly" instead of only a figure. Kept by
+    Arrissa Pay and shown on its checkout page; never sent to the provider.
+    """
+    what = body.plan or body.pack or tx.get("kind") or "subscription"
+    pretty = str(what).replace("-", " ").replace("_", " ").strip().title()
+    if tx.get("kind") == "subscription":
+        every = "monthly" if str(tx.get("interval") or "").startswith("month") else "annual"
+        return f"{pretty} ({every} subscription)"
+    return pretty
+
+
 @app.post("/api/billing/checkout")
 def billing_checkout(body: CheckoutBody, user: dict = Depends(current_user)):
-    """Create a PENDING transaction and return everything the Paystack Inline pop-up
-    needs (public key, reference, email, plan_code or amount, mode). If Paystack has
-    no keys for the current mode we fall back to the simulated flow."""
+    """Create a PENDING transaction and return where to send the customer.
+
+    With BILLING_PROVIDER=atp the charge is collected by Arrissa Pay and the
+    browser is REDIRECTED there. It is not a pop-up on this page any more, and
+    that is the point: a provider pop-up opened here sends this site's host to
+    the provider in the Referer, which no reference scheme can hide. The amount
+    is quoted server to server and signed, so the browser never names a price.
+
+    Falls back to the old in-page provider flow, or to the simulated flow when
+    nothing is configured, so a cut-over is a restart rather than a deploy.
+    """
     _billing_applies()
     try:
         tx = billing.checkout(user["id"], plan=body.plan or None,
                               pack=body.pack or None, interval=body.interval)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+    if config.BILLING_PROVIDER == "atp" and arrissa_pay.configured():
+        try:
+            intent = arrissa_pay.create_intent(
+                app_reference=tx["reference"],
+                amount_zar=tx["amount_zar"],
+                kind=tx["kind"],
+                interval=tx.get("interval"),
+                email=user["email"],
+                return_url=f"{config.PUBLIC_SITE_URL}/billing",
+                # The transaction reference is minted once per checkout, so it is
+                # already the right idempotency key: a double-clicked button
+                # cannot become two charges.
+                idempotency_key=tx["reference"],
+                # For Arrissa Pay's own records and its checkout page only; the
+                # provider is never told which plan or pack this is.
+                description=_atp_description(tx, body),
+                product_code=(body.plan or body.pack or None),
+            )
+        except arrissa_pay.PayError as e:
+            print(f"[billing] arrissa-pay checkout failed: {e}", flush=True)
+            # Not a 502: Cloudflare replaces the body of one, so the reason never
+            # reaches the browser. See the same note in store_api.store_checkout.
+            raise HTTPException(
+                400 if e.is_our_fault else 503,
+                "Payments are temporarily unavailable. Please try again in a moment.",
+            )
+        tx["provider"] = "arrissa-pay"
+        tx["checkout_url"] = intent["checkout_url"]
+        tx["pay_reference"] = intent["reference"]
+        tx["mode"] = intent.get("mode")
+        tx["email"] = user["email"]
+        return tx
 
     mode = paystack.get_mode()
     tx["mode"] = mode
@@ -1770,6 +1829,164 @@ def billing_checkout(body: CheckoutBody, user: dict = Depends(current_user)):
         tx["plan_code"] = code
     tx["amount_kobo"] = int(tx["amount_zar"]) * 100   # Paystack minor unit (cents)
     return tx
+
+
+def _atp_first_time(event_id: str) -> bool:
+    """True the first time this event id is seen.
+
+    A renewal has a NEW provider reference every cycle, so the per-reference
+    idempotency in apply_success protects nothing on renewals. The event id does,
+    and it is the only guard that works for every event type.
+    """
+    import db
+    with db.connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS atp_events ("
+                     "event_id text PRIMARY KEY, event text, "
+                     "received_at timestamptz NOT NULL DEFAULT now())")
+        row = conn.execute(
+            "INSERT INTO atp_events (event_id) VALUES (%s) "
+            "ON CONFLICT (event_id) DO NOTHING RETURNING event_id", (event_id,)).fetchone()
+        conn.commit()
+    return bool(row)
+
+
+@app.post("/api/billing/atp-callback")
+async def billing_atp_callback(request: Request):
+    """Arrissa Pay telling us what happened to a payment.
+
+    Public by necessity — the pay service cannot log in — so the signature is
+    checked before the body is trusted at all, and the timestamp is inside that
+    signature so a captured callback cannot be replayed later.
+
+    Routes to whichever consumer owns the reference: a hosted tier or credit pack
+    in `billing_transactions`, or a module subscription in `store_purchases`.
+    """
+    raw = await request.body()
+    if not arrissa_pay.verify_callback(raw,
+                                       request.headers.get("X-ATP-Timestamp"),
+                                       request.headers.get("X-ATP-Signature")):
+        raise HTTPException(401, "bad signature")
+
+    body = json.loads(raw or b"{}")
+    event = body.get("event") or ""
+    event_id = body.get("event_id") or ""
+    app_ref = body.get("app_reference") or ""
+    if not event_id:
+        raise HTTPException(400, "event_id is required")
+    if not _atp_first_time(event_id):
+        return {"ok": True, "duplicate": event_id}
+
+    period_end = body.get("current_period_end")
+    if isinstance(period_end, str) and period_end:
+        try:
+            period_end = datetime.fromisoformat(period_end.replace("Z", "+00:00"))
+        except ValueError:
+            period_end = None
+
+    user_id = billing.user_for_reference(app_ref) if app_ref else None
+    is_store = (not user_id) and app_ref and store_api.purchase_exists(app_ref)
+
+    try:
+        if event == "payment.succeeded":
+            if user_id:
+                billing.apply_success(user_id, app_ref)
+            elif is_store:
+                store_api.apply_paid_purchase(app_ref)
+            else:
+                # Money has moved for something this server cannot credit.
+                print(f"[atp] UNMATCHED payment.succeeded {app_ref}", flush=True)
+
+        elif event == "payment.failed":
+            if user_id:
+                billing.mark_declined(user_id, app_ref)
+
+        elif event in ("subscription.started",):
+            pass                          # the first charge already granted it
+
+        elif event == "subscription.renewed":
+            if user_id:
+                billing.renew_for_user(user_id, period_end)
+            elif is_store:
+                store_api.extend_purchase(app_ref, period_end)
+            else:
+                print(f"[atp] UNMATCHED renewal {app_ref}", flush=True)
+
+        elif event == "subscription.payment_failed":
+            if user_id:
+                billing.mark_past_due(user_id)
+            _atp_notify(app_ref, user_id, "payment_failed", body)
+
+        elif event == "subscription.cancelled":
+            if user_id:
+                billing.lapse(user_id)
+
+        elif event in ("subscription.renewal_upcoming", "subscription.card_expiring",
+                       "subscription.cancelling"):
+            _atp_notify(app_ref, user_id, event.split(".")[-1], body)
+
+        elif event == "payment.refunded":
+            print(f"[atp] refund for {app_ref}", flush=True)
+
+        else:
+            print(f"[atp] ignored event {event}", flush=True)
+    except Exception as e:
+        # Returning non-2xx makes Arrissa Pay retry, which is what we want for a
+        # transient failure. The event id is already burned, so re-delivery would
+        # be skipped: release it so the retry can do real work.
+        import db
+        with db.connect() as conn:
+            conn.execute("DELETE FROM atp_events WHERE event_id = %s", (event_id,))
+            conn.commit()
+        print(f"[atp] {event} for {app_ref} failed: {e}", flush=True)
+        raise HTTPException(500, "callback handling failed")
+
+    return {"ok": True, "event": event}
+
+
+def _atp_notify(app_ref, user_id, kind, body):
+    """Tell the customer when their renewal needs attention.
+
+    Entry Station owns the customer relationship and the templates, so the pay
+    service reports and this sends. Failing renewals used to be silent: the card
+    failed, the provider retried, and the period lapsed with nobody told.
+    """
+    try:
+        import db
+        import mailer
+        email = None
+        if user_id:
+            with db.connect() as conn:
+                row = conn.execute("SELECT email FROM users WHERE id = %s", (user_id,)).fetchone()
+            email = row["email"] if row else None
+        if not email:
+            return
+        appname = mailer.app_name()
+        until = str(body.get("grace_until") or body.get("current_period_end") or "")[:10]
+        subjects = {
+            "payment_failed": f"{appname}: your renewal payment did not go through",
+            "card_expiring": f"{appname}: your card expires before your next renewal",
+            "renewal_upcoming": f"{appname}: your subscription renews soon",
+            "cancelling": f"{appname}: your subscription will not renew",
+        }
+        bodies = {
+            "payment_failed": "<p>Your renewal payment was declined. Your access stays on "
+                              + (f"until <strong>{until}</strong>" if until else "for now")
+                              + ".</p><p>Update your card from the Billing page to keep it.</p>",
+            "card_expiring": "<p>The card on your subscription expires before the next "
+                             "renewal. Update it from the Billing page so your access is "
+                             "not interrupted.</p>",
+            "renewal_upcoming": "<p>Your subscription renews shortly"
+                                + (f", on <strong>{until}</strong>" if until else "")
+                                + ".</p>",
+            "cancelling": "<p>Your subscription is set not to renew. You keep access "
+                          + (f"until <strong>{until}</strong>" if until else "to the end of "
+                             "the period you have paid for") + ".</p>",
+        }
+        if kind not in subjects:
+            return
+        mailer.send_email(email, subjects[kind], bodies[kind])
+    except Exception as e:
+        print(f"[atp] notify {kind} failed for {app_ref}: {e}", flush=True)
 
 
 @app.post("/api/billing/verify")

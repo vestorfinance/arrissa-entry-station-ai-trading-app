@@ -437,6 +437,111 @@ def _priced(product: str):
     return (None, [])
 
 
+def _display_name(product: str) -> str:
+    """The product's name as a person would recognise it.
+
+    Used for Arrissa Pay's own records and its checkout page, so a payment can
+    be reconciled against an order and a buyer can see what they are paying for.
+    It is never forwarded to the payment provider. Falls back to the id, because
+    an unrecognised id is still better on a receipt than nothing.
+    """
+    for m in _store.catalog():
+        if m.get("id") == product:
+            return m.get("name") or product
+    for b in _store.bundles():
+        if b.get("id") == product:
+            return b.get("name") or product
+    return product
+
+
+# ── Arrissa Pay appliers ──────────────────────────────────────────────────────
+#
+# The store is the SECOND renewal consumer: a module subscription renews the
+# licence term, where a hosted tier renews a period and credits. Both have to
+# keep working, and both are written as target state rather than a delta, so a
+# callback delivered twice changes nothing the second time.
+
+def apply_paid_purchase(reference: str, note: str = "arrissa-pay"):
+    """Issue the licence for a store purchase Arrissa Pay has confirmed paid.
+
+    Idempotent: a purchase already paid hands back the key it already has
+    instead of minting a second licence for one payment.
+    """
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM store_purchases WHERE reference = %s",
+                           (reference,)).fetchone()
+    if not row:
+        return None
+    if row["status"] == "paid" and row["licence_key"]:
+        return {"reference": reference, "licence_key": row["licence_key"],
+                "product": row["product"], "already": True}
+
+    _, grants = _priced(row["product"])
+    expires = _term_end()
+    key, lic = _store.grant(row["instance_id"], row["email"], grants,
+                            note=f"{note} {reference}", expires_at=expires)
+    with db.connect() as conn:
+        conn.execute("UPDATE store_purchases SET status='paid', licence_key=%s, paid_at=now() "
+                     "WHERE reference = %s", (key, reference))
+        conn.commit()
+
+    try:
+        import mailer
+        appname = mailer.app_name()
+        covers = ", ".join(lic.get("modules") or grants)
+        until = str(expires)[:10] if expires else ""
+        mailer.send_email(
+            row["email"], f"Your {appname} licence: {row['product']}",
+            f"<p>Thank you for your purchase.</p>"
+            f"<p>Your licence key for <strong>{row['product']}</strong> is:</p>"
+            f"<p style=\"font-size:18px;letter-spacing:1px\"><strong>{key}</strong></p>"
+            + (f"<p>It covers <strong>{covers}</strong>.</p>" if covers else "")
+            + (f"<p>Updates are included until <strong>{until}</strong>. What you have "
+               f"installed keeps working after that; renewing resumes new versions.</p>"
+               if until else ""))
+    except Exception as e:
+        print(f"[store] licence email failed for {reference}: {e}", flush=True)
+
+    print(f"[store] granted {row['product']} for {row['instance_id'][:16]} "
+          f"until {until or 'perpetual'}", flush=True)
+    return {"reference": reference, "licence_key": key, "product": row["product"]}
+
+
+def extend_purchase(reference: str, period_end=None):
+    """A module subscription renewed: push the licence term out.
+
+    `expires_at` only ever moves outward (see store.grant), and the date is
+    absolute, so re-applying the same renewal is a no-op rather than a second year.
+    """
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM store_purchases WHERE reference = %s",
+                           (reference,)).fetchone()
+    if not row:
+        return None
+    _, grants = _priced(row["product"])
+    expires = period_end or _term_end()
+    key, lic = _store.grant(row["instance_id"], row["email"], grants,
+                            note=f"renewal {reference}", expires_at=expires)
+    _renewal_email(row["email"], row["product"], lic.get("expires_at"),
+                   int(float(row["amount_zar"]) * 100) if row.get("amount_zar") else None,
+                   kind="module")
+    print(f"[store] renewed {row['product']} for {row['instance_id'][:16]} "
+          f"until {lic.get('expires_at')}", flush=True)
+    return {"reference": reference, "product": row["product"], "expires_at": lic.get("expires_at")}
+
+
+def purchase_exists(reference: str) -> bool:
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        return bool(conn.execute("SELECT 1 FROM store_purchases WHERE reference = %s",
+                                 (reference,)).fetchone())
+
+
 # ── every payment, in one place (owner only) ───────────────────────────────────
 #
 # Money arrives through two doors, a module bought from the store, and a plan or
@@ -875,8 +980,12 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     if not usd:
         raise HTTPException(400, f"{product} is free: install it without paying.")
 
-    mode = paystack.get_mode()
-    if not paystack.configured(mode):
+    import config
+    import arrissa_pay
+
+    atp = config.BILLING_PROVIDER == "atp" and arrissa_pay.configured()
+    mode = "atp" if atp else paystack.get_mode()
+    if not atp and not paystack.configured(mode):
         raise HTTPException(503, "Payments are not configured on this server.")
 
     zar = round(float(usd) * USD_ZAR, 2)
@@ -889,6 +998,40 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
                      (ref, product, email.lower().strip(), inst, zar, mode,
                       _safe_return(return_url)))
         conn.commit()
+
+    if atp:
+        # Through Arrissa Pay the provider sees a meaningless reference, no
+        # metadata and no URL of ours. This path existed to send the provider
+        # `metadata={"product": ..., "instance_id": ...}` and a callback_url on
+        # this domain — the product and the customer's own instance, handed over
+        # on every purchase. None of it leaves here now.
+        try:
+            intent = arrissa_pay.create_intent(
+                app_reference=ref,
+                amount_zar=zar,
+                kind="subscription",          # the catalogue quotes /yr: it renews
+                interval="annually",
+                email=email.lower().strip(),
+                return_url=_safe_return(return_url) or f"{SITE}/modules",
+                idempotency_key=ref,
+                # Held by Arrissa Pay, shown on its checkout page and in its
+                # dashboard, and never passed to the provider.
+                description=f"{_display_name(product)} (annual licence)",
+                product_code=product,
+            )
+        except arrissa_pay.PayError as e:
+            print(f"[store] arrissa-pay checkout failed: {e}", flush=True)
+            # NOT a 502. Cloudflare throws away the body of a 502 from the origin
+            # and substitutes its own error page, so the buyer's browser received
+            # "<!DOCTYPE html..." where it expected JSON and showed a parser
+            # error instead of a reason. A 4xx is passed through untouched.
+            raise HTTPException(
+                400 if e.is_our_fault else 503,
+                "Payments are temporarily unavailable. Please try again in a moment.",
+            )
+        return {"authorization_url": intent["checkout_url"], "reference": ref,
+                "product": product, "instance_id": inst, "price_usd": usd,
+                "amount_zar": zar, "mode": intent.get("mode"), "provider": "arrissa-pay"}
 
     # A PLAN, so it renews. Sold as a one-off charge a licence lapses in
     # silence: the buyer keeps what they installed, stops receiving new

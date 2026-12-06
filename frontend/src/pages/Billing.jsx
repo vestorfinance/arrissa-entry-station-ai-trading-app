@@ -73,11 +73,23 @@ function BillingBody() {
     setError(null); setBusy(tag)
     try {
       const tx = await api.billingCheckout(payload)
+      if (tx.provider === 'arrissa-pay') {
+        // A redirect, not a pop-up, and that is the point: a provider pop-up
+        // opened on this page hands this site's host to the provider in the
+        // Referer, which no reference scheme can hide. We leave the domain
+        // first. The customer comes back to /billing with the plan already
+        // applied, because the pay service confirms server-side and calls us.
+        //
+        // busy stays set deliberately: the button must not go live again while
+        // the browser is navigating away.
+        window.location.assign(tx.checkout_url)
+        return
+      }
       if (tx.provider === 'paystack') await payPaystack(tx)
       else setSimTx(tx)                                  // no keys for this env → simulate
+      setBusy('')
     } catch (e) {
       setError(e.message)
-    } finally {
       setBusy('')
     }
   }, [payPaystack])

@@ -558,6 +558,74 @@ def mark_declined(user_id, reference):
         conn.commit()
 
 
+def renew_for_user(user_id, period_end=None):
+    """Apply a renewal that Arrissa Pay reported, for a user we already know.
+
+    Takes the period end from the EVENT rather than computing one. The older
+    `renew_subscription` had to guess (now + 30/365 days) because nothing told it
+    the real billing date, and a guess walks away from the provider's schedule a
+    little more every cycle. Arrissa Pay sends the authoritative date.
+
+    Target state, not a delta, so a callback delivered twice changes nothing the
+    second time: the period is SET, and the balance is topped UP TO the allowance
+    rather than having the allowance added to it.
+    """
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT plan, interval FROM user_billing WHERE user_id = %s", (user_id,)).fetchone()
+        if not row or not row["plan"]:
+            return None
+        plan = PLANS.get(row["plan"])
+        if not plan:
+            return None
+
+        renews = period_end
+        if not renews:
+            interval = row["interval"] or "monthly"
+            renews = _now() + (timedelta(days=365) if interval == "annual" else timedelta(days=30))
+        conn.execute(
+            "UPDATE user_billing SET status='active', renews_at=%s, updated_at=now() "
+            "WHERE user_id = %s", (renews, user_id))
+        cur = balance(user_id, conn)
+        if plan["credits"] > cur:
+            _ledger(conn, user_id, plan["credits"] - cur, "renewal", "arrissa-pay")
+        conn.commit()
+    return {"user_id": user_id, "plan": row["plan"], "renews_at": renews,
+            "credits": plan["credits"]}
+
+
+def mark_past_due(user_id):
+    """A renewal failed. Access continues to the grace date Arrissa Pay set, so a
+    card topped up over a weekend does not cost somebody their service. The
+    downgrade happens only when the provider gives up: see `lapse`."""
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE user_billing SET status='past_due', updated_at=now() WHERE user_id = %s",
+            (user_id,))
+        conn.commit()
+    return {"user_id": user_id, "status": "past_due"}
+
+
+def lapse(user_id):
+    """It is over: the provider exhausted its retries, or a cancelled subscription
+    reached the end of the period that was paid for."""
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE user_billing SET status='cancelled', updated_at=now() WHERE user_id = %s",
+            (user_id,))
+        conn.commit()
+    return {"user_id": user_id, "status": "cancelled"}
+
+
+def user_for_reference(reference):
+    """Which user a transaction reference belongs to, or None."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT user_id FROM billing_transactions WHERE reference = %s",
+            (reference,)).fetchone()
+    return row["user_id"] if row else None
+
+
 def paystack_ids(user_id):
     """The stored Paystack subscription/customer identifiers (for cancellation)."""
     with db.connect() as conn:

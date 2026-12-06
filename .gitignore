@@ -52,3 +52,7 @@ signing.key
 
 # Truth Social account credentials — a password in plain text. Never committed.
 .truth_social_auth
+
+# Secrets that must never be committed
+.github-token
+*.token
