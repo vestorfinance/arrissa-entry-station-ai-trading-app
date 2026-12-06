@@ -937,17 +937,14 @@ def trade(api_key: str = Query(...), command: str = Query(...)):
 
 
 # ══ SCHEDULED (TIME-BASED) MARKET ORDERS ════════════════════════════════════════
-def _compute_run_at(run_at, hours, minutes, seconds):
-    if run_at:
-        try:
-            dt = datetime.fromisoformat(run_at)
-        except Exception:
-            raise HTTPException(400, "run_at must be ISO datetime, e.g. 2026-07-22T21:30:00")
-        return dt.astimezone() if dt.tzinfo is None else dt
-    total = (hours or 0) * 3600 + (minutes or 0) * 60 + (seconds or 0)
-    if total <= 0:
-        raise HTTPException(400, "Provide run_at (ISO) OR hours/minutes/seconds > 0")
-    return datetime.now().astimezone() + timedelta(seconds=total)
+def _compute_run_at(run_at, hours, minutes, seconds, when=None):
+    """`when` or `run_at` in plain words ('in 1 minute', 'at 15:30', 'tomorrow
+    08:00 UTC') or ISO, else hours/minutes/seconds from now. See timewords."""
+    import timewords
+    try:
+        return timewords.from_parts(when, run_at, hours, minutes, seconds)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 def _ser_sched(r):
@@ -973,10 +970,11 @@ def schedule_order(
     sl_points: int = Query(None),
     tp_points: int = Query(None),
     deviation: int = Query(0),
-    run_at: str = Query(None),              # ISO datetime, e.g. 2026-07-22T21:30:00
-    hours: int = Query(0),
-    minutes: int = Query(0),
-    seconds: int = Query(0),
+    run_at: str = Query(None),              # plain words or ISO, same as `when`
+    hours: float = Query(0),
+    minutes: float = Query(0),
+    seconds: float = Query(0),
+    when_words: str = Query(None, alias="when"),  # 'in 1 minute', 'at 15:30', 'tomorrow 08:00 UTC'
 ):
     """Promise a MARKET order to be executed at a future time by the server.
     Give an absolute run_at OR a relative hours/minutes/seconds from now."""
@@ -992,7 +990,7 @@ def schedule_order(
     broker = (_active_broker_ctx.get()
               or resolve_broker(_active_user_ctx.get(), account)
               or brokers.default_broker())
-    when = _compute_run_at(run_at, hours, minutes, seconds)
+    when = _compute_run_at(run_at, hours, minutes, seconds, when_words)
     with db.connect() as conn:
         row = conn.execute(
             """INSERT INTO scheduled_orders
@@ -1053,10 +1051,11 @@ def schedule_action(
     action: str = Query(...),                # close | place_order | break_even | ...
     params: str = Query("{}"),               # JSON object of that action's arguments
     account: int = Query(None),              # defaults to the active account
-    run_at: str = Query(None),               # ISO datetime OR use relative below
-    hours: int = Query(0),
-    minutes: int = Query(0),
-    seconds: int = Query(0),
+    run_at: str = Query(None),               # plain words or ISO, same as `when`
+    hours: float = Query(0),
+    minutes: float = Query(0),
+    seconds: float = Query(0),
+    when_words: str = Query(None, alias="when"),   # 'in 1 minute', 'at 15:30', 'tomorrow 08:00 UTC'
 ):
     """Schedule ANY trading action to run at a future time on the server.
     e.g. action=close params={"symbol":"gold"} seconds=30 → close gold in 30s."""
@@ -1071,7 +1070,7 @@ def schedule_action(
     except Exception:
         raise HTTPException(400, "params must be a JSON object, e.g. {\"symbol\":\"XAUUSD\"}")
     acct = account if account is not None else int(trader().account)
-    when = _compute_run_at(run_at, hours, minutes, seconds)
+    when = _compute_run_at(run_at, hours, minutes, seconds, when_words)
     with db.connect() as conn:
         row = conn.execute(
             """INSERT INTO scheduled_actions (user_id, account, action, params, run_at)

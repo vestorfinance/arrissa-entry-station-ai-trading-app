@@ -91,13 +91,14 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"agent": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "status": {"type": "string", "enum": ["draft", "active", "paused"]}, "flow": {"type": "object"}}, "required": ["agent"]}},
     {"name": "create_analysis_agent", "description": "Create a NEW analysis agent from a simplified flow (same shape as update_analysis_agent's `flow`). Give name, optional description/status, and the flow. Start with a trigger-agent-call and end with a respond node. Keep each node's `text` BRIEF: one or two sentences, concise but complete.",
      "input_schema": {"type": "object", "properties": {"name": {"type": "string"}, "description": {"type": "string"}, "status": {"type": "string", "enum": ["draft", "active", "paused"]}, "flow": {"type": "object"}}, "required": ["name"]}},
-    {"name": "schedule_action", "description": "Schedule ANY trading action to run LATER on the server (e.g. 'close gold in 30 seconds', 'buy 0.1 gold at 15:30', 'break even all in 5 minutes'). Give the target action, its params (same args you'd pass that action, minus account), and timing (seconds/minutes/hours from now, OR run_at as an ISO datetime).",
+    {"name": "schedule_action", "description": "Schedule ANY trading action to run LATER on the server (e.g. 'close gold in 30 seconds', 'buy 0.1 gold at 15:30', 'break even all in 5 minutes', 'close position 123 in 1 minute'). Give the target action, its params (same args you'd pass that action, minus account), and `when` in plain words exactly as the user said it: 'in 1 minute', '30s', '2h30m', 'at 15:30', 'tomorrow 08:00 UTC'. You do not need to know the current time.",
      "input_schema": {"type": "object", "properties": {
         "account": ACC,
         "action": {"type": "string", "description": "Action to run later: close | place_order | pending_order | break_even | lock_profit | delete_sltp | modify_position | cancel_orders."},
         "params": {"type": "object", "description": "Arguments for that action, e.g. close→{\"symbol\":\"gold\",\"only\":\"profit\"}; place_order→{\"symbol\":\"gold\",\"side\":\"sell\",\"volume\":0.1}."},
-        "seconds": {"type": "integer"}, "minutes": {"type": "integer"}, "hours": {"type": "integer"},
-        "run_at": {"type": "string", "description": "Absolute ISO datetime instead of a relative delay."}},
+        "when": {"type": "string", "description": "When to run it, in plain words: 'in 1 minute', '30s', '90 seconds', '2h30m', 'half an hour', 'at 15:30', '3pm', 'tomorrow 08:00 UTC', or an ISO time. Use this."},
+        "seconds": {"type": "number"}, "minutes": {"type": "number"}, "hours": {"type": "number"},
+        "run_at": {"type": "string", "description": "Same as `when` (plain words or ISO); kept for older callers."}},
       "required": ["account", "action", "params"]}},
     {"name": "analyse_chart", "description": "LOOK at the chart the user currently has on "
      "screen in this app, INCLUDING any trendlines, zones or levels they drew on it "
@@ -405,17 +406,15 @@ def _schedule_action(user_id, args):
     params = args.get("params") or {}
     if not isinstance(params, dict):
         return {"error": "params must be an object"}
-    if args.get("run_at"):
-        try:
-            when = datetime.fromisoformat(args["run_at"])
-            when = when.astimezone() if when.tzinfo is None else when
-        except Exception:
-            return {"error": "run_at must be ISO datetime"}
-    else:
-        total = (args.get("hours") or 0) * 3600 + (args.get("minutes") or 0) * 60 + (args.get("seconds") or 0)
-        if total <= 0:
-            return {"error": "provide seconds/minutes/hours or run_at"}
-        when = datetime.now().astimezone() + timedelta(seconds=total)
+    # Plain words ("in 1 minute", "at 15:30") as well as ISO and numbers: the
+    # model is not told the time, and "in 1 minute" in run_at used to fail with
+    # "run_at must be ISO datetime".
+    import timewords
+    try:
+        when = timewords.from_parts(args.get("when"), args.get("run_at"), args.get("hours"),
+                                    args.get("minutes"), args.get("seconds"))
+    except ValueError as e:
+        return {"error": str(e)}
     from psycopg.types.json import Json
     with db.connect() as conn:
         row = conn.execute(
