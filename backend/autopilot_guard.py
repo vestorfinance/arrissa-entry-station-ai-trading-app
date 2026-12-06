@@ -1460,28 +1460,56 @@ def _breach(goal, user_id, pl, cap, extra=""):
     notify(goal, user_id, "Autopilot stopped", note)
 
 
+TARGET_RETRY_S = 30            # a target close the broker refused is tried again after this
+_target_failed_at: dict = {}
+
+
 def fast_pass() -> dict:
-    """The loss limit, every few seconds, for every goal holding something. Runs on the
-    watch loop so it does not depend on a model turn finishing. On a paper book this is
-    also what takes out stops and targets on time."""
+    """The loss limit AND the target, every few seconds, for every goal holding something
+    (a position or a resting order). Runs on its own loop so it does not depend on a model
+    turn finishing or on the goal's next look, which can be many minutes away. On a paper
+    book this is also what takes out stops and targets on time.
+
+    The target used to be checked only in the look, so a goal could sit past its target
+    with everything still open until it next woke: the client watched trades reach the
+    number and stay open. Now it closes out within seconds of the total getting there."""
+    import autopilot
     with db.connect() as conn:
         goals = conn.execute(
             "SELECT g.* FROM goals g WHERE g.status IN ('live', 'thinking') AND EXISTS ("
             "  SELECT 1 FROM goal_positions p WHERE p.goal_id = g.id AND p.closed_at IS NULL "
             "  AND p.position_id NOT LIKE 'pending:%%')").fetchall()
-    out = []
+    out, reached = [], []
     for g in goals:
-        pl = settle(g, g["user_id"])
-        cap = _money(((g["plan"] or {}).get("hard") or {}).get("max_loss_money"))
-        if pl.get("ok") and cap and pl["total"] <= -abs(cap):
-            _breach(g, g["user_id"], pl, cap)
-            out.append(str(g["id"]))
-        elif pl.get("closed_now"):
-            with db.connect() as conn:
-                conn.execute("UPDATE goals SET next_wake_at = now() WHERE id = %s "
-                             "AND status = 'live'", (g["id"],))
-                conn.commit()
-    return {"checked": len(goals), "breached": out}
+        # One goal's trouble never stops the check for the others.
+        try:
+            gid = str(g["id"])
+            pl = settle(g, g["user_id"])
+            if not pl.get("ok"):
+                continue
+            cap = _money(((g["plan"] or {}).get("hard") or {}).get("max_loss_money"))
+            p_ace = autopilot.pace(g, pl, {})
+            if cap and pl["total"] <= -abs(cap):
+                _breach(g, g["user_id"], pl, cap)
+                out.append(gid)
+            elif p_ace.get("reached"):
+                last = _target_failed_at.get(gid)
+                if last and time.monotonic() - last < TARGET_RETRY_S:
+                    continue
+                res = autopilot._target_close(g, pl, p_ace)
+                if res.get("stopped"):
+                    _target_failed_at.pop(gid, None)
+                    reached.append(gid)
+                else:
+                    _target_failed_at[gid] = time.monotonic()
+            elif pl.get("closed_now"):
+                with db.connect() as conn:
+                    conn.execute("UPDATE goals SET next_wake_at = now() WHERE id = %s "
+                                 "AND status = 'live'", (g["id"],))
+                    conn.commit()
+        except Exception as e:
+            print(f"[autopilot] fast pass failed for goal {g.get('id')}: {e!r}", flush=True)
+    return {"checked": len(goals), "breached": out, "target_reached": reached}
 
 
 def _approved(goal_id, symbol, side, volume) -> bool:

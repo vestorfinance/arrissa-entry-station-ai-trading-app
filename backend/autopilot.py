@@ -720,10 +720,33 @@ def _close_out(goal, pl) -> dict:
     return {"stopped": True, "note": note}
 
 
+_closing_locks: dict = {}
+_closing_guard = threading.Lock()
+
+
 def _target_close(goal, pl, p_ace) -> dict:
     """The target is reached: cancel what is resting, close what is open to keep the result, and
     finish. Code, not the model, for the same reason as the deadline: a won goal must not run on.
-    If the broker will not close something, it says so once and tries again on the next look."""
+    If the broker will not close something, it says so once and tries again on the next look.
+
+    Called by the look and by the fast loop (autopilot_guard.fast_pass, every few seconds),
+    so only one of them closes: the other finds the lock taken or the goal already finished."""
+    gid = goal["id"]
+    with _closing_guard:
+        lock = _closing_locks.setdefault(str(gid), threading.Lock())
+    if not lock.acquire(blocking=False):
+        return {"act": False, "why": "closing out at the target", "sleep": 30}
+    try:
+        with db.connect() as conn:
+            row = conn.execute("SELECT status FROM goals WHERE id = %s", (gid,)).fetchone()
+        if not row or row["status"] not in ("live", "thinking"):
+            return {"stopped": True}
+        return _target_close_now(goal, pl, p_ace)
+    finally:
+        lock.release()
+
+
+def _target_close_now(goal, pl, p_ace) -> dict:
     gid, uid = goal["id"], goal["user_id"]
     hard = (goal.get("plan") or {}).get("hard") or {}
     ccy = hard.get("currency") or ""

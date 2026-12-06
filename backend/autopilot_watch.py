@@ -43,6 +43,7 @@ from datetime import datetime, timedelta, timezone
 import db
 
 TICK = 5                    # seconds between passes. Cheap: no model, cached data.
+MONEY_TICK = 3              # seconds between loss-limit and target checks (autopilot_guard.fast_pass)
 BOOT_DELAY = 20
 MAX_SRC = 1_000             # characters. A condition, not a program.
 MAX_NODES = 200             # AST nodes. Caps nesting and comprehension abuse.
@@ -600,26 +601,41 @@ def run_once() -> dict:
 
 def _loop():
     _stop.wait(BOOT_DELAY)
-    tick = 0
     while not _stop.is_set():
         global _last_error
-        tick += 1
         try:
             run_once()
-            # The loss limit runs on this loop too, because a model turn can take
-            # minutes and the limit cannot wait for one to finish.
-            if tick % 3 == 0:
-                import autopilot_guard
-                autopilot_guard.fast_pass()
             _last_error = None
         except Exception as e:
             _last_error = repr(e)[:300]
         _stop.wait(TICK)
 
 
+_money_error = None
+_money_last = None
+
+
+def _money_loop():
+    """The loss limit and the target, on a loop of their own: a model turn can take
+    minutes, a goal's next look can be many minutes away, and a slow watch pass must not
+    hold them up either. Reached = closed out within seconds, not at the next look."""
+    global _money_error, _money_last
+    _stop.wait(BOOT_DELAY)
+    import autopilot_guard
+    while not _stop.is_set():
+        try:
+            autopilot_guard.fast_pass()
+            _money_error = None
+        except Exception as e:
+            _money_error = repr(e)[:300]
+        _money_last = datetime.now(timezone.utc)
+        _stop.wait(MONEY_TICK)
+
+
 def start():
     _stop.clear()
     threading.Thread(target=_loop, name="autopilot-watch", daemon=True).start()
+    threading.Thread(target=_money_loop, name="autopilot-money", daemon=True).start()
     print("[autopilot] watch loop started", flush=True)
 
 
@@ -629,4 +645,6 @@ def stop():
 
 def status() -> dict:
     return {"running": not _stop.is_set(), "last_run": _last_run.isoformat() if _last_run else None,
-            "last_error": _last_error, "tick_s": TICK}
+            "last_error": _last_error, "tick_s": TICK,
+            "money_last_run": _money_last.isoformat() if _money_last else None,
+            "money_last_error": _money_error, "money_tick_s": MONEY_TICK}
