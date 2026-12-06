@@ -100,6 +100,17 @@ TOOLS = [
         "seconds": {"type": "number"}, "minutes": {"type": "number"}, "hours": {"type": "number"},
         "run_at": {"type": "string", "description": "Same as `when` (plain words or ISO); kept for older callers."}},
       "required": ["account", "action", "params"]}},
+    {"name": "watch_and_act", "description": "WATCH the account or a price on the server and run an action when a condition is met, e.g. 'close all trades when profit reaches $10', 'close any trade that reaches $10 profit', 'break even my gold trades at +$20', 'close everything if the loss reaches $50', 'close all if gold falls to 3700'. This is the ONLY way you can monitor anything: you cannot watch by yourself, because your turn ends when you reply. NEVER say you will monitor, watch, or close something when a condition is met unless this tool returned ok (for a set TIME use schedule_action). condition: total_profit = all open trades' floating profit added up (what 'close all if profit reaches $X' usually means; say that reading in your reply, and that the user can ask for each trade instead); trade_profit = each trade's own profit, the action runs on every trade that gets there, including trades opened later; price = the symbol's bid. above true = reaches value or more, false = falls to value or less (a $50 loss is total_profit, value -50, above false). value is money in the account currency, or a price. symbol limits a profit condition to that instrument. action + params as for schedule_action (close with no params closes all). expires in plain words, default 7 days. Tell the user what is being watched, that it runs even with the chat closed, and that it can be cancelled on the Scheduled Actions page.",
+     "input_schema": {"type": "object", "properties": {
+        "account": ACC,
+        "condition": {"type": "string", "enum": ["total_profit", "trade_profit", "price"]},
+        "value": {"type": "number", "description": "Money (account currency) for a profit condition, or a price."},
+        "above": {"type": "boolean", "description": "true: reaches value or more. false: falls to value or less."},
+        "symbol": {"type": "string", "description": "Instrument: required for price, optional filter for profit."},
+        "action": {"type": "string", "description": "What to run: close | break_even | lock_profit | delete_sltp | modify_position | cancel_orders | place_order | pending_order."},
+        "params": {"type": "object", "description": "Arguments for that action, e.g. close→{} (all) or {\"symbol\":\"gold\"}; lock_profit→{\"percent\":50}."},
+        "expires": {"type": "string", "description": "When to stop watching, in plain words: 'in 8 hours', 'tomorrow 22:00 UTC'. Default 7 days."}},
+      "required": ["account", "condition", "value", "action"]}},
     {"name": "analyse_chart", "description": "LOOK at the chart the user currently has on "
      "screen in this app, INCLUDING any trendlines, zones or levels they drew on it "
      "themselves, and analyse it with a model that can see images. Use this whenever they "
@@ -829,6 +840,12 @@ def _execute_tool(name, args, user_id=None, ctx=None):
             return append_memory(user_id, args.get("note", ""))
         if name == "schedule_action":
             return _schedule_action(user_id, args)
+        if name == "watch_and_act":
+            import triggers
+            return triggers.create(user_id, account=args.get("account"), condition=args.get("condition"),
+                                   value=args.get("value"), above=args.get("above", True),
+                                   symbol=args.get("symbol"), action=args.get("action") or "close",
+                                   params=args.get("params"), expires=args.get("expires"))
         if name == "analyse_chart":
             return _analyse_chart(user_id, args.get("question") or "")
         if name == "show_chart":

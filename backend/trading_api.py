@@ -1039,6 +1039,8 @@ def _ser_action(r):
     return {
         "id": str(r["id"]), "account": r.get("account"), "action": r["action"],
         "params": r["params"], "run_at": r["run_at"].isoformat() if r["run_at"] else None,
+        "trigger": r.get("trigger_on"),
+        "expires_at": r["expires_at"].isoformat() if r.get("expires_at") else None,
         "status": r["status"], "result": r["result"],
         "created_at": r["created_at"].isoformat() if r["created_at"] else None,
         "executed_at": r["executed_at"].isoformat() if r["executed_at"] else None,
@@ -1082,6 +1084,38 @@ def schedule_action(
     return {"id": str(row["id"]), "account": acct, "action": action, "params": p,
             "run_at": row["run_at"].isoformat(), "seconds_until": round(secs, 1),
             "status": "scheduled"}
+
+
+@router.get("/watch-action")
+def watch_action(
+    api_key: str = Query(...),
+    condition: str = Query(...),             # total_profit | trade_profit | price
+    value: float = Query(...),               # money (account currency) or a price
+    above: bool = Query(True),               # true: reaches value or more; false: falls to it or less
+    symbol: str = Query(None),               # required for price; filters a profit condition
+    action: str = Query("close"),            # close | break_even | lock_profit | ...
+    params: str = Query("{}"),               # JSON object of that action's arguments
+    account: int = Query(None),              # defaults to the active account
+    expires: str = Query(None),              # plain words, default 7 days
+):
+    """Run an action when a condition is met, watched on the server every few
+    seconds: e.g. condition=total_profit value=10 action=close closes every
+    trade once the open profit adds up to 10. Listed and cancelled with the
+    scheduled actions."""
+    import triggers
+    user = api_user(api_key)
+    try:
+        p = json.loads(params) if isinstance(params, str) else (params or {})
+        if not isinstance(p, dict):
+            raise ValueError
+    except Exception:
+        raise HTTPException(400, "params must be a JSON object, e.g. {\"symbol\":\"XAUUSD\"}")
+    acct = account if account is not None else int(trader().account)
+    out = triggers.create(user["user_id"], account=acct, condition=condition, value=value, above=above,
+                          symbol=symbol, action=action, params=p, expires=expires)
+    if out.get("error"):
+        raise HTTPException(400, out["error"])
+    return out
 
 
 @router.get("/scheduled-actions")
@@ -1194,6 +1228,8 @@ def start_scheduler():
     _scheduler_started = True
     threading.Thread(target=_scheduler_loop, daemon=True).start()
     threading.Thread(target=_actions_loop, daemon=True).start()
+    import triggers                       # condition watches: "close all at +$10"
+    triggers.start()
 
 
 
@@ -1206,7 +1242,7 @@ def _actions_loop():
             with db.connect() as conn:
                 due = conn.execute(
                     "SELECT * FROM scheduled_actions WHERE status = 'scheduled' AND run_at <= now() "
-                    "ORDER BY run_at LIMIT 10"
+                    "AND trigger_on IS NULL ORDER BY run_at LIMIT 10"
                 ).fetchall()
             for row in due:
                 with db.connect() as conn:

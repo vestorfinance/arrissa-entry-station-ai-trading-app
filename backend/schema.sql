@@ -180,6 +180,10 @@ CREATE TABLE IF NOT EXISTS scheduled_actions (
 );
 CREATE INDEX IF NOT EXISTS idx_sched_act_due ON scheduled_actions(status, run_at);
 ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS broker TEXT NOT NULL DEFAULT 'exness';
+-- A watch: run the action when a condition holds (backend/triggers.py), not at run_at.
+ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS trigger_on JSONB;
+ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_sched_act_watch ON scheduled_actions(status) WHERE trigger_on IS NOT NULL;
 
 -- Analysis agents: user-built flow graphs (nodes + edges) that the main chat
 -- agent can call as tools. Each node carries free text describing what it should

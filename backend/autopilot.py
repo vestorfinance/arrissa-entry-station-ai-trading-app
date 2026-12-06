@@ -1382,7 +1382,7 @@ GOAL_EXTRA_TOOLS = [
 
 # Not offered to a goal. Scheduling and basket-apply act later or in bulk past the guard;
 # global memory is the assistant's; the chart tools need a person looking at a screen.
-WITHHELD = {"remember", "show_chart", "analyse_chart", "schedule_action", "calc_basket",
+WITHHELD = {"remember", "show_chart", "analyse_chart", "schedule_action", "watch_and_act", "calc_basket",
             # A goal does not run, stop or start goals: those are the client's, through chat.
             "autopilot_goals", "autopilot_goal", "autopilot_control", "autopilot_start", "continuum"}
 

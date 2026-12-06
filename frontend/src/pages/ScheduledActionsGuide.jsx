@@ -41,6 +41,22 @@ const ENDPOINTS = [
     ],
   },
   {
+    id: 'watch-action',
+    path: '/api/v1/watch-action',
+    title: 'Act when a condition is met',
+    desc: 'Watched on the server every few seconds: run an action when the open profit, a trade\'s profit or a price gets there. e.g. close every trade once the total open profit reaches 10. Listed and cancelled with the scheduled actions.',
+    params: [
+      { name: 'condition', example: 'total_profit', level: R, desc: 'total_profit (all open trades added up) | trade_profit (each trade, the action runs on every trade that gets there) | price (the bid).' },
+      { name: 'value', example: '10', level: R, desc: 'Money in the account currency for a profit condition, or a price. A loss is negative with above=false.' },
+      { name: 'above', example: 'true', level: O, desc: 'true: reaches value or more (default). false: falls to value or less.' },
+      { name: 'symbol', example: '', level: O, desc: 'Required for price; limits a profit condition to one instrument.' },
+      { name: 'action', example: 'close', level: O, desc: 'What to run: close (default) | break_even | lock_profit | delete_sltp | modify_position | cancel_orders | place_order | pending_order.' },
+      { name: 'params', example: '{}', level: O, desc: "JSON object of that action's arguments. {} with close closes all." },
+      { name: 'account', example: '', level: O, desc: 'Account number (defaults to the active account).' },
+      { name: 'expires', example: '', level: O, desc: "When to stop watching, in plain words ('in 8 hours'). Default 7 days." },
+    ],
+  },
+  {
     id: 'scheduled-actions',
     path: '/api/v1/scheduled-actions',
     title: 'List scheduled actions',
@@ -56,7 +72,20 @@ const ENDPOINTS = [
   },
 ]
 
-const STATUS_TONE = { scheduled: '', executing: 'pill--warn', executed: 'pill--ok', failed: 'pill--warn', cancelled: 'pill--muted' }
+// A watch has no time to count down to: say what it is waiting for, and what it
+// last saw, so "is it working?" has an answer on the page.
+function watchText(o) {
+  const t = o.trigger || {}
+  const what = t.type === 'price' ? `${t.symbol} bid`
+    : t.type === 'trade_profit' ? `a ${t.symbol ? t.symbol + ' ' : ''}trade's profit`
+    : `total profit${t.symbol ? ' on ' + t.symbol : ''}`
+  const r = o.result || {}
+  const seen = r.measured != null ? `, now ${r.measured}` : ''
+  const done = r.triggered ? `, fired at ${r.triggered.measured}` : ''
+  return `when ${what} ${t.above === false ? '≤' : '≥'} ${t.value}${o.status === 'scheduled' ? seen : done}`
+}
+
+const STATUS_TONE = { scheduled: '', executing: 'pill--warn', executed: 'pill--ok', failed: 'pill--warn', cancelled: 'pill--muted', expired: 'pill--muted' }
 
 function countdown(runAtIso, now) {
   const ms = new Date(runAtIso).getTime() - now
@@ -230,11 +259,13 @@ function ActionScheduler({ apiKey, base }) {
                 <div className="key-row-main">
                   <span className="key-name">{o.action} · {summarize(o.params)}</span>
                   <span className="key-masked">
-                    {o.account ? `acct ${o.account} · ` : ''}{new Date(o.run_at).toLocaleString()}
+                    {o.account ? `acct ${o.account} · ` : ''}
+                    {o.trigger ? watchText(o) : new Date(o.run_at).toLocaleString()}
                   </span>
                 </div>
                 <div className="key-row-side">
-                  {o.status === 'scheduled' && <span className="pill pill--warn countdown">{countdown(o.run_at, now)}</span>}
+                  {o.status === 'scheduled' && !o.trigger && <span className="pill pill--warn countdown">{countdown(o.run_at, now)}</span>}
+                  {o.status === 'scheduled' && o.trigger && <span className="pill pill--warn">watching</span>}
                   <span className={`pill ${STATUS_TONE[o.status] || ''}`}>{o.status}</span>
                   {o.status === 'scheduled' && (
                     <button className="btn btn--danger btn--icon" title="Cancel" onClick={() => cancel(o.id)}>
