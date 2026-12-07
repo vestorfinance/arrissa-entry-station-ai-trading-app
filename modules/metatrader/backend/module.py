@@ -261,7 +261,8 @@ def admin_sessions(user: dict = Depends(current_user)):
     """Live gateway sessions: the operator's answer to "is it connected?"."""
     _require_admin(user)
     return {"sessions": HUB.sessions_view(),
-            "max_sessions": __import__("mt_hub").MAX_SESSIONS}
+            "max_sessions": __import__("mt_hub").MAX_SESSIONS,
+            "waiting": HUB.holds_view()}      # failed connects, next try, last attempts
 
 
 # ══ registration ═══════════════════════════════════════════════════════════════

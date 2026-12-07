@@ -32,7 +32,9 @@ What the hub guarantees to its callers:
 from __future__ import annotations
 
 import asyncio
+import collections
 import os
+import socket
 import threading
 import time
 
@@ -82,12 +84,101 @@ class _Session:
         self.lock = asyncio.Lock()
 
 
-RETRY_FIRST_S = 30
-RETRY_MAX_S = 600
+# Reconnect pacing, the same as the ArrissaTrade bots (misprice-research
+# plotford_live.py: RETRY_MIN 5, RETRY_MAX 120, RETRY_URGENT 10). A failed connect is
+# tried again after RETRY_FIRST_S, doubling up to RETRY_MAX_S, and every
+# RETRY_AT_STAKE_S with no backoff while a trade or pending order is open on the
+# account. What stops a broker blocking us is not a long wait but ONE knock at a time:
+# one attempt per account, every other caller waiting for its answer, and one account
+# per unreachable server trying for all of them. It used to wait up to 10 minutes,
+# while every caller arriving during an attempt knocked again.
+RETRY_FIRST_S = 5
+RETRY_MAX_S = 120
+RETRY_AT_STAKE_S = 10
 
 
 def _secs(s) -> str:
-    return f"{int(s)} seconds" if s < 90 else f"{round(s / 60)} minutes"
+    s = max(1, int(round(s)))
+    return (f"{s} seconds" if s != 1 else "1 second") if s < 90 else f"{round(s / 60)} minutes"
+
+
+class _Unreachable(core_brokers.SessionExpired):
+    """The gateway was never reached: no answer, a refusal, a cut handshake or a
+    failed name lookup. Nothing about the account was tested, so the whole HOST
+    waits, not just this account: a broker that limits by address counts every
+    account's knock as ours."""
+
+
+class _Hold:
+    """A failure and when the next attempt may be made."""
+
+    __slots__ = ("failed_at", "retry_at", "n", "exc", "probing")
+
+    def __init__(self, failed_at, retry_at, n, exc):
+        self.failed_at, self.retry_at, self.n, self.exc = failed_at, retry_at, n, exc
+        self.probing = False     # a host hold: one account is trying it right now
+
+
+# curl error codes, with what each means for the user. 6 is not the broker at all.
+_CURL_REASON = {
+    6: "dns", 7: "refused", 28: "timeout",
+    35: "handshake", 52: "handshake", 56: "handshake",
+}
+
+
+def _classify(exc) -> str | None:
+    """dns / refused / timeout / handshake / other for a failure to reach the
+    gateway, None for anything else (a bug must not pass for a network fault)."""
+    if isinstance(exc, MT5Error):
+        return None
+    text = str(exc).lower()
+    if type(exc).__name__ in ("CurlError", "RequestsError") or "curl: (" in text:
+        try:
+            return _CURL_REASON.get(int(getattr(exc, "code", None)), "other")
+        except (TypeError, ValueError):
+            return "other"
+    if isinstance(exc, socket.gaierror):
+        return "dns"
+    if isinstance(exc, ConnectionRefusedError):
+        return "refused"
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return "timeout"
+    if isinstance(exc, (TransportClosed, OSError)) or type(exc).__name__ in ("SSLError", "ConnectionError"):
+        return "other"
+    return None
+
+
+def _short(e) -> str:
+    """A few words for the log line."""
+    kind = getattr(e, "kind", None)
+    if kind:
+        return kind
+    code = getattr(e.__cause__, "code", None)
+    return f"code {code}" if code is not None else type(e).__name__
+
+
+def unreachable_reason(exc, broker, server=None) -> str | None:
+    """Why the gateway could not be reached, in words that name the real cause, or
+    None when `exc` is not a network failure. Shared with the connect form."""
+    host = getattr(broker, "ws_host", "") or "the gateway"
+    name = getattr(broker, "name", "") or "The broker"
+    where = f"{name}'s {server or 'trading'} server ({host})"
+    kind = _classify(exc)
+    if kind is None:
+        return None
+    if kind == "dns":
+        return (f"This machine could not look up the address of {where}: the name lookup (DNS) "
+                f"failed here, so nothing reached {name}. That is this machine's internet or DNS, "
+                f"not {name} and not your password.")
+    if kind == "refused":
+        return f"{where} refused the connection. Nothing is wrong with your password."
+    if kind == "timeout":
+        return f"{where} did not answer in time. Nothing is wrong with your password."
+    if kind == "handshake":
+        return (f"{where} hung up during the secure connection, the way it does when it is limiting "
+                f"connections from this address. Nothing is wrong with your password.")
+    return (f"{where} is not accepting connections from this machine right now. "
+            f"Nothing is wrong with your password.")
 
 
 class SessionHub:
@@ -98,10 +189,26 @@ class SessionHub:
         self._start_lock = threading.Lock()
         self._loader = None          # set by mt_connect: key -> credentials
         self._reaper: asyncio.Task | None = None
-        # key -> (retry_at, failures, exception). A failed login is not retried until retry_at:
-        # every caller (a goal's look, price watches every 5s, open screens) used to reconnect at
-        # once, which is how a broker that rate-limits by address keeps blocking us.
-        self._fail: dict[tuple, tuple] = {}
+        # Account key -> _Hold. A failed connect is not retried until retry_at: every
+        # caller (Autopilot's money loop every 3 s, price watches every 5 s, open screens)
+        # used to reconnect at once, which is how a broker that rate-limits by address
+        # keeps blocking us.
+        self._fail: dict[tuple, _Hold] = {}
+        # Gateway host -> _Hold, for failures that never reached the account (see
+        # _Unreachable). Every account on that host waits, and when the wait is over ONE
+        # of them tries (`probing`) while the rest keep waiting for its answer.
+        self._host_fail: dict[str, _Hold] = {}
+        # Account key -> the one connect attempt in flight. It runs as its own task, so a
+        # caller that gives up waiting cannot cancel it half way, before its failure is
+        # recorded (no hold, so the next caller knocked at once) or after its login
+        # (a session nobody closed).
+        self._opening: dict[tuple, asyncio.Task] = {}
+        # Account key -> {"positions": n, "orders": n} open at the last read: "something
+        # is at stake" for the pacing above. Told by the trader after each read.
+        self._stake: dict[tuple, dict] = {}
+        self._host_of: dict[tuple, str] = {}      # account key -> its gateway host
+        # The last connect attempts, for the operator: proof of the pacing.
+        self._attempts: collections.deque = collections.deque(maxlen=40)
         # Keys that have logged in with their current credentials since this
         # process started: lets a temporary refusal say "it is not the password"
         # only when that is known. Forgotten on disconnect or a password change.
@@ -192,6 +299,35 @@ class SessionHub:
         loop.call_soon_threadsafe(self._fail.pop, key, None)   # new details get a try at once
         asyncio.run_coroutine_threadsafe(self._drop(key), loop)
 
+    def note_stake(self, user_id, account, kind: str, n_open: int) -> None:
+        """The trader read the account: `n_open` of `kind` (positions / orders) are
+        open. While any is, a failed reconnect is retried every RETRY_AT_STAKE_S."""
+        key = self._key(user_id, account)
+        seen = dict(self._stake.get(key) or {})
+        if n_open:
+            seen[kind] = int(n_open)
+        else:
+            seen.pop(kind, None)
+        if seen:
+            self._stake[key] = seen
+        else:
+            self._stake.pop(key, None)
+
+    def holds_view(self) -> dict:
+        """What is waiting before its next connect attempt, and the last attempts."""
+        now = time.monotonic()
+
+        def row(h):
+            return {"failures": h.n, "next_try_s": round(max(0.0, h.retry_at - now), 1),
+                    "since_s": round(now - h.failed_at, 1), "probing": h.probing,
+                    "reason": str(h.exc)[:300]}
+        return {
+            "accounts": [{"user_id": k[0], "account": k[1], "at_stake": k in self._stake, **row(h)}
+                         for k, h in list(self._fail.items())],
+            "hosts": [{"host": host, **row(h)} for host, h in list(self._host_fail.items())],
+            "recent_attempts": list(self._attempts),
+        }
+
     def sessions_view(self) -> list[dict]:
         """What is live right now, the operator's answer to "is it connected?"."""
         now = time.monotonic()
@@ -248,32 +384,111 @@ class SessionHub:
             await self._drop(key)
         return await self._open(key, user_id, account)
 
+    # ── reconnect pacing ───────────────────────────────────────────────────────
+    def _next_try(self, h: _Hold, key) -> float:
+        """When `h` lets this account try again: retry_at, or sooner while a trade
+        or order is open on it."""
+        if key in self._stake:
+            return min(h.retry_at, h.failed_at + RETRY_AT_STAKE_S)
+        return h.retry_at
+
+    def _held_error(self, h: _Hold, key, now: float):
+        """The exception to raise while `h` holds, or None when it may try now."""
+        nxt = self._next_try(h, key)
+        if not h.probing and now >= nxt:
+            return None
+        if not isinstance(h.exc, core_brokers.SessionExpired):
+            return h.exc                       # a refused login: the same words, no countdown
+        tail = ("Trying again now." if h.probing else
+                f"Trying again by itself in {_secs(nxt - now)}.")
+        return core_brokers.SessionExpired(f"{h.exc} {tail}")
+
+    def _hold(self, table: dict, k, exc) -> _Hold:
+        old = table.get(k)
+        n = (old.n if old else 0) + 1
+        now = time.monotonic()
+        h = _Hold(now, now + min(RETRY_MAX_S, RETRY_FIRST_S * 2 ** (n - 1)), n, exc)
+        table[k] = h
+        return h
+
+    def _log_attempt(self, key, host, outcome: str, wait: float | None = None) -> None:
+        line = {"at": time.strftime("%H:%M:%S"), "account": key[1], "host": host,
+                "outcome": outcome}
+        if wait is not None:
+            line["next_try_s"] = round(wait)
+        self._attempts.append(line)
+        print(f"[mt5] {key[1]} on {host}: {outcome}"
+              + (f", next try in {_secs(wait)}" if wait is not None else ""), flush=True)
+
     async def _open(self, key, user_id, account) -> _Session:
         if self._loader is None:
             raise RuntimeError("SessionHub has no credential loader installed")
-        held = self._fail.get(key)
-        if held and time.monotonic() < held[0]:
-            raise held[2]                        # the same reason, without knocking again
-        try:
-            s = await self._open_now(key, user_id, account)
-        except (core_brokers.AccountRefused, core_brokers.SessionExpired) as e:
-            n = (held[1] if held else 0) + 1
-            wait = min(RETRY_MAX_S, RETRY_FIRST_S * 2 ** (n - 1))
-            if isinstance(e, core_brokers.SessionExpired):
-                e = core_brokers.SessionExpired(f"{e} Trying again by itself in {_secs(wait)}.")
-            self._fail[key] = (time.monotonic() + wait, n, e)
-            raise e
-        self._fail.pop(key, None)
-        return s
+        now = time.monotonic()
+        for h in (self._fail.get(key), self._host_fail.get(self._host_of.get(key))):
+            if h is not None:
+                err = self._held_error(h, key, now)
+                if err is not None:
+                    raise err                  # the same reason, without knocking again
+        # One attempt per account at a time: a caller arriving while it runs waits for
+        # it and gets its session or its reason, instead of knocking again itself.
+        task = self._opening.get(key)
+        if task is None:
+            task = asyncio.ensure_future(self._attempt(key, user_id, account))
+            self._opening[key] = task
 
-    async def _open_now(self, key, user_id, account) -> _Session:
+            def _done(t, k=key):
+                if self._opening.get(k) is t:
+                    self._opening.pop(k, None)
+                if not t.cancelled():
+                    t.exception()              # read, so an unawaited failure is not logged as lost
+            task.add_done_callback(_done)
+        return await asyncio.shield(task)
+
+    async def _attempt(self, key, user_id, account) -> _Session:
         creds = await asyncio.get_event_loop().run_in_executor(
             None, self._loader, user_id, account)      # a DB read, off the loop
         if not creds:
             raise core_brokers.NoAccount(
                 f"Account {account} is not connected on the MetaTrader Gateway.")
-
         broker = creds["broker"].resolve_server(creds.get("server"))
+        host = broker.ws_host or "?"
+        self._host_of[key] = host              # lets _open see a host hold without a DB read
+
+        hh = self._host_fail.get(host)
+        if hh is not None:
+            err = self._held_error(hh, key, time.monotonic())
+            if err is not None:
+                raise err                      # the host is down for every account on it
+            hh.probing = True                  # this account tries for all of them
+        try:
+            s = await self._open_now(key, broker, creds, account)
+        except _Unreachable as e:
+            hh = self._hold(self._host_fail, host, e)
+            h = self._hold(self._fail, key, e)
+            self._log_attempt(key, host, f"could not connect ({_short(e)})",
+                              self._next_try(h, key) - h.failed_at)
+            raise self._held_error(h, key, time.monotonic()) or e
+        except (core_brokers.AccountRefused, core_brokers.SessionExpired) as e:
+            if hh is not None:
+                self._host_fail.pop(host, None)    # the host answered: only this account waits
+            h = self._hold(self._fail, key, e)
+            self._log_attempt(key, host, f"login failed ({_short(e)})",
+                              self._next_try(h, key) - h.failed_at)
+            raise self._held_error(h, key, time.monotonic()) or e
+        finally:
+            if hh is not None:
+                hh.probing = False
+        self._fail.pop(key, None)
+        if self._host_fail.pop(host, None) is not None:
+            # The server answers again: every account that was waiting only because it
+            # could not be reached may try now, not when its own wait runs out.
+            for k, h in list(self._fail.items()):
+                if self._host_of.get(k) == host and isinstance(h.exc, _Unreachable):
+                    self._fail.pop(k, None)
+        self._log_attempt(key, host, "connected")
+        return s
+
+    async def _open_now(self, key, broker, creds, account) -> _Session:
         client = MT5WebClient(broker)
         try:
             await asyncio.wait_for(client.connect(), timeout=LOGIN_TIMEOUT)
@@ -299,20 +514,14 @@ class SessionHub:
                 f"{broker.name} refused the login for account {account} (code {e.code}). Check the "
                 f"password and that the account is on {creds.get('server') or broker.default_server or 'this server'}."
             ) from e
-        except (asyncio.TimeoutError, TransportClosed, OSError) as e:
+        except BaseException as e:                 # network, curl_cffi's TLS errors, cancellation
             await _quiet_close(client)
-            raise core_brokers.SessionExpired(
-                f"Could not reach {broker.name}'s gateway ({broker.ws_host})."
-            ) from e
-        except Exception as e:                     # curl_cffi's TLS and connection errors
-            await _quiet_close(client)
-            if type(e).__name__ not in ("CurlError", "SSLError", "ConnectionError", "RequestException") \
-                    and "curl" not in str(e).lower():
+            kind = _classify(e)
+            if kind is None:
                 raise
-            raise core_brokers.SessionExpired(
-                f"{broker.name}'s {creds.get('server') or 'trading'} server ({broker.ws_host}) is not accepting "
-                f"connections from this server right now. Nothing is wrong with your password."
-            ) from e
+            err = _Unreachable(unreachable_reason(e, broker, creds.get("server")))
+            err.kind = kind
+            raise err from e
 
         await self._evict_if_full()
         s = _Session(client, broker, str(account), creds.get("server"),

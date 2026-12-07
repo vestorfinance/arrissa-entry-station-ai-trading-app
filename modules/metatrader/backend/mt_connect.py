@@ -30,10 +30,9 @@ import db    # core
 import brokers as core_brokers
 
 import mt_store
-from mt_hub import HUB, LoginFailed
+from mt_hub import HUB, LoginFailed, unreachable_reason
 from mt5web import MT5Error, MT5WebClient
 from mt5web.health import probe_broker
-from mt5web.transport import TransportClosed
 
 
 # ── login ──────────────────────────────────────────────────────────────────────
@@ -98,10 +97,13 @@ def connect(user_id, broker_code: str, account, password: str,
             f"{broker.name} refused account {account}. Check the password, and that "
             f"the account lives on {chosen or 'the selected server'}."
         ) from e
-    except (TransportClosed, OSError) as e:
-        raise core_brokers.SessionExpired(
-            f"Could not reach {broker.name}'s gateway ({broker.ws_host})."
-        ) from e
+    except Exception as e:
+        # Network faults in words that name the cause: a failed name lookup on this
+        # machine is not the broker, and used to escape as raw curl text.
+        why = unreachable_reason(e, broker.resolve_server(chosen), chosen)
+        if why is None:
+            raise
+        raise core_brokers.SessionExpired(why) from e
 
     a = info["account_info"]
     with db.connect() as conn:

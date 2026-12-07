@@ -375,6 +375,7 @@ class MetaTraderTrader(TraderBase):
         # a red total in the live panel, and fed a stale floating figure into
         # Autopilot's loss cap, which is the part that actually mattered.
         rows = self._run(lambda c: c.live_positions())
+        HUB.note_stake(self.user_id, self.account, "positions", len(rows))   # reconnect pacing
         return [{
             "position_id": p.position_id,
             "instrument": p.symbol,
@@ -400,6 +401,7 @@ class MetaTraderTrader(TraderBase):
         """
         self._run(lambda c: c.get_snapshot())      # refreshes client.orders
         rows = self._run(lambda c: _ret(c.orders))
+        HUB.note_stake(self.user_id, self.account, "orders", len(rows))      # reconnect pacing
         return [{
             "order_id": o.ticket, "ticket_id": o.ticket,
             "instrument": o.symbol,
