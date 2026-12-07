@@ -1,0 +1,131 @@
+/* The Resources page (domain, VPS, brokers). Same language as the home page it
+   sits beside: pills, no borders, separation by elevation (--hp-1/2/3). Every
+   logo sits on a white tile, because several are transparent and one
+   (DigitalOcean) is black: on the dark theme they would vanish. */
+
+.res .hp-hero { padding-bottom: 8px; }
+
+.res-jump { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 26px; }
+.res-jump a {
+  padding: 8px 16px; border-radius: var(--radius-pill);
+  background: var(--hp-1); color: var(--text-primary);
+  font-size: 14px; font-weight: 500; text-decoration: none;
+}
+.res-jump a:hover { background: var(--hp-2); }
+
+/* ── logos ──────────────────────────────────────────────────────────────── */
+.res-logo {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 48px; height: 48px; padding: 5px; border-radius: 13px;
+  background: #fff; overflow: hidden;
+}
+.res-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: 9px; }
+.res-logo--lg { width: 64px; height: 64px; border-radius: 16px; padding: 6px; }
+.res-logo--lg img { border-radius: 11px; }
+.res-logo--sm { width: 32px; height: 32px; border-radius: 9px; padding: 3px; }
+.res-logo--sm img { border-radius: 6px; }
+
+/* ── badges, chips, small print ─────────────────────────────────────────── */
+.res-badge {
+  display: inline-block; padding: 3px 10px; border-radius: var(--radius-pill);
+  background: var(--hp-2); color: var(--text-secondary);
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+/* The accent is a fill, never text on dark. */
+.res-badge--pick { background: var(--hp-blue); color: #fff; }
+.res-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.res-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: var(--radius-pill);
+  background: var(--hp-2); font-size: 13px;
+}
+.res-chip svg { color: var(--hp-up); }
+.res-fine { margin-top: 12px; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+.res-fine a, .res-domain-text a { color: var(--text-primary); }
+.res-muted { color: var(--text-secondary); }
+.res-h3 { margin: 48px 0 14px; font-size: 20px; font-weight: 700; }
+
+/* ── domain ─────────────────────────────────────────────────────────────── */
+.res-domain {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 24px;
+  padding: 30px 32px; border-radius: 28px; background: var(--hp-1);
+}
+.res-domain-text h2 { margin: 0; font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; }
+.res-domain-text p { margin: 8px 0 0; color: var(--text-secondary); line-height: 1.6; max-width: 640px; }
+.res-domain-btn, .res-pick-cta .btn, .res-broker-btn {
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+}
+
+/* ── VPS ────────────────────────────────────────────────────────────────── */
+.res-pick { margin-top: 32px; padding: 30px 32px; border-radius: 28px; background: var(--hp-1); }
+.res-pick-head { display: flex; align-items: center; gap: 16px; }
+.res-pick-head h3 { margin: 6px 0 0; font-size: 24px; font-weight: 700; }
+.res-pick-blurb { margin: 16px 0 0; color: var(--text-secondary); line-height: 1.6; max-width: 760px; }
+.res-pick-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 22px; }
+.res-pick-cta .res-fine { margin: 0; }
+
+.res-why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+.res-why-cell { padding: 22px 24px; border-radius: 22px; background: var(--hp-1); }
+.res-why-cell svg { color: var(--text-primary); }
+.res-why-cell b { display: block; margin-top: 12px; font-size: 16px; }
+.res-why-cell p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+
+.res-table-wrap { overflow-x: auto; border-radius: 22px; background: var(--hp-1); }
+.res-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.res-table th {
+  padding: 14px 20px; text-align: left; font-size: 12px; font-weight: 600;
+  color: var(--text-secondary); background: var(--hp-2);
+}
+.res-table td { padding: 12px 20px; }
+.res-table tbody tr + tr td { box-shadow: inset 0 1px 0 var(--hp-2); }
+.res-prov { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.res-right { text-align: right; }
+.res-link {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  padding: 6px 12px; border-radius: var(--radius-pill);
+  background: var(--hp-2); color: var(--text-primary); font-size: 13px; text-decoration: none;
+}
+.res-link:hover { background: var(--hp-3); }
+
+.res-specs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.res-spec { padding: 18px; border-radius: 18px; background: var(--hp-1); text-align: center; }
+.res-spec b { display: block; font-size: 17px; }
+.res-spec span { display: block; margin-top: 4px; font-size: 12.5px; color: var(--text-secondary); }
+
+/* ── brokers ────────────────────────────────────────────────────────────── */
+.res-brokers {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px; margin-top: 32px;
+}
+.res-broker {
+  display: flex; flex-direction: column;
+  padding: 24px; border-radius: 24px; background: var(--hp-1);
+}
+.res-broker-head { display: flex; align-items: center; gap: 14px; }
+.res-broker-head h3 { margin: 0 0 6px; font-size: 19px; font-weight: 700; }
+.res-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.res-broker-blurb { margin: 16px 0 0; font-size: 14px; line-height: 1.6; color: var(--text-secondary); flex: 1; }
+.res-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 18px; }
+.res-stats div { padding: 10px 12px; border-radius: 14px; background: var(--hp-2); }
+.res-stats span { display: block; font-size: 11.5px; color: var(--text-secondary); }
+.res-stats b { display: block; margin-top: 2px; font-size: 15px; }
+.res-gateway { margin: 14px 0 0; font-size: 13px; color: var(--text-secondary); }
+.res-gateway b { color: var(--text-primary); font-weight: 600; }
+.res-broker-btn { justify-content: center; margin-top: 16px; }
+
+.res-last { padding-bottom: 72px; }
+.res-disclose { max-width: 820px; margin: 0 auto; text-align: center; }
+
+@media (max-width: 900px) {
+  .res-domain { grid-template-columns: auto 1fr; padding: 24px; }
+  .res-domain-btn { grid-column: 1 / -1; justify-self: start; }
+  .res-why { grid-template-columns: 1fr; }
+  .res-specs { grid-template-columns: repeat(3, 1fr); }
+  .res-pick { padding: 24px; }
+}
+@media (max-width: 560px) {
+  .res-domain { grid-template-columns: 1fr; }
+  .res-specs { grid-template-columns: repeat(2, 1fr); }
+  .res-brokers { grid-template-columns: 1fr; }
+  .res-table th, .res-table td { padding: 10px 12px; }
+}

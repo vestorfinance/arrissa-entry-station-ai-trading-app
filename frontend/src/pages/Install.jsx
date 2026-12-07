@@ -697,7 +697,8 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
             <div className="home-panel ins-pre">
               <h2>Your server</h2>
               <p className="ins-note" style={{ marginTop: 0 }}>
-                Fill these in and every command below is written out with them in it.
+                Fill these in and every command below is written out with them in it. No server or
+                domain yet? <Link to="/resources">Resources</Link> lists where to get both.
               </p>
               <div className="ins-form">
                 <label className="field">

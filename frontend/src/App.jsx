@@ -9,6 +9,7 @@ const Legal = lazy(() => import('./pages/Legal.jsx'))
 const Licence = lazy(() => import('./pages/Legal.jsx').then((m) => ({ default: m.Licence })))
 const Disclaimer = lazy(() => import('./pages/Legal.jsx').then((m) => ({ default: m.Disclaimer })))
 const Install = lazy(() => import('./pages/Install.jsx'))
+const Resources = lazy(() => import('./pages/Resources.jsx'))
 const Hexapus = lazy(() => import('./pages/Hexapus.jsx'))
 import * as api from './services/api.js'
 import { useAppConfig, instanceTrouble } from './services/appConfig.js'
@@ -188,6 +189,7 @@ export default function App() {
       {/* The Community install guide: public, like everything else somebody
           reads before they have an account. */}
       <Route path="/install" element={<Install />} />
+      <Route path="/resources" element={<Resources />} />
       <Route path="/hexapus" element={<Hexapus />} />
       <Route path="/modules/:id" element={<Buy />} />
       <Route path="/buy/:id" element={<Buy />} />

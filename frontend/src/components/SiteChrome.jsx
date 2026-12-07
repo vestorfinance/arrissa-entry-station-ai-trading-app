@@ -150,6 +150,7 @@ export function SiteFooter({ name }) {
               <h4>Self-host</h4>
               <SectionLink to="editions">Cloud or Community</SectionLink>
               <Link to="/install">Install guide</Link>
+              <Link to="/resources">Resources</Link>
               <SectionLink to="connect">MCP and API</SectionLink>
             </div>
             <div>
