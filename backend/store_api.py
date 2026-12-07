@@ -1275,3 +1275,102 @@ def store_checkout_verify(reference: str = Query(...)):
                          back=back, modules=grants, email=row["email"],
                          expires=str(expires)[:10] if expires else "",
                          reference=reference)
+
+
+# ── instance heartbeats (self-hosted installs say they exist) ──────────────────
+# Each Community instance POSTs a small debugging snapshot about once an hour
+# (backend/heartbeat.py). One row per instance, the latest snapshot replacing the
+# last. It identifies the box by a one-way hash of its installation id, never the
+# id itself, and nothing in it names a person. The caller's IP address is not
+# kept. Unauthenticated because the caller has no account here.
+PING_NEXT_S = 3600          # what instances are told: the pace of the next ping
+PING_MAX_BYTES = 64_000
+_pings_ready = False
+
+
+def _ensure_pings():
+    global _pings_ready
+    if _pings_ready:
+        return
+    import db
+    with db.connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS instance_pings (
+                ping_id     TEXT PRIMARY KEY,
+                first_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                last_seen   TIMESTAMPTZ NOT NULL DEFAULT now(),
+                pings       INTEGER NOT NULL DEFAULT 1,
+                core        TEXT,
+                payload     JSONB NOT NULL
+            )""")
+        conn.commit()
+    _pings_ready = True
+
+
+@router.post("/api/store/ping")
+async def instance_ping(request: Request):
+    raw = await request.body()
+    if len(raw) > PING_MAX_BYTES:
+        raise HTTPException(413, "Too large.")
+    try:
+        body = _json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(400, "Not JSON.")
+    pid = str(body.get("id") or "").strip().lower() if isinstance(body, dict) else ""
+    if not _re.fullmatch(r"[0-9a-f]{32}", pid):
+        raise HTTPException(400, "No instance id.")
+    import db
+    _ensure_pings()
+    core = str(body.get("core") or "")[:20] or None
+    with db.connect() as conn:
+        # A box that pings twice inside a minute (a restart loop) costs one row
+        # update, not a growing table: the row is replaced, never appended.
+        conn.execute(
+            """INSERT INTO instance_pings (ping_id, core, payload) VALUES (%s, %s, %s)
+               ON CONFLICT (ping_id) DO UPDATE SET
+                 last_seen = now(), pings = instance_pings.pings + 1,
+                 core = EXCLUDED.core, payload = EXCLUDED.payload""",
+            (pid, core, _json.dumps(body)))
+        conn.commit()
+    return {"ok": True, "next_s": PING_NEXT_S}
+
+
+@router.get("/api/admin/instances")
+def list_instances(user=Depends(require_admin)):
+    """Every self-hosted instance that has pinged, newest first, with which
+    licence it holds when its binding matches."""
+    import db
+    from heartbeat import ping_id
+    _ensure_pings()
+    held = {}
+    try:
+        store.licences()                 # makes sure store_licences exists
+        with db.connect() as conn:
+            for r in conn.execute(
+                    "SELECT key, email, instance_id FROM store_licences "
+                    "WHERE instance_id IS NOT NULL AND instance_id <> '' "
+                    "AND revoked_at IS NULL").fetchall():
+                held.setdefault(ping_id(r["instance_id"]), []).append(
+                    {"key": r["key"], "email": r["email"]})
+    except Exception:
+        pass
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT ping_id, first_seen, last_seen, pings, core, payload, "
+            "       EXTRACT(EPOCH FROM now() - last_seen)::int AS ago_s "
+            "FROM instance_pings ORDER BY last_seen DESC LIMIT 2000").fetchall()
+    out = []
+    for r in rows:
+        p = r["payload"] if isinstance(r["payload"], dict) else _json.loads(r["payload"] or "{}")
+        out.append({"id": r["ping_id"], "first_seen": r["first_seen"], "last_seen": r["last_seen"],
+                    "ago_s": r["ago_s"], "pings": r["pings"], "core": r["core"],
+                    "licences": held.get(r["ping_id"], []), "payload": p})
+    return {"instances": out, "expected_every_s": PING_NEXT_S, "latest_core": store_core_version()}
+
+
+def store_core_version():
+    try:
+        import modules
+        return modules.CORE_VERSION
+    except Exception:
+        return None

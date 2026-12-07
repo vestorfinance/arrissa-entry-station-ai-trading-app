@@ -571,6 +571,7 @@ export const syncAdminPaystackPlans = (mode) =>
 // admin backend (owner-only)
 export const adminOverview = () => req('/admin/overview')
 export const adminHealth = () => req('/admin/system/health')
+export const adminInstances = () => req('/admin/instances')
 export const adminUsers = (params = {}) => req('/admin/users?' + new URLSearchParams(params).toString())
 export const adminUser = (id) => req(`/admin/users/${id}`)
 export const adminAdjustCredits = (id, amount, note) =>

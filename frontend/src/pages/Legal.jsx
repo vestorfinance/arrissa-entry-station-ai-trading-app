@@ -26,6 +26,7 @@ import Loader from '../components/Loader.jsx'
 
 const UPDATED = '4 August 2026'
 const TERMS_UPDATED = '7 December 2026'      // the Third-Party Disclaimer joined section 4
+const PRIVACY_UPDATED = '7 December 2026'    // the self-hosted heartbeat, section 1
 const COMPANY = 'Arrissa (Pty) Ltd'
 const CONTACT = 'arrissa.ai@gmail.com'
 
@@ -249,7 +250,7 @@ export function Terms() {
 
 export function Privacy() {
   return (
-    <Doc title="Privacy Policy"
+    <Doc title="Privacy Policy" updated={PRIVACY_UPDATED}
          lede="What we hold, why we hold it, and the things we deliberately never keep.">
       <S id="p-who" n="1" title="Who this applies to">
         <p>
@@ -262,6 +263,16 @@ export function Privacy() {
           usually you is the controller. We only receive what your instance sends us when it
           asks the store about licences and updates: an installation id, and which modules it
           owns.
+        </p>
+        <p>
+          A self-hosted instance also sends a small <b>heartbeat</b> about once an hour, so we can
+          see that installs exist and help when one breaks. It identifies the instance by a
+          one-way code made from its installation id, and carries only technical facts: the
+          software and module versions and any module errors, the operating system, processor
+          count, memory, disk space and uptime, the database version and size, and counts of
+          users, trading accounts and active goals. It never carries a name, email address,
+          hostname, account number, password, key, chat or trade, and we do not keep the IP
+          address it comes from.
         </p>
       </S>
 

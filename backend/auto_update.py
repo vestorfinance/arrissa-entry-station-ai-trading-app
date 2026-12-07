@@ -236,6 +236,13 @@ def start():
         return
     threading.Thread(target=_loop, name="auto-update", daemon=True).start()
     threading.Thread(target=_collect_loop, name="auto-collect", daemon=True).start()
+    # The hourly "this instance exists" ping to the store, for support. Started
+    # here because this is already the self-hosted-only start-up hook.
+    try:
+        import heartbeat
+        heartbeat.start()
+    except Exception as e:
+        print(f"[heartbeat] not started: {e!r}", flush=True)
 
 
 def stop():

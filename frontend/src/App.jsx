@@ -134,6 +134,7 @@ const AdminOverview = lazy(() => import('./pages/admin/AdminOverview.jsx'))
 const AdminUsers = lazy(() => import('./pages/admin/AdminUsers.jsx'))
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings.jsx'))
 const AdminAudit = lazy(() => import('./pages/admin/AdminAudit.jsx'))
+const AdminInstances = lazy(() => import('./pages/admin/AdminInstances.jsx'))
 const AdminTransactions = lazy(() => import('./pages/admin/AdminTransactions.jsx'))
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 
@@ -373,6 +374,7 @@ export default function App() {
       <Route path="/admin/settings" element={<ProtectedRoute><ConsoleOnly><AdminSettings /></ConsoleOnly></ProtectedRoute>} />
       <Route path="/admin/transactions" element={<ProtectedRoute><ConsoleOnly><AdminTransactions /></ConsoleOnly></ProtectedRoute>} />
       <Route path="/admin/audit" element={<ProtectedRoute><ConsoleOnly><AdminAudit /></ConsoleOnly></ProtectedRoute>} />
+      <Route path="/admin/instances" element={<ProtectedRoute><ConsoleOnly><AdminInstances /></ConsoleOnly></ProtectedRoute>} />
       {/* Dev tool: renders the app inside a phone-sized frame on any screen.
           Deliberately unprotected so /login and /signup can be previewed too,
           the page inside the frame still enforces its own auth. */}

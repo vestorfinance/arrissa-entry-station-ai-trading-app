@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useNavigate, Navigate } from 'react-router-dom'
-import { LayoutDashboard, Users, Receipt, Settings, ScrollText, ArrowLeft, LogOut } from 'lucide-react'
+import { LayoutDashboard, Users, Receipt, Settings, ScrollText, ArrowLeft, LogOut, Server } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useAppName } from '../services/appConfig.js'
 import * as api from '../services/api.js'
@@ -21,6 +21,7 @@ export default function AdminLayout({ title, children }) {
     { to: '/admin', label: 'Overview', Icon: LayoutDashboard, end: true },
     { to: '/admin/users', label: 'Users', Icon: Users },
     { to: '/admin/transactions', label: 'Transactions', Icon: Receipt },
+    { to: '/admin/instances', label: 'Instances', Icon: Server },
     { to: '/admin/settings', label: 'Settings', Icon: Settings },
     { to: '/admin/audit', label: 'Audit', Icon: ScrollText },
   ]
