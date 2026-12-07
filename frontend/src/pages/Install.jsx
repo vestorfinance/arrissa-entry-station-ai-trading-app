@@ -656,6 +656,14 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
             Everything runs in Docker: the app, the database, the browser it logs into your broker
             with. Nothing else has to be installed, configured or kept up to date.
           </p>
+          {/* At the top, where someone starting out looks first: the domain, the
+              VPS and the broker come before any command on this page. */}
+          <div className="hp-cta" style={{ marginTop: 22 }}>
+            <Link className="btn btn--primary" to="/resources"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <Server size={16} strokeWidth={1.9} /> Resources: domain, VPS and brokers
+            </Link>
+          </div>
           {/* Two genuinely different jobs. A local install has no domain, no
               certificate and no ssh, and pretending otherwise is what makes a
               download feel like a deployment. */}
