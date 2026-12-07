@@ -110,6 +110,9 @@ RUN if [ -n "$BUILD_SHA$BUILD_DATE" ]; then \
 COPY templates/ templates/
 COPY modules/   modules/
 COPY --from=web /build/dist frontend/dist
+# /api/licence reads it from /app: without it the Licence pages showed
+# "No such file or directory: '/app/LICENSE.md'" on every Docker install.
+COPY LICENSE.md LICENSE.md
 
 # Everything that must OUTLIVE the container. Each of these is written at
 # runtime and each was, until now, written into the source tree — which in an
