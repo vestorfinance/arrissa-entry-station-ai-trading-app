@@ -96,12 +96,6 @@ const BROKERS = [
          + 'MT4 and MT5, low-latency execution and a low minimum deposit.',
     stats: [['Deposit', '$10'], ['Spread', '0.0 pips'], ['Leverage', '1:500']],
     gateway: 'MT5 Gateway module' },
-  { name: 'IC Markets', logo: '/res-logos/icmarkets.png', href: 'https://icmarkets.com/?camp=72520',
-    partner: true, tags: ['Regulated', 'ASIC · CySEC'],
-    blurb: 'True ECN broker known for execution under a millisecond and raw spreads from 0.0 pips. '
-         + 'A favourite of algorithmic and high-frequency traders.',
-    stats: [['Deposit', '$200'], ['Spread', '0.0 pips'], ['Execution', '<1ms']],
-    gateway: 'MT5 Gateway module' },
 ]
 
 function Out({ href, partner, className, children }) {
