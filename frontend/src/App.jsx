@@ -7,6 +7,7 @@ const Buy = lazy(() => import('./pages/Buy.jsx'))
 import Home from './pages/Home.jsx'
 const Legal = lazy(() => import('./pages/Legal.jsx'))
 const Licence = lazy(() => import('./pages/Legal.jsx').then((m) => ({ default: m.Licence })))
+const Disclaimer = lazy(() => import('./pages/Legal.jsx').then((m) => ({ default: m.Disclaimer })))
 const Install = lazy(() => import('./pages/Install.jsx'))
 const Hexapus = lazy(() => import('./pages/Hexapus.jsx'))
 import * as api from './services/api.js'
@@ -181,6 +182,7 @@ export default function App() {
       <Route path="/privacy" element={<Legal />} />
       <Route path="/licence" element={<Licence />} />
       <Route path="/license" element={<Navigate to="/licence" replace />} />
+      <Route path="/disclaimer" element={<Disclaimer />} />
       {/* Public: the buyer has no account here and is not being asked to make one. */}
       {/* The Community install guide: public, like everything else somebody
           reads before they have an account. */}
@@ -355,6 +357,7 @@ export default function App() {
       <Route path="/connections" element={<ProtectedRoute><Connections /></ProtectedRoute>} />
       <Route path="/proxies" element={<ProtectedRoute><OwnerOnly><Proxies /></OwnerOnly></ProtectedRoute>} />
       <Route path="/licence-terms" element={<ProtectedRoute><LicenceTerms /></ProtectedRoute>} />
+      <Route path="/disclaimer-terms" element={<ProtectedRoute><LicenceTerms doc="disclaimer" /></ProtectedRoute>} />
       <Route path="/agent-prompt" element={<ProtectedRoute><AgentPrompt /></ProtectedRoute>} />
       <Route path="/modules" element={<ProtectedRoute><Modules /></ProtectedRoute>} />
       {/* Every page an installed module contributes, behind ONE static route.

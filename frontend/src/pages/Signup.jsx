@@ -247,8 +247,9 @@ export default function Signup({ invite = '' }) {
               <span>
                 I have read and accept the{' '}
                 <a href={legal + '/terms'} target="_blank" rel="noreferrer">Terms of Use</a>, the{' '}
-                <a href={legal + '/privacy'} target="_blank" rel="noreferrer">Privacy Policy</a> and the{' '}
-                <a href={legal + '/licence'} target="_blank" rel="noreferrer">Software Licence</a>.
+                <a href={legal + '/privacy'} target="_blank" rel="noreferrer">Privacy Policy</a>, the{' '}
+                <a href={legal + '/licence'} target="_blank" rel="noreferrer">Software Licence</a> and the{' '}
+                <a href={legal + '/disclaimer'} target="_blank" rel="noreferrer">Third-Party Disclaimer</a>.
                 I understand that trading carries a high risk of loss, that this software gives no
                 financial advice, and that I am responsible for every trade placed through my
                 accounts.

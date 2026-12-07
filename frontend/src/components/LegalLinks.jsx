@@ -13,6 +13,7 @@ export default function LegalLinks({ licence = true }) {
   const base = useLegalBase()
   const items = [['/terms', 'Terms of use'], ['/privacy', 'Privacy policy']]
   if (licence) items.push(['/licence', 'Licence'])
+  items.push(['/disclaimer', 'Disclaimer'])
 
   return (
     <div className="auth-legal">

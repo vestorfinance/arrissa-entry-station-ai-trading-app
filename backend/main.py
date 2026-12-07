@@ -779,6 +779,19 @@ def licence_text():
         return {"text": "", "error": str(e)}
 
 
+@app.get("/api/disclaimer")
+def disclaimer_text():
+    """The Third-Party Services and Data Disclaimer, from DISCLAIMER.md, for the
+    same reason the licence is read from its file: one copy, shipped with the
+    software, that every instance shows as it is."""
+    from pathlib import Path
+    p = Path(__file__).parent.parent / "DISCLAIMER.md"
+    try:
+        return {"text": p.read_text(encoding="utf-8")}
+    except Exception as e:
+        return {"text": "", "error": str(e)}
+
+
 @app.get("/api/app-config")
 def app_config():
     """Public config for the frontend: branding, edition, and what we sell.

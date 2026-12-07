@@ -25,15 +25,16 @@ import Loader from '../components/Loader.jsx'
 // and its users actually are.
 
 const UPDATED = '4 August 2026'
+const TERMS_UPDATED = '7 December 2026'      // the Third-Party Disclaimer joined section 4
 const COMPANY = 'Arrissa (Pty) Ltd'
 const CONTACT = 'arrissa.ai@gmail.com'
 
-function Doc({ title, lede, children }) {
+function Doc({ title, lede, updated = UPDATED, children }) {
   return (
     <>
       <h1 className="ins-title">{title}</h1>
       <p className="ins-lede">{lede}</p>
-      <p className="legal-updated">Last updated {UPDATED}</p>
+      <p className="legal-updated">Last updated {updated}</p>
       {children}
     </>
   )
@@ -68,7 +69,7 @@ export function RiskBlock() {
 
 export function Terms() {
   return (
-    <Doc title="Terms of Use"
+    <Doc title="Terms of Use" updated={TERMS_UPDATED}
          lede={`The agreement between you and ${COMPANY} for EntryStation, in the plainest language we can write it.`}>
       <RiskBlock />
 
@@ -132,6 +133,15 @@ export function Terms() {
           Market data, sentiment, calendars, news and rate probabilities come from third-party
           sources. They can be delayed, wrong, incomplete or unavailable, and we do not warrant
           any of it. Prices you see here may differ from your broker's.
+        </p>
+        <p>
+          Much of that data is read from other people's websites, often by web scraping, for
+          educational purposes. How the software does that, and what you are responsible for when
+          it does, is in the <Link to="/disclaimer">Third-Party Disclaimer</Link>, which is part
+          of these terms. In short: everything you do with the software and the data it fetches is
+          at your own risk, every instance is responsible for what it sends to those sites, and
+          production use needs the data from a properly licensed source, such as a paid data
+          subscription.
         </p>
         <p>
           We do not promise the service will be uninterrupted or error-free. We may change,
@@ -387,11 +397,7 @@ export default function Legal() {
             <img src="/entry-station-mark.png" alt="" width={26} height={26} className="brand-mark" />
             {name}
           </Link>
-          <div className="home-nav-cta" style={{ marginLeft: 'auto' }}>
-            <Link className="btn btn--ghost btn--sm" to="/terms">Terms</Link>
-            <Link className="btn btn--ghost btn--sm" to="/privacy">Privacy</Link>
-            <Link className="btn btn--ghost btn--sm" to="/licence">Licence</Link>
-          </div>
+          <LegalNav />
         </div>
       </header>
 
@@ -421,18 +427,19 @@ export default function Legal() {
 }
 
 // ── the software licence, read from the file that governs the software ───────
-// The text itself, shared by the public page below and the Licence Terms page
-// in the app's Settings menu, so the two can never show different licences.
-export function LicenceText() {
+// The text itself, shared by the public pages below and the Licence Terms and
+// Disclaimer pages in the app's Settings menu, so the two can never differ.
+// `doc` picks the shipped file: LICENSE.md or DISCLAIMER.md.
+export function LicenceText({ doc = 'licence' }) {
   const [text, setText] = useState('')
   const [err, setErr] = useState('')
 
   useEffect(() => {
     import('../services/api.js')
-      .then((m) => m.licenceText())
+      .then((m) => (doc === 'disclaimer' ? m.disclaimerText() : m.licenceText()))
       .then((r) => { setText(r.text || ''); if (r.error) setErr(r.error) })
       .catch((e) => setErr(e.message))
-  }, [])
+  }, [doc])
 
   return (
     <>
@@ -450,13 +457,45 @@ export function LicenceText() {
   )
 }
 
+// The four legal documents, linked from the top of each of them.
+function LegalNav() {
+  return (
+    <div className="home-nav-cta" style={{ marginLeft: 'auto' }}>
+      <Link className="btn btn--ghost btn--sm" to="/terms">Terms</Link>
+      <Link className="btn btn--ghost btn--sm" to="/privacy">Privacy</Link>
+      <Link className="btn btn--ghost btn--sm" to="/licence">Licence</Link>
+      <Link className="btn btn--ghost btn--sm" to="/disclaimer">Disclaimer</Link>
+    </div>
+  )
+}
+
 export function Licence() {
+  return (
+    <ShippedDocPage doc="licence" title="Software Licence"
+      lede="The terms the software itself is under. This is the file shipped in the repository,
+            served as it is a licence that exists in two places eventually says two things."
+      note="Self-hosting and modification are permitted. Reselling it as a competing hosted
+            service is not." />
+  )
+}
+
+export function Disclaimer() {
+  return (
+    <ShippedDocPage doc="disclaimer" title="Third-Party Disclaimer"
+      lede="How the software reads third-party websites and services, and who is responsible
+            for what it does when it does. Shipped with the software, like the licence."
+      note="For educational purposes. Everything you do with the software is at your own risk,
+            and production use needs a properly licensed data source." />
+  )
+}
+
+function ShippedDocPage({ doc, title, lede, note }) {
   const name = api.useAppName()
 
   useEffect(() => {
-    document.title = `Software Licence  ${name}`
+    document.title = `${title}  ${name}`
     window.scrollTo(0, 0)
-  }, [name])
+  }, [title, name])
 
   return (
     <div className="home ins">
@@ -466,25 +505,16 @@ export function Licence() {
             <img src="/entry-station-mark.png" alt="" width={26} height={26} className="brand-mark" />
             {name}
           </Link>
-          <div className="home-nav-cta" style={{ marginLeft: 'auto' }}>
-            <Link className="btn btn--ghost btn--sm" to="/terms">Terms</Link>
-            <Link className="btn btn--ghost btn--sm" to="/privacy">Privacy</Link>
-          </div>
+          <LegalNav />
         </div>
       </header>
 
       <div className="home-wrap ins-body ins-body--solo">
         <main className="ins-main legal-main">
-          <h1 className="ins-title">Software Licence</h1>
-          <p className="ins-lede">
-            The terms the software itself is under. This is the file shipped in the repository,
-            served as it is a licence that exists in two places eventually says two things.
-          </p>
-          <p className="legal-updated">
-            Self-hosting and modification are permitted. Reselling it as a competing hosted
-            service is not.
-          </p>
-          <LicenceText />
+          <h1 className="ins-title">{title}</h1>
+          <p className="ins-lede">{lede}</p>
+          <p className="legal-updated">{note}</p>
+          <LicenceText doc={doc} />
         </main>
       </div>
 

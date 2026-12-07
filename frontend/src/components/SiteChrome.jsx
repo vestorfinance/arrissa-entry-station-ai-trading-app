@@ -157,6 +157,7 @@ export function SiteFooter({ name }) {
               <Link to="/terms">Terms of use</Link>
               <Link to="/privacy">Privacy policy</Link>
               <Link to="/licence">Software licence</Link>
+              <Link to="/disclaimer">Third-party disclaimer</Link>
             </div>
           </nav>
         </div>

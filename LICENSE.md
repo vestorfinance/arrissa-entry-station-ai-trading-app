@@ -1,6 +1,6 @@
 # Sustainable Use License
 
-Version 1.1, 4 August 2026
+Version 1.2, 7 December 2026
 
 Copyright © 2026 Arrissa (Pty) Ltd. All rights reserved.
 
@@ -92,6 +92,17 @@ before it runs against a live account.
 The software calls large language models, third-party market data and third-party
 brokers. All of them can be wrong, delayed or unavailable, and none of them are
 under the licensor's control.
+
+## Third-Party Services
+
+The software reads third-party websites and services, much of it by web
+scraping, for educational purposes. How it does that, and what you are
+responsible for when it does, is set out in the **Third-Party Services and Data
+Disclaimer** (DISCLAIMER.md), shipped with the software. That disclaimer is part
+of these terms. In short: every instance is responsible for what it sends to
+those sites, everything you do with the software and the data it fetches is at
+your own risk, and production use needs the data from a properly licensed
+source.
 
 ## No Liability
 

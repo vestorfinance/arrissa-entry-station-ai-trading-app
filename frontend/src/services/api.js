@@ -611,6 +611,7 @@ export const upload = (url, formData) => reqForm(url.replace(/^\/api/, ''), form
 
 export const appConfig = () => req('/app-config')
 export const licenceText = () => req('/licence')
+export const disclaimerText = () => req('/disclaimer')
 
 // AI models: the branded models the operator has enabled (arrissa-chat / arrissa-pro).
 // No bring-your-own-key: users can't set provider keys or pick raw models.
