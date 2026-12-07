@@ -421,15 +421,11 @@ export default function Legal() {
 }
 
 // ── the software licence, read from the file that governs the software ───────
-export function Licence() {
-  const name = api.useAppName()
+// The text itself, shared by the public page below and the Licence Terms page
+// in the app's Settings menu, so the two can never show different licences.
+export function LicenceText() {
   const [text, setText] = useState('')
   const [err, setErr] = useState('')
-
-  useEffect(() => {
-    document.title = `Software Licence  ${name}`
-    window.scrollTo(0, 0)
-  }, [name])
 
   useEffect(() => {
     import('../services/api.js')
@@ -437,6 +433,30 @@ export function Licence() {
       .then((r) => { setText(r.text || ''); if (r.error) setErr(r.error) })
       .catch((e) => setErr(e.message))
   }, [])
+
+  return (
+    <>
+      {err && <p className="ins-warn"><AlertTriangle size={15} /><span>{err}</span></p>}
+      {/* Rendered, not printed. LICENSE.md is markdown, and showing its
+          source asks somebody to read ## and ** as punctuation while
+          agreeing to what it says. `marked` is already how the app renders
+          the assistant's replies. The source is ours it is the file we
+          ship so there is nothing here to sanitise against. */}
+      {text
+        ? <div className="legal-licence"
+               dangerouslySetInnerHTML={{ __html: marked.parse(text) }} />
+        : !err && <Loader />}
+    </>
+  )
+}
+
+export function Licence() {
+  const name = api.useAppName()
+
+  useEffect(() => {
+    document.title = `Software Licence  ${name}`
+    window.scrollTo(0, 0)
+  }, [name])
 
   return (
     <div className="home ins">
@@ -464,16 +484,7 @@ export function Licence() {
             Self-hosting and modification are permitted. Reselling it as a competing hosted
             service is not.
           </p>
-          {err && <p className="ins-warn"><AlertTriangle size={15} /><span>{err}</span></p>}
-          {/* Rendered, not printed. LICENSE.md is markdown, and showing its
-              source asks somebody to read ## and ** as punctuation while
-              agreeing to what it says. `marked` is already how the app renders
-              the assistant's replies. The source is ours it is the file we
-              ship so there is nothing here to sanitise against. */}
-          {text
-            ? <div className="legal-licence"
-                   dangerouslySetInnerHTML={{ __html: marked.parse(text) }} />
-            : <Loader />}
+          <LicenceText />
         </main>
       </div>
 

@@ -135,6 +135,7 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
     showBilling && PAGES.billing,
     canModules && PAGES.modules,
     caps.admin && PAGES.admin,
+    PAGES.licence,
   ].filter(Boolean)
 
   const here = (items) => items.some((g) => location.pathname === g.to || location.pathname.startsWith(g.to + '/'))

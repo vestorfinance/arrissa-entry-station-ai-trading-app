@@ -3,7 +3,7 @@ import {
   Settings, Shield, Puzzle, BookOpen, SlidersHorizontal, Boxes, CalendarClock,
   CandlestickChart, Calculator, Code2, Landmark, Gauge, Newspaper, Percent, Megaphone,
   ShieldAlert, Radar, Send, Image as ImageIcon, Images, Search, Plus, Activity, MessageSquare,
-  MessagesSquare, Building2, Network, Infinity as InfinityIcon,
+  MessagesSquare, Building2, Network, Infinity as InfinityIcon, ScrollText,
 } from 'lucide-react'
 
 // Every part of the app wears one of Hexapus's six arm colours: the same arm the
@@ -43,6 +43,7 @@ export const PAGES = {
   billing: { to: '/billing', label: 'Plans & Billing', Icon: CreditCard },
   modules: { to: '/modules', label: 'Module Store', Icon: Puzzle },
   admin: { to: '/admin', label: 'Admin', Icon: Shield },
+  licence: { to: '/licence-terms', label: 'Licence Terms', Icon: ScrollText },
 }
 
 // Guides nested under the "Trade API" heading.
