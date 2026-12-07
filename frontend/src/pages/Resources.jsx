@@ -64,7 +64,8 @@ const BROKERS = [
          + 'spreads, instant withdrawals around the clock and account types for every level.',
     stats: [['Deposit', '$10'], ['Spread', '0.0 pips'], ['Leverage', '1:2000']],
     gateway: 'Free Exness MT5 Gateway' },
-  { name: 'XM', logo: '/res-logos/xm.png', href: 'https://www.xm.com/',
+  { name: 'XM', logo: '/res-logos/xm.png',
+    href: 'https://clicks.pipaffiliates.com/c?c=1162854&l=en&p=1', partner: true,
     tags: ['Regulated', 'CySEC · ASIC · FSC'],
     blurb: 'Global broker since 2009 serving clients in over 190 countries, with MT4 and MT5, '
          + 'fast execution and a low minimum deposit across several account types.',
