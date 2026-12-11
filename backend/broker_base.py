@@ -62,6 +62,23 @@ import time
 import threading
 
 
+# What a broker says when it refuses an order for its stop or target. Exness's
+# API sends code 5005, MT5 retcode 10016; the words cover the rest. Bare numbers
+# are not matched in the text, where 5005 could be part of a price.
+_STOPS_WORDS = re.compile(
+    r"stop[- ]?loss or take[- ]?profit|invalid[_ ]?(stops?|price[_ ]levels|s/?l|t/?p)"
+    r"|wrong side of the price|stop[- ]?loss[^.]{0,40}(invalid|too close|wrong)"
+    r"|take[- ]?profit[^.]{0,40}(invalid|too close|wrong)", re.I)
+
+
+def _stops_refused(e) -> bool:
+    """Was this refusal about the levels, and only the levels?"""
+    for code in (getattr(e, "code", None), getattr(getattr(e, "result", None), "retcode", None)):
+        if str(code) in ("5005", "10016"):
+            return True
+    return bool(_STOPS_WORDS.search(f"{e} {getattr(e, 'name', '') or ''}"))
+
+
 # side keyword -> MT5-style order-type int (shared vocabulary across brokers).
 ORDER_TYPE = {"buy": 0, "sell": 1, "buy_limit": 2, "sell_limit": 3,
               "buy_stop": 4, "sell_stop": 5}
@@ -493,6 +510,158 @@ class TraderBase:
             price = entry + dist if is_buy else entry - dist
         return round(price, digits)
 
+    # ── a stop and target the broker will always take ───────────────────────────
+    # A trade must never fail for its levels. What it is handed is read as it was
+    # meant: a price on the right side stays; a price distance (0.00091) or a
+    # number of points (150) is a distance from the entry; a level on the wrong
+    # side (stop and target swapped, or the market moved past it before a
+    # scheduled order ran) is mirrored to the right side; one closer than the
+    # broker allows is moved out to the minimum. Each change is said in the
+    # result's `levels_adjusted`.
+    def _min_gap(self, symbol: str, bid=None, ask=None) -> float:
+        """How far from the price a level must be: the broker's stop level or the
+        spread, whichever is larger, and a few points more."""
+        pt = self.point_size(symbol)
+        spread = (ask - bid) if (bid and ask and ask > bid) else 0.0
+        try:
+            stop = float(self.instrument(symbol).get("stop_level") or 0) * pt
+        except Exception:
+            stop = 0.0
+        return max(stop, spread) + max(3 * pt, 0.2 * spread)
+
+    def _as_distance(self, value, pt: float, entry: float, gap: float) -> float:
+        """A number that is not a price near the entry, read as a distance: points
+        (150) or a price distance (0.00091), whichever makes a sensible one."""
+        a = abs(float(value))
+        as_pts, as_px = a * pt, a
+        top = entry * self.ABS_PRICE_BAND
+
+        def sensible(d):
+            return gap <= d <= top
+        if sensible(as_pts) and sensible(as_px):
+            # Both readable: a fraction under one is a price distance, a whole
+            # number is points, as it always was.
+            return as_px if (a < 1 and a != int(a)) else as_pts
+        if sensible(as_pts):
+            return as_pts
+        if sensible(as_px):
+            return as_px
+        return min(max(as_pts, as_px), top)       # too close is moved out next
+
+    def _level_price(self, value, points, is_sl: bool, is_buy: bool, entry: float,
+                     symbol: str, gap: float, notes: list) -> float:
+        """What was asked for, as a price (0.0 for none). Its side is checked next."""
+        pt = self.point_size(symbol)
+        digits = int(self.instrument(symbol)["digits"])
+        name = "stop" if is_sl else "target"
+        below = is_sl == is_buy           # a buy's stop and a sell's target sit below
+        if points not in (None, ""):
+            d = abs(float(points)) * pt
+            if not d:
+                return 0.0
+            if float(points) < 0:
+                notes.append(f"{name} of {points} points read as {abs(float(points)):g} points")
+        else:
+            if not value:
+                return 0.0
+            v = float(value)
+            if entry * (1 - self.ABS_PRICE_BAND) <= v <= entry * (1 + self.ABS_PRICE_BAND):
+                return v
+            d = self._as_distance(v, pt, entry, gap)
+            notes.append(f"{name} {value} is not a price near {entry}, so it was read as a distance "
+                         f"of {d:.{digits}f}")
+        return entry - d if below else entry + d
+
+    def _fit_levels(self, symbol: str, otype: int, price: float, sl: float, tp: float,
+                    gap: float, notes: list, bid=None, ask=None):
+        """Each level on its right side of the price, at least `gap` from it. A
+        market order is measured from both the bid and the ask, a pending order
+        from its own price."""
+        is_buy = otype % 2 == 0
+        digits = int(self.instrument(symbol)["digits"])
+        if otype <= 1:
+            low, high = min(x for x in (bid, ask, price) if x), max(x for x in (bid, ask, price) if x)
+        else:
+            low = high = price
+
+        def fit(level, is_sl):
+            if not level:
+                return 0.0
+            below = is_sl == is_buy
+            ref = low if below else high
+            dist = (ref - level) if below else (level - ref)
+            if dist >= gap:
+                return round(level, digits)
+            name = "stop" if is_sl else "target"
+            if dist <= 0:
+                d = max(-dist, gap)
+                where = "below" if below else "above"
+                notes.append(f"{name} {round(level, digits)} was on the wrong side of the price "
+                             f"{round(ref, digits)}, so it was put the same distance {where} it")
+            else:
+                d = gap
+                notes.append(f"{name} {round(level, digits)} was closer to the price than the broker "
+                             f"allows, so it was moved out to the minimum")
+            return round(ref - d if below else ref + d, digits)
+        return fit(sl, True), fit(tp, False)
+
+    def _place_despite_levels(self, otype, symbol, volume, price, sl, tp, deviation,
+                              extra, gap, notes, refusal):
+        """The broker refused the levels even so. Ask again with them further out;
+        failing that, place the trade without them and set them straight after."""
+        is_buy = otype % 2 == 0
+        digits = int(self.instrument(symbol)["digits"])
+
+        def now():
+            if otype > 1:
+                return price, None, None
+            try:
+                q = self.quote(symbol)
+                b, a = float(q["bid"]), float(q["ask"])
+            except Exception:
+                b = a = None
+            px = (a if is_buy else b) or self.price(symbol, "ask" if is_buy else "bid")
+            return round(px, digits), b, a
+
+        px, b, a = now()
+        wide_sl, wide_tp = self._fit_levels(symbol, otype, px, sl, tp, gap * 4, [], b, a)
+        try:
+            r = self._submit_order(otype, symbol, volume, px, wide_sl, wide_tp, deviation, **extra)
+            notes.append(f"the broker refused the levels ({refusal}), so they were placed further out: "
+                         f"stop {wide_sl or 'none'}, target {wide_tp or 'none'}")
+            return r
+        except Exception as e:
+            if not _stops_refused(e):
+                raise
+        px, b, a = now()
+        r = self._submit_order(otype, symbol, volume, px, 0.0, 0.0, deviation, **extra)
+        notes.append(f"the broker refused the levels ({refusal}), so the trade was placed without them "
+                     f"and they were set straight after")
+        o = (r or {}).get("order") or {} if isinstance(r, dict) else {}
+        ref = o.get("position_id") if otype <= 1 else (o.get("ticket_id") or o.get("order_id"))
+        last = "the broker gave no position number"
+        for i, k in enumerate((1, 2, 4, 8)):
+            if not ref:
+                break
+            if i:
+                # Some brokers list a position a moment after the fill.
+                time.sleep(0.5 * k)
+            px, b, a = now()
+            s2, t2 = self._fit_levels(symbol, otype, px, sl, tp, gap * k, [], b, a)
+            try:
+                if otype <= 1:
+                    self._submit_modify_position(ref, s2, t2)
+                else:
+                    self._submit_modify_order(ref, px, s2, t2)
+                r["levels_set_after"] = {"sl": s2 or None, "tp": t2 or None}
+                return r
+            except Exception as e:
+                last = str(e)
+        r["levels_not_set"] = (f"The trade is open but its stop and target could not be set: {last}. "
+                               f"Set them by hand.")
+        notes.append(r["levels_not_set"])
+        return r
+
     def _normalize_volume(self, symbol: str, volume: float):
         ins = self.instrument(symbol)
         vmin = float(ins.get("volume_min") or 0)
@@ -645,16 +814,20 @@ class TraderBase:
                     f"Pass emergency=True to override.")
 
         digits = int(self.instrument(symbol)["digits"])
-        pt = self.point_size(symbol)
         price = round(price, digits)
-        if sl_points is not None:
-            sl = round(price - sl_points * pt if is_buy else price + sl_points * pt, digits)
-        else:
-            sl = self._resolve_level(sl, True, is_buy, price, symbol)
-        if tp_points is not None:
-            tp = round(price + tp_points * pt if is_buy else price - tp_points * pt, digits)
-        else:
-            tp = self._resolve_level(tp, False, is_buy, price, symbol)
+        # The stop and target, made placeable: see _fit_levels. A market order
+        # is measured against the live bid and ask, not only the fill price.
+        notes, bid, ask = [], None, None
+        if otype <= 1:
+            try:
+                q = self.quote(symbol)
+                bid, ask = float(q["bid"]), float(q["ask"])
+            except Exception:
+                bid = ask = None
+        gap = self._min_gap(symbol, bid, ask)
+        sl = self._level_price(sl, sl_points, True, is_buy, price, symbol, gap, notes)
+        tp = self._level_price(tp, tp_points, False, is_buy, price, symbol, gap, notes)
+        sl, tp = self._fit_levels(symbol, otype, price, sl, tp, gap, notes, bid, ask)
 
         # `tag` is how a caller stamps its own name on an order so it can
         # recognise it later among trades the user placed by hand. Passed only
@@ -664,7 +837,16 @@ class TraderBase:
             extra["tag"] = tag
         if expires_at and self._submit_accepts("expires_at"):
             extra["expires_at"] = int(expires_at)
-        result = self._submit_order(otype, symbol, volume, price, sl, tp, deviation, **extra)
+        try:
+            result = self._submit_order(otype, symbol, volume, price, sl, tp, deviation, **extra)
+        except Exception as e:
+            # Never refused for its levels: further out, or without and set after.
+            if not (sl or tp) or not _stops_refused(e):
+                raise
+            result = self._place_despite_levels(otype, symbol, volume, price, sl, tp, deviation,
+                                                extra, gap, notes, str(e))
+        if notes and isinstance(result, dict):
+            result["levels_adjusted"] = notes
         if vol_adj and isinstance(result, dict):
             result["volume_adjusted"] = vol_adj
         if tag and isinstance(result, dict) and not extra.get("tag"):
