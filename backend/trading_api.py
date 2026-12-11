@@ -1156,6 +1156,27 @@ def chat_schedule(ids: str = Query(""), user: dict = Depends(current_user)):
     return {"actions": [_ser_action(r) for r in rows], "now": now.isoformat()}
 
 
+@router.get("/account-instruments")
+def account_instruments(account: str = Query(None), user: dict = Depends(current_user)):
+    """What one of the caller's accounts can trade, for the live panel's picker,
+    so a trade is chosen by tapping rather than typed. Signed in, like the chat
+    card above: the panel is on every plan. Only the fields a list needs."""
+    import user_session
+    acct = None
+    if account not in (None, ""):
+        acct = int(account) if str(account).isdigit() else account
+    try:
+        with user_session.as_user(user["id"]):
+            ins = trader(acct).instruments() or []
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, str(e) or "Could not read this account's instruments.")
+    keep = ("symbol", "international", "category")
+    out = [{k: i.get(k) for k in keep} for i in ins if i.get("symbol")]
+    return {"count": len(out), "instruments": out}
+
+
 @router.get("/scheduled-actions/cancel")
 def cancel_scheduled_action(api_key: str = Query(...), id: str = Query(...)):
     user = api_user(api_key)

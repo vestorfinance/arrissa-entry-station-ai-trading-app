@@ -7193,6 +7193,83 @@ a.dv-card-title:hover { text-decoration: underline; }
   background: var(--input-bg); color: var(--text-primary);
   font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em;
 }
+.tk-sym--pick {
+  display: flex; align-items: center; gap: 7px; cursor: pointer; text-align: left;
+}
+.tk-sym--pick:hover { background: var(--bg-tertiary); }
+.tk-sym-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-sym-text--ph { color: var(--text-secondary); font-weight: 500; }
+.tk-sym--pick svg { color: var(--text-secondary); flex-shrink: 0; }
+
+/* instrument picker: a centred dialog on a desktop, the whole screen on a phone */
+.ipk-overlay { z-index: 90; }
+.ipk {
+  width: 100%; max-width: 520px; height: min(640px, 84vh);
+  display: flex; flex-direction: column;
+  background: var(--card-bg); border-radius: var(--radius-card);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.ipk-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px 20px; }
+.ipk-title { font-size: 16px; font-weight: 600; }
+.ipk-close {
+  display: inline-flex; padding: 6px; border: none; border-radius: var(--radius-pill);
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.ipk-close:hover { background: var(--surface-2); color: var(--text-primary); }
+.ipk-search {
+  display: flex; align-items: center; gap: 8px; margin: 4px 16px 10px; padding: 0 12px;
+  height: 40px; border-radius: var(--radius-pill); background: var(--input-bg); color: var(--text-secondary);
+}
+.ipk-search input {
+  flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: transparent;
+  color: var(--text-primary); font-size: 14px;
+}
+.ipk-clear {
+  display: inline-flex; padding: 4px; border: none; border-radius: var(--radius-pill);
+  background: var(--surface-2); color: var(--text-secondary); cursor: pointer;
+}
+.ipk-quick, .ipk-cats {
+  display: flex; gap: 6px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; flex-shrink: 0;
+}
+.ipk-quick::-webkit-scrollbar, .ipk-cats::-webkit-scrollbar { display: none; }
+.ipk-chip, .ipk-cat {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  padding: 7px 12px; border: none; border-radius: var(--radius-pill);
+  background: var(--surface-2); color: var(--text-primary);
+  font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.ipk-cat { color: var(--text-secondary); font-weight: 500; }
+.ipk-cat--on { background: var(--accent); color: #fff; font-weight: 600; }
+.ipk-chip:hover, .ipk-cat:not(.ipk-cat--on):hover { background: var(--bg-tertiary); }
+.ipk-list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 12px; overscroll-behavior: contain; }
+.ipk-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 10px 12px; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.ipk-row:hover { background: var(--surface-2); }
+.ipk-row--on .ipk-sym { font-weight: 700; }
+.ipk-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ipk-sym { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; }
+.ipk-name { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ipk-cat-tag { font-size: 11px; color: var(--text-secondary); flex-shrink: 0; }
+.ipk-tick { color: var(--text-primary); flex-shrink: 0; }
+.ipk-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 32px 16px; font-size: 13px; color: var(--text-secondary); text-align: center;
+}
+[data-theme="light"] .ipk { box-shadow: 0 24px 70px rgba(0, 0, 0, 0.22); }
+@media (max-width: 860px) {
+  .ipk-overlay { padding: 0; place-items: stretch; }
+  .ipk {
+    max-width: none; height: 100dvh; border-radius: 0;
+    background: var(--bg-primary);
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+  }
+  .ipk-head { padding: 12px 12px 8px 20px; }
+  .ipk-row { padding: 12px; }
+}
 .live-ticket { display: grid; grid-template-columns: 1fr 76px 1fr; gap: 7px; align-items: center; }
 .tk-btn {
   height: 34px; border: none; border-radius: var(--radius-pill);

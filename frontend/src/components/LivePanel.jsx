@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import InstrumentFlag from './InstrumentFlag.jsx'
 import RiskModal from './RiskModal.jsx'
-import { Briefcase, X, Trash2, Scale, XCircle, AlertTriangle, CandlestickChart } from 'lucide-react'
+import { Briefcase, X, Trash2, Scale, XCircle, AlertTriangle, CandlestickChart, ChevronDown } from 'lucide-react'
+import InstrumentPicker from './InstrumentPicker.jsx'
 import * as api from '../services/api.js'
 import BrokerLogo from './BrokerLogo.jsx'
 import { backdrop } from '../services/backdrop.js'
@@ -30,6 +31,7 @@ export default function LivePanel() {
   const [expanded, setExpanded] = useState(null)   // position_id whose actions are shown
   // the quick ticket: SELL | lots | BUY, and the risk check it may raise
   const [tradeSymbol, setTradeSymbol] = useState('')
+  const [picking, setPicking] = useState(false)    // the instrument picker is open
   const [lots, setLots] = useState('0.01')
   const [ticketBusy, setTicketBusy] = useState(false)
   const [gate, setGate] = useState(null)      // ctx for RiskModal
@@ -360,12 +362,16 @@ export default function LivePanel() {
               above rather than in that row, so the three controls stay the shape
               they were asked for, and a ticket needs to know what it is buying. */}
           <div className="live-ticket-wrap">
+          {/* Tapped, not typed: it opens the picker (full screen on a phone). */}
           <div className="live-ticket-sym">
-            <InstrumentFlag symbol={tradeSymbol || snap?.positions?.[0]?.symbol} size="sm" />
-            <input className="tk-sym" placeholder={snap?.positions?.[0]?.symbol || 'Symbol'}
-                   value={tradeSymbol}
-                   onChange={(e) => setTradeSymbol(e.target.value.toUpperCase())}
-                   aria-label="Symbol" />
+            <button type="button" className="tk-sym tk-sym--pick" onClick={() => setPicking(true)}
+                    aria-label="Choose instrument">
+              <InstrumentFlag symbol={tradeSymbol || snap?.positions?.[0]?.symbol} size="sm" />
+              <span className={'tk-sym-text' + (tradeSymbol ? '' : ' tk-sym-text--ph')}>
+                {tradeSymbol || snap?.positions?.[0]?.symbol || 'Choose instrument'}
+              </span>
+              <ChevronDown size={15} strokeWidth={2} />
+            </button>
           </div>
           <div className="live-ticket">
             <button className="tk-btn tk-btn--sell" disabled={ticketBusy}
@@ -391,6 +397,16 @@ export default function LivePanel() {
             </div>
           )}
         </div>
+      )}
+
+      {picking && open && (
+        <InstrumentPicker
+          account={active}
+          current={tradeSymbol || snap?.positions?.[0]?.symbol}
+          openSymbols={(snap?.positions || []).map((p) => p.symbol)}
+          onPick={(s) => { setTradeSymbol(s); setTicketMsg(null) }}
+          onClose={() => setPicking(false)}
+        />
       )}
 
       {/* Its own modal, deliberately not hung off the Live card: it is a decision
