@@ -2674,6 +2674,18 @@ a.dv-card-title:hover { text-decoration: underline; }
 .pnl-up { color: var(--success); }
 .pnl-down { color: var(--danger); }
 .live-empty { padding: 22px; text-align: center; color: var(--text-secondary); font-size: 13px; }
+/* pending orders, under the open trades in the same list */
+.live-subhead {
+  display: flex; align-items: center; gap: 6px;
+  padding: 12px 10px 4px; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.live-subhead-n {
+  padding: 1px 7px; border-radius: var(--radius-pill); background: var(--surface-2);
+  color: var(--text-primary); font-size: 10px; font-weight: 600; letter-spacing: 0;
+}
+.live-order-px { font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.live-order-levels { padding: 0 10px 6px; margin-top: -4px; font-size: 11px; color: var(--text-secondary); }
 
 /* ── scheduled actions list ──────────────────────────────── */
 .sched-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }

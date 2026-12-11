@@ -36,6 +36,7 @@ export default function LivePanel() {
   const [ticketBusy, setTicketBusy] = useState(false)
   const [gate, setGate] = useState(null)      // ctx for RiskModal
   const [ticketMsg, setTicketMsg] = useState(null)
+  const [orders, setOrders] = useState(null)       // the active account's pending orders
   const [busy, setBusy] = useState({})             // {position_id|'all': true} while acting
   const [err, setErr] = useState(null)
   const [confirm, setConfirm] = useState(null)     // {position_id, label} pending close
@@ -170,6 +171,31 @@ export default function LivePanel() {
     }
   }, [open, active])
 
+  // Pending orders are not in the live socket (each broker builds its own
+  // snapshot), so they are read beside it: every few seconds while the panel is
+  // open, and at once when the number of open trades changes, since a pending
+  // order filling is exactly what changes it.
+  const ordersLoad = useRef(() => {})
+  useEffect(() => {
+    if (!open || !active) { setOrders(null); return undefined }
+    let live = true
+    let timer = null
+    setOrders(null)
+    const load = () => {
+      clearTimeout(timer)
+      if (document.hidden) { timer = setTimeout(load, 4000); return }
+      api.accountOrders(active)
+        .then((r) => { if (live) setOrders(r.orders || []) })
+        .catch(() => { /* keep what is shown; the next look may work */ })
+        .finally(() => { if (live) timer = setTimeout(load, 4000) })
+    }
+    ordersLoad.current = load
+    load()
+    return () => { live = false; clearTimeout(timer); ordersLoad.current = () => {} }
+  }, [open, active])
+  const openCount = snap?.positions?.length
+  useEffect(() => { if (openCount != null) ordersLoad.current() }, [openCount])
+
   // currency follows the active account (e.g. a ZAR account shows R, not $).
   // Until the account's REAL currency is known we return null so the value shows
   // a ghost placeholder: never a wrong "$" that then flashes to "R".
@@ -207,13 +233,24 @@ export default function LivePanel() {
     } catch (e) { setErr(e.message) }
     finally { mark(key, false) }
   }
-  function requestClose(target) {          // target = {position_id, label}
-    if (noConfirm) doClose(target.position_id)
+  async function doCancel(ticket) {
+    const key = `o:${ticket}`
+    mark(key, true); setErr(null)
+    try {
+      await api.cancelOrder(active, ticket)
+      setOrders((os) => (os || []).filter((o) => o.ticket !== ticket))
+    } catch (e) { setErr(e.message) }
+    finally { mark(key, false) }
+  }
+  // target = {position_id, label} for a trade, {ticket, label} for a pending order
+  function requestClose(target) {
+    if (noConfirm) { if (target.ticket) doCancel(target.ticket); else doClose(target.position_id) }
     else { setConfirmAgain(false); setConfirm(target) }
   }
   function confirmClose() {
     if (confirmAgain) { setNoConfirm(true); localStorage.setItem(NO_CONFIRM_KEY, '1') }
-    doClose(confirm.position_id)
+    if (confirm.ticket) doCancel(confirm.ticket)
+    else doClose(confirm.position_id)
     setConfirm(null)
   }
   // A trade from the panel goes: check → (usually) straight out. The modal only
@@ -247,6 +284,7 @@ export default function LivePanel() {
       symbol: sym, side: sd, volume, sl, tp, account: active, override: !!override,
     })
     setTicketMsg(`${sd} ${volume} ${sym} placed.`)
+    ordersLoad.current()
     setTimeout(() => setTicketMsg(null), 6000)
     return r
   }
@@ -354,6 +392,44 @@ export default function LivePanel() {
                 )
               })
             )}
+
+            {orders && orders.length > 0 && (
+              <>
+                <div className="live-subhead">
+                  Pending orders <span className="live-subhead-n">{orders.length}</span>
+                </div>
+                {orders.map((o) => {
+                  const dir = String(o.side).startsWith('sell') ? 'sell' : 'buy'
+                  const kind = String(o.side).replace(/^(buy|sell)_?/, '').replace(/_/g, ' ')
+                  const label = `${o.symbol} ${dir} ${kind} ${o.volume} at ${o.price}`
+                  const levels = [o.sl ? `SL ${o.sl}` : null, o.tp ? `TP ${o.tp}` : null].filter(Boolean).join(' · ')
+                  return (
+                    <div key={o.ticket} className="live-order">
+                      <div className="live-row live-row--order">
+                        <span className="live-sym">
+                          <InstrumentFlag symbol={o.symbol} size="sm" />
+                          {o.symbol}
+                        </span>
+                        <span className={'live-side live-side--' + dir}>{dir} {kind}</span>
+                        <span>{o.volume}</span>
+                        <span className="live-right live-order-px">@ {o.price}</span>
+                        <span className="live-row-btns">
+                          <button className="live-rowbtn" title="Show chart" onClick={() => openChart(o.symbol)}>
+                            <CandlestickChart size={14} strokeWidth={1.75} />
+                          </button>
+                          <button className="live-rowbtn live-rowbtn--danger" title="Cancel this order"
+                                  disabled={busy[`o:${o.ticket}`]}
+                                  onClick={() => requestClose({ ticket: o.ticket, label })}>
+                            <Trash2 size={14} strokeWidth={1.75} />
+                          </button>
+                        </span>
+                      </div>
+                      {levels && <div className="live-order-levels">{levels}</div>}
+                    </div>
+                  )
+                })}
+              </>
+            )}
           </div>
 
           {err && <div className="live-status" style={{ color: 'var(--danger)' }}>{err}</div>}
@@ -425,10 +501,11 @@ export default function LivePanel() {
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 400 }}>
             <div className="modal-head">
               <AlertTriangle className="modal-warn-icon" size={18} strokeWidth={1.75} />
-              <span className="modal-title">Close this trade?</span>
+              <span className="modal-title">{confirm.ticket ? 'Cancel this order?' : 'Close this trade?'}</span>
             </div>
             <p className="modal-body">
-              {confirm.position_id ? <>Close <strong>{confirm.label}</strong>? This exits the position at market.</>
+              {confirm.ticket ? <>Cancel <strong>{confirm.label}</strong>? The order is removed and will not fill.</>
+                : confirm.position_id ? <>Close <strong>{confirm.label}</strong>? This exits the position at market.</>
                 : <>Close <strong>{confirm.label}</strong>? This exits every open position at market.</>}
             </p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '4px 0 16px', cursor: 'pointer' }}>
@@ -436,8 +513,12 @@ export default function LivePanel() {
               Don’t ask again
             </label>
             <div className="modal-actions">
-              <button className="btn btn--ghost" onClick={() => setConfirm(null)}>Cancel</button>
-              <button className="btn btn--danger" onClick={confirmClose}>Close trade</button>
+              <button className="btn btn--ghost" onClick={() => setConfirm(null)}>
+                {confirm.ticket ? 'Keep it' : 'Cancel'}
+              </button>
+              <button className="btn btn--danger" onClick={confirmClose}>
+                {confirm.ticket ? 'Cancel order' : 'Close trade'}
+              </button>
             </div>
           </div>
         </div>

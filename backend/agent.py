@@ -54,10 +54,10 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"account": ACC, "range": {"type": "string"}}, "required": ["account", "range"]}},
     {"name": "closed_trades", "description": "DETAILED closed trades for a period, each with symbol, side, volume, entry & exit price, profit, and the CLOSE REASON (take_profit / stop_loss / manual / stop_out …). SURGICAL: always filter (range, symbol, only=profit|loss, reason) and keep a small limit so it never dumps thousands of rows; the result's `matched`/`truncated` tell you if more exist. Use THIS (not history, which is only totals) when the user asks which trades hit TP vs SL vs manual, or wants a per-trade breakdown.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "range": {"type": "string", "description": "today|yesterday|this_week|last_week|last_month|last_3_months"}, "symbol": SYM, "only": {"type": "string", "enum": ["profit", "loss"]}, "reason": {"type": "string", "description": "take_profit | stop_loss | manual | stop_out | expert | rollover"}, "limit": {"type": "integer", "description": "max rows, most-recent first (default 50, cap 200)"}}, "required": ["account", "range"]}},
-    {"name": "place_order", "description": "Open a market order. Stop and target: sl and tp are PRICE LEVELS. From auto_sltp or risk_plan pass sl.price and tp.price, never distance_price; for a distance pass sl_points/tp_points (their distance_points). A level the broker would refuse is corrected rather than failing the order: if the result has `levels_adjusted`, `levels_set_after` or `levels_not_set`, tell the user what changed. Free margin is checked first and the order is refused if there isn't enough, set emergency=true ONLY when the user flags the trade as urgent/emergency to skip that check. Volume is auto-adjusted to the symbol's MINIMUM allowed size (some indices like US500 have a minimum of 0.03 lots), if the result contains `volume_adjusted`, tell the user the trade was placed at that instrument's MINIMUM size (state the minimum, e.g. 'US500's minimum is 0.03 lots'). Do NOT mention 'volume step', the relevant limit is the minimum volume.",
+    {"name": "place_order", "description": "Open a MARKET order: it fills now at the current price. A limit or stop order, or any trade with an entry price to wait for, is pending_order, never this. Stop and target: sl and tp are PRICE LEVELS. From auto_sltp or risk_plan pass sl.price and tp.price, never distance_price; for a distance pass sl_points/tp_points (their distance_points). A level the broker would refuse is corrected rather than failing the order: if the result has `levels_adjusted`, `levels_set_after` or `levels_not_set`, tell the user what changed. Free margin is checked first and the order is refused if there isn't enough, set emergency=true ONLY when the user flags the trade as urgent/emergency to skip that check. Volume is auto-adjusted to the symbol's MINIMUM allowed size (some indices like US500 have a minimum of 0.03 lots), if the result contains `volume_adjusted`, tell the user the trade was placed at that instrument's MINIMUM size (state the minimum, e.g. 'US500's minimum is 0.03 lots'). Do NOT mention 'volume step', the relevant limit is the minimum volume.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string", "enum": ["buy", "sell"]}, "volume": {"type": "number"}, "sl_points": {"type": "integer"}, "tp_points": {"type": "integer"}, "sl": {"type": "number"}, "tp": {"type": "number"}, "emergency": {"type": "boolean", "description": "Skip the margin pre-check and open immediately."}}, "required": ["account", "symbol", "side", "volume"]}},
-    {"name": "pending_order", "description": "Place a pending order. side: buy_limit|sell_limit|buy_stop|sell_stop. price required. Stop and target: sl and tp are PRICE LEVELS. From auto_sltp or risk_plan pass sl.price and tp.price, never distance_price; for a distance pass sl_points/tp_points (their distance_points). A level the broker would refuse is corrected rather than failing the order: if the result has `levels_adjusted`, `levels_set_after` or `levels_not_set`, tell the user what changed.",
-     "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string"}, "price": {"type": "number"}, "volume": {"type": "number"}, "sl_points": {"type": "integer"}, "tp_points": {"type": "integer"}}, "required": ["account", "symbol", "side", "price", "volume"]}},
+    {"name": "pending_order", "description": "Place a pending order: it rests at the broker and fills only when price reaches `price`. Use it whenever the user says limit, stop (as an order type) or gives an entry to wait for, even with words like 'now' or 'execute': 'now' means place the order now, not fill at market. side: buy_limit|sell_limit|buy_stop|sell_stop. price required. Stop and target: sl and tp are PRICE LEVELS. From auto_sltp or risk_plan pass sl.price and tp.price, never distance_price; for a distance pass sl_points/tp_points (their distance_points). A level the broker would refuse is corrected rather than failing the order: if the result has `levels_adjusted`, `levels_set_after` or `levels_not_set`, tell the user what changed.",
+     "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "side": {"type": "string", "enum": ["buy_limit", "sell_limit", "buy_stop", "sell_stop"]}, "price": {"type": "number", "description": "the entry price the order waits for"}, "volume": {"type": "number"}, "sl": {"type": "number", "description": "stop-loss PRICE level"}, "tp": {"type": "number", "description": "take-profit PRICE level"}, "sl_points": {"type": "integer"}, "tp_points": {"type": "integer"}}, "required": ["account", "symbol", "side", "price", "volume"]}},
     {"name": "close", "description": "Close positions: one (position_id), all on a symbol, or ALL if neither. only=profit|loss to close just winners/losers.",
      "input_schema": {"type": "object", "properties": {"account": ACC, "symbol": SYM, "position_id": {"type": "string"}, "only": {"type": "string", "enum": ["profit", "loss"]}}, "required": ["account"]}},
     {"name": "break_even", "description": "Move SL to entry (skips losing trades). Targets one/symbol/all.",
@@ -915,6 +915,42 @@ def _analyse_chart(user_id, question: str) -> dict:
                        if row["drawings"] else " There were no drawings on it.")}
 
 
+# "sell limit", "buy-stop", "pending order"; never "stop loss" / "stop out".
+_PENDING_ASK = re.compile(r"\b(buy|sell)[\s_-]*(limit|stop)\b(?![\s_-]*(?:loss|out|level))|\bpending\s+orders?\b", re.I)
+_MARKET_ASK = re.compile(r"\b(?:at|by)\s+(?:the\s+)?market\b|\bmarket\s+(?:order|price|execution)\b|\binstant(?:ly)?\s+execution\b", re.I)
+# "do not open at market" is the opposite of asking for one: a negated clause is
+# dropped before looking for a market request.
+_NEGATED = re.compile(r"\b(?:do\s+not|don'?t|never|not|no)\b[^.,;!?]*", re.I)
+
+
+def _order_kind_guard(name, args, ctx):
+    """The user asked for a pending order and the model reached for a market one.
+
+    It did, live: the signal card's "sell limit ... entry 3717.5 ... Execute it
+    now" was opened at market at 3710.96, seven dollars from the entry the whole
+    idea depended on. "Now" meant place the order now. An order type the user
+    named is not the model's to change, so the call is turned back with the exact
+    fix, and the model, not code, places the right order."""
+    market = name == "place_order" or (
+        name in ("schedule_action", "watch_and_act") and (args or {}).get("action") == "place_order")
+    if not market or not ctx or ctx.get("goal_id"):
+        return None
+    asked = str(ctx.get("last_user") or "")
+    m = _PENDING_ASK.search(asked)
+    if not m or _MARKET_ASK.search(_NEGATED.sub(" ", asked)):
+        return None
+    side = f"{m.group(1).lower()}_{m.group(2).lower()}" if m.group(1) else None
+    which = side.replace("_", " ").upper() if side else "PENDING"
+    return {"error": (
+        f"Not placed. The user asked for a {which} order, which waits at its entry price; "
+        f"place_order fills at market. Use pending_order instead"
+        + (" (as this action)" if name != "place_order" else "")
+        + (f" with side {side}" if side else "")
+        + ", price = the entry the user gave, and sl/tp as price levels. Only open at market "
+          "if the user explicitly asks for a market order."),
+        "use_tool": "pending_order"}
+
+
 def execute_tool(name, args, user_id=None, ctx=None):
     # ── Autopilot ──────────────────────────────────────────────────────────────
     # This function is the ONE place every tool call passes through, including
@@ -937,6 +973,9 @@ def execute_tool(name, args, user_id=None, ctx=None):
             autopilot_guard.after(ctx, name, args, out)
             raise
         return autopilot_guard.after(ctx, name, args, out)
+    refusal = _order_kind_guard(name, args, ctx)
+    if refusal is not None:
+        return refusal
     chosen = (ctx or {}).get("chat_accounts")
     if chosen:
         refusal = _account_guard(name, args, chosen)

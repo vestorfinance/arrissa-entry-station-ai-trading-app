@@ -153,6 +153,12 @@ export async function transcribe(blob) {
   return data
 }
 
+// live-panel pending orders (signed in, explicit account)
+export const accountOrders = (account) =>
+  req(`/v1/account-orders${account != null ? `?account=${encodeURIComponent(account)}` : ''}`)
+export const cancelOrder = (account, ticket = null) =>
+  req('/v1/account-orders/cancel', { method: 'POST', body: JSON.stringify({ account, ticket }) })
+
 // live-panel position actions (bearer auth, explicit account)
 export const closePositions = (account, position_id = null) =>
   req('/positions/close', { method: 'POST', body: JSON.stringify({ account, position_id }) })

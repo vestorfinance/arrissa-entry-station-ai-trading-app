@@ -1177,6 +1177,63 @@ def account_instruments(account: str = Query(None), user: dict = Depends(current
     return {"count": len(out), "instruments": out}
 
 
+_PENDING_SIDE = {2: "buy_limit", 3: "sell_limit", 4: "buy_stop", 5: "sell_stop",
+                 6: "buy_stop_limit", 7: "sell_stop_limit"}
+
+
+def _acct_arg(account):
+    if account in (None, ""):
+        return None
+    return int(account) if str(account).isdigit() else account
+
+
+@router.get("/account-orders")
+def account_orders(account: str = Query(None), user: dict = Depends(current_user)):
+    """One account's resting (pending) orders, for the live panel. Signed in, so
+    it works on every plan; the panel asks every few seconds while it is open."""
+    import user_session
+    try:
+        with user_session.as_user(user["id"]):
+            t = trader(_acct_arg(account))
+            rows = t.orders() or []
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, str(e) or "Could not read this account's orders.")
+    out = []
+    for o in rows:
+        try:
+            otype = int(o.get("type"))
+        except (TypeError, ValueError):
+            otype = -1
+        out.append({"ticket": str(o.get("ticket_id") or o.get("order_id")),
+                    "symbol": o.get("instrument"),
+                    "side": _PENDING_SIDE.get(otype, "pending"),
+                    "volume": float(o.get("volume") or 0),
+                    "price": o.get("price"), "sl": o.get("sl") or None, "tp": o.get("tp") or None})
+    return {"orders": out}
+
+
+@router.post("/account-orders/cancel")
+def account_order_cancel(body: dict, user: dict = Depends(current_user)):
+    """Cancel one pending order, or every one on the account when no ticket is
+    given. The caller's own account only, through their own session."""
+    import user_session
+    ticket = (body or {}).get("ticket")
+    try:
+        with user_session.as_user(user["id"]):
+            t = trader(_acct_arg((body or {}).get("account")))
+            results = t.cancel_orders(ticket=str(ticket) if ticket else None)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, str(e) or "Could not cancel the order.")
+    failed = [r for r in results if not r.get("ok")]
+    if ticket and failed:
+        raise HTTPException(400, failed[0].get("error") or "The broker refused to cancel it.")
+    return {"cancelled": len(results) - len(failed), "failed": failed}
+
+
 @router.get("/scheduled-actions/cancel")
 def cancel_scheduled_action(api_key: str = Query(...), id: str = Query(...)):
     user = api_user(api_key)

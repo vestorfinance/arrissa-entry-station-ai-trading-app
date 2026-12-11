@@ -70,8 +70,13 @@ function buildTradeCmd(t) {
   // A setup with a time on it is a different instruction, and sending "execute
   // it now" for one would place at the wrong moment, the exact mistake the
   // card exists to prevent.
-  return t.at
-    ? `${body}. Schedule it for ${t.at}, do not place it now, schedule it.`
+  // "Execute it now" on a limit was read as "fill at market now", and the sell
+  // limit at 3717.5 opened at 3710.96. A pending order is PLACED now, it fills
+  // later, and the words have to say which.
+  const pending = /\b(limit|stop)$/.test(orderWord(t))
+  if (t.at) return `${body}. Schedule it for ${t.at}, do not place it now, schedule it.`
+  return pending
+    ? `${body}. Place this pending order now; it waits for the entry, do not open at market.`
     : `${body}. Execute it now.`
 }
 
