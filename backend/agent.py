@@ -335,6 +335,118 @@ def _accounts_context():
         return {"error": str(e)}
 
 
+# ── the accounts a chat may act on ──────────────────────────────────────────────
+# The chat's account chips are the user's instruction: act on these, and on all of
+# them. That used to live only in the prompt, and a prompt is a hope: on 11 Dec 2026
+# a gold order was scheduled on an MT5 demo while the chat had an Exness API demo
+# picked. Both rules are enforced here, at the one place every tool call passes.
+
+# Tools that change something at the broker (or arrange for it later).
+WRITE_TOOLS = {"place_order", "pending_order", "close", "break_even", "lock_profit",
+               "delete_sltp", "modify_position", "cancel_orders", "schedule_action",
+               "watch_and_act"}
+# Arguments that name something only one account has: a call carrying one is about
+# that account alone, and is never repeated on the others.
+_ONE_ACCOUNT_ARGS = ("position_id", "ticket")
+
+
+def _complete_accounts(accounts, user_id):
+    """Fill in what the model needs to know about each picked account (type,
+    real or demo, currency) from the broker that owns it. The list was built from
+    the ACTIVE broker only, so a chip on another broker (an Exness API account
+    while an MT5 one was active) reached the model as a bare number."""
+    import trading_api, brokers
+    views, out = {}, []
+    for a in accounts:
+        if not isinstance(a, dict) or a.get("type") is not None or a.get("account") is None:
+            out.append(a)
+            continue
+        num = str(a["account"])
+        row = None
+        try:
+            bid = trading_api.resolve_broker(user_id, num)
+            if bid not in views:
+                p = brokers.get(bid) if bid else None
+                fn = getattr(p, "accounts_view", None) if p else None
+                views[bid] = (fn(user_id) or {}).get("accounts", []) if fn else []
+            row = next((r for r in views[bid] if str(r.get("account_number")) == num), None)
+        except Exception:
+            row = None
+        if row is None:
+            out.append(a)
+            continue
+        entry = {"account": a["account"], "type": row.get("account_type"),
+                 "real": row.get("is_real"), "currency": row.get("currency")}
+        if row.get("is_archived"):
+            entry["archived"] = True
+        out.append(entry)
+    return out
+
+
+def _takes_account(name) -> bool:
+    for t in TOOLS + registry.tool_schemas():
+        if t.get("name") == name:
+            return "account" in ((t.get("input_schema") or {}).get("properties") or {})
+    return False
+
+
+def _names_one_account(args) -> bool:
+    inner = args.get("params") if isinstance(args.get("params"), dict) else {}
+    return any(args.get(k) or inner.get(k) for k in _ONE_ACCOUNT_ARGS)
+
+
+def _account_guard(name, args, chosen):
+    """None when the call may go ahead (an omitted account filled in when there is
+    only one to mean), else the refusal the model reads."""
+    if not _takes_account(name):
+        return None
+    acct = args.get("account")
+    listed = ", ".join(chosen)
+    if acct is None or str(acct).strip() == "":
+        if len(chosen) == 1:
+            args["account"] = int(chosen[0]) if chosen[0].isdigit() else chosen[0]
+            return None
+        return {"error": f"Say which account: the accounts selected in this chat are {listed}. "
+                         f"With several selected, make this call once for EACH of them."}
+    if str(acct) not in chosen:
+        return {"error": f"Account {acct} is not selected in this chat, so nothing was done on it. "
+                         f"The selected accounts are {listed}: act on those (all of them, unless "
+                         f"the user named one). The user picks accounts above the message box."}
+    return None
+
+
+def _note_action(ctx, name, args, out):
+    """Remember which selected account a write reached, for the end-of-turn check."""
+    if name not in WRITE_TOOLS or _names_one_account(args):
+        return
+    if isinstance(out, dict) and (out.get("error") or out.get("ok") is False):
+        return
+    acct = str(args.get("account"))
+    what = args.get("action") if name in ("schedule_action", "watch_and_act") else None
+    ctx.setdefault("_acted", {}).setdefault(acct, []).append(f"{name}({what})" if what else name)
+
+
+def _coverage_nudge(ctx):
+    """With several accounts selected, the action is meant for all of them. If the
+    model acted on some and is about to stop, it is told which it missed, once.
+    Its answer to that is final: the user may have named one account."""
+    chosen = (ctx or {}).get("chat_accounts") or []
+    acted = (ctx or {}).get("_acted") or {}
+    if len(chosen) < 2 or not acted or ctx.get("_nudged") or not ctx.get("all_accounts_rule", True):
+        return None
+    missing = [a for a in chosen if a not in acted]
+    if not missing:
+        return None
+    ctx["_nudged"] = True
+    done = "; ".join(f"{', '.join(v)} on {k}" for k, v in acted.items())
+    return (f"[Checked by the app, not written by the user] This turn you did {done}, and nothing on "
+            f"{', '.join(missing)}. The user selected {', '.join(chosen)}, and with several accounts "
+            f"selected every action they ask for is done on EACH selected account, sized for that "
+            f"account's own balance and using its own symbol name. Do the same now on "
+            f"{', '.join(missing)}, then say in one line what was done where. Only if the user's "
+            f"message named which of the selected accounts to use, keep to that and say so instead.")
+
+
 # common spoken names → symbol fragments to match (gold→XAU, nasdaq→US100…)
 SYMBOL_ALIASES = {
     "GOLD": ["XAU"], "SILVER": ["XAG"], "PLATINUM": ["XPT"], "PALLADIUM": ["XPD"],
@@ -810,6 +922,14 @@ def execute_tool(name, args, user_id=None, ctx=None):
             autopilot_guard.after(ctx, name, args, out)
             raise
         return autopilot_guard.after(ctx, name, args, out)
+    chosen = (ctx or {}).get("chat_accounts")
+    if chosen:
+        refusal = _account_guard(name, args, chosen)
+        if refusal is not None:
+            return refusal
+        out = _execute_tool(name, args, user_id, ctx)
+        _note_action(ctx, name, args, out)
+        return out
     return _execute_tool(name, args, user_id, ctx)
 
 
@@ -876,7 +996,7 @@ def _execute_tool(name, args, user_id=None, ctx=None):
         # Listing accounts must work when there is no active one, that is
         # precisely when someone asks, so it comes before the adapter.
         if name == "list_accounts":
-            return _accounts_context()
+            return (ctx or {}).get("chat_account_rows") or _accounts_context()
         # Everything below acts on an account, so the adapter is built once here.
         # `None` means "the active one", which trader() resolves for itself and
         # complains clearly about when there is none. The old guard left `t` as
@@ -1487,6 +1607,11 @@ def run_anthropic(api_key, model, messages, accounts, memory="", user_id=None, m
         convo.append({"role": "assistant", "content": final.content})
         tool_uses = [b for b in final.content if b.type == "tool_use"]
         if final.stop_reason != "tool_use" or not tool_uses:
+            nudge = _coverage_nudge(ctx)
+            if nudge:
+                convo.append({"role": "user", "content": nudge})
+                yield {"type": "text", "text": "\n\n"}
+                continue
             yield {"type": "done"}
             return
         calls = [(b.id, b.name, b.input) for b in tool_uses]
@@ -1558,6 +1683,12 @@ def run_openai(api_key, model, messages, accounts, base_url=None, memory="", use
             except Exception:
                 pass
         if not tool_calls:
+            nudge = _coverage_nudge(ctx)
+            if nudge:
+                convo.append({"role": "assistant", "content": text or ""})
+                convo.append({"role": "user", "content": nudge})
+                yield {"type": "text", "text": "\n\n"}
+                continue
             yield {"type": "done"}
             return
         assistant_msg = {"role": "assistant", "content": text or None, "tool_calls": [
@@ -1589,7 +1720,22 @@ def run_agent(provider, model, api_key, messages, accounts, memory="", user_id=N
     debit the true cost afterwards.
 
     `**kw` forwards tools/system/ctx_extra/agent_map/max_turns for a caller that
-    is not the chat, see run_anthropic."""
+    is not the chat, see run_anthropic.
+
+    A chat's `accounts` are the ONLY accounts its tools may touch (see
+    `_account_guard`). A caller with its own system prompt (Autopilot) scopes
+    itself and is left alone. `ctx_extra={"all_accounts_rule": False}` keeps the
+    guard but drops the every-selected-account check, for a channel where the
+    list is not a choice the user made (Telegram hands over every account)."""
+    if kw.get("system") is None and isinstance(accounts, list) and accounts:
+        accounts = _complete_accounts(accounts, user_id)
+        chosen = [str(a["account"]) for a in accounts
+                  if isinstance(a, dict) and a.get("account") is not None]
+        if chosen:
+            extra = dict(kw.get("ctx_extra") or {})
+            extra.setdefault("chat_accounts", chosen)
+            extra.setdefault("chat_account_rows", accounts)
+            kw["ctx_extra"] = extra
     try:
         if provider == "anthropic":
             yield from run_anthropic(api_key, model, messages, accounts, memory, user_id,
