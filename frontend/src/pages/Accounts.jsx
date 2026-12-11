@@ -452,7 +452,7 @@ function ExnessApiSection({ data, isActive, onActive, onChange, setMsg }) {
   const rows = ex.connections || []
   const link = ex.link || {}
   const keyed = rows.filter((a) => a.has_key)
-  const blank = { account: '', api_key: '', private_key: '', gateway: '', access: 'full' }
+  const blank = { account: '', api_key: '', private_key: '', access: 'full' }
   const [show, setShow] = useState(false)
   const [form, setForm] = useState(blank)
   const [err, setErr] = useState('')
@@ -460,9 +460,7 @@ function ExnessApiSection({ data, isActive, onActive, onChange, setMsg }) {
   const [working, setWorking] = useState(null)
 
   function open(account = '') {
-    // The host is the same for every key of a person; offer the one already used.
-    const gw = (ex.keys || [])[0]?.gateway || ''
-    setForm({ ...blank, account, gateway: gw }); setErr(''); setShow(true)
+    setForm({ ...blank, account }); setErr(''); setShow(true)
   }
 
   async function doConnect(e) {
@@ -631,7 +629,7 @@ function ExnessApiSection({ data, isActive, onActive, onChange, setMsg }) {
             <p className="card-sub" style={{ marginBottom: 12 }}>
               Create the key in the Exness Personal Area under API keys. Exness shows the private
               key <strong>once</strong>: paste it here. It is stored <strong>encrypted</strong> and
-              never shown again. The gateway host is in the DNS widget on the same page.
+              never shown again.
             </p>
             {err && <div className="alert alert--danger" style={{ marginBottom: 10 }}>{err}</div>}
 
@@ -661,11 +659,6 @@ function ExnessApiSection({ data, isActive, onActive, onChange, setMsg }) {
                         placeholder="128 hex characters, or the whole PEM block"
                         value={form.private_key}
                         onChange={(e) => setForm((f) => ({ ...f, private_key: e.target.value }))} /></label>
-
-            <label className="field"><span className="field-label">Gateway host</span>
-              <input className="input" type="text" required placeholder="https://…"
-                     value={form.gateway}
-                     onChange={(e) => setForm((f) => ({ ...f, gateway: e.target.value }))} /></label>
 
             <div className="modal-actions">
               <button type="button" className="btn btn--ghost" onClick={() => setShow(false)}>Cancel</button>

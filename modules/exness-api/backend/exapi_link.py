@@ -59,10 +59,12 @@ def _accounts_arg(account) -> list:
     return out
 
 
-def connect_key(user_id, api_key: str, private_key: str, gateway: str, account,
+def connect_key(user_id, api_key: str, private_key: str, account,
                 access: str = "full", label: str | None = None) -> dict:
     """Try a key against each account it names, then store it. Nothing is written
-    unless every account answered."""
+    unless every account answered. The gateway host is found here, never asked of
+    the user: the client tries the hosts Exness publishes and the one that answered
+    is stored with the key, to be asked first next time."""
     api_key = (api_key or "").strip()
     access = "read" if str(access).lower() in ("read", "read_only", "readonly", "true") else "full"
     if not api_key:
@@ -74,10 +76,6 @@ def connect_key(user_id, api_key: str, private_key: str, gateway: str, account,
         Signer(api_key, private_key)
     except ValueError as e:
         raise ValueError(str(e)) from None
-    try:
-        gw = base_url(gateway)
-    except ValueError as e:
-        raise ValueError(f"Gateway host: {e}") from None
     accounts = _accounts_arg(account)
     if not accounts:
         raise ValueError("Which account is this key for? Give its account number.")
@@ -88,6 +86,7 @@ def connect_key(user_id, api_key: str, private_key: str, gateway: str, account,
         raise ValueError("A read-only key covers at most ten accounts.")
 
     found = []
+    gw = None
     for acct in accounts:
         c = TraderClient(api_key, private_key, gw, acct, user_agent=USER_AGENT, meter=False)
         try:
@@ -96,6 +95,7 @@ def connect_key(user_id, api_key: str, private_key: str, gateway: str, account,
             snap = c.snapshot() or {}
         except E.ExnessApiError as e:
             raise ValueError(f"Account {acct}: {e}") from None
+        gw = c.gateway                            # the host that answered
         found.append((acct, ap, d, snap))
 
     key_id = store.save_key(user_id, api_key, private_key, gw, access, label)

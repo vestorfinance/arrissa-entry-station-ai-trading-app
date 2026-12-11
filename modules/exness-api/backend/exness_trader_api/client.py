@@ -8,7 +8,7 @@ nothing.
 
 The flow Exness prescribes, and what this does with each step:
 
-1. **Discovery.** Ask the Gateway (the host in Key Management's DNS widget) where
+1. **Discovery.** Ask the Gateway (found by itself: see `GATEWAYS`) where
    this account lives: `GET /v1/trading/access-point?account_id=…`. The answer,
    the Access Point, is cached on the client; pass `on_access_point` to persist it
    too, because discovery is rate-limited and must not run per request. A request
@@ -46,6 +46,13 @@ UNSET = object()          # "leave this field as it is" (None means "remove it")
 
 USER_AGENT = "exness-trader-api-python/1.0"
 
+# The Gateway hosts Exness publishes, Main then Alternative. Nobody should have to
+# copy a host: the client asks each in turn until one answers as the Trader API,
+# and keeps using that one. On 11 Dec 2026 both answered signed discovery (from a
+# home line and a datacenter); an unsigned request to api.exness.com meets a
+# Cloudflare page, which is why a blocked host is passed over, not fatal.
+GATEWAYS = ("https://api.exness.com", "https://api.exness-api.com")
+
 
 # ── small helpers ──────────────────────────────────────────────────────────────
 def base_url(value: str) -> str:
@@ -56,8 +63,8 @@ def base_url(value: str) -> str:
     u = urlsplit(v)
     if (u.scheme != "https" or not u.hostname or u.username or u.password
             or u.path not in ("", "/") or u.query or u.fragment):
-        raise ValueError("Expected an https:// host with no path, such as the one in "
-                         "Key Management's DNS widget.")
+        raise ValueError("Expected an https:// host with no path, such as "
+                         "https://api.exness-api.com.")
     return f"https://{u.netloc}"
 
 
@@ -174,14 +181,23 @@ class _Window:
 
 # ── the client ─────────────────────────────────────────────────────────────────
 class TraderClient:
-    """One account. `private_key` is the 128-hex string or a PKCS#8 PEM."""
+    """One account. `private_key` is the 128-hex string or a PKCS#8 PEM.
 
-    def __init__(self, api_key: str, private_key, gateway: str, account_id, *,
+    `gateway` may be left None (the published hosts are tried in turn), one host,
+    or a list of hosts to try in that order."""
+
+    def __init__(self, api_key: str, private_key, gateway, account_id, *,
                  access_point: str | None = None, session: requests.Session | None = None,
                  timeout: float = 15.0, on_access_point=None, user_agent: str | None = None,
                  meter: bool = True):
         self.signer = Signer(api_key, private_key)
-        self.gateway = base_url(gateway)
+        given = [gateway] if isinstance(gateway, str) else list(gateway or [])
+        hosts = []
+        for g in [*given, *GATEWAYS]:
+            if g and base_url(g) not in hosts:
+                hosts.append(base_url(g))
+        self.gateways = hosts
+        self.gateway = hosts[0]               # the one that last answered
         acct = str(account_id).strip()
         if not ACCOUNT_ID.match(acct):
             raise ValueError("The account id is the trading account number: digits only.")
@@ -251,8 +267,7 @@ class TraderClient:
         with self._lock:
             if self.access_point and not force:
                 return self.access_point
-            data = self._send(self.gateway, "GET", "/v1/trading/access-point",
-                              [("account_id", self.account_id)])
+            data = self._discover_any()
             ap = (data or {}).get("access_point") if isinstance(data, dict) else None
             if not ap:
                 raise E.ExnessApiError("Exness's discovery answer had no Access Point.")
@@ -264,6 +279,38 @@ class TraderClient:
             except Exception:
                 pass
         return self.access_point
+
+    def _discover_any(self):
+        """Ask the Gateway hosts in turn, the last one that answered first. A host
+        that cannot be reached, or that something in front of it blocks, is passed
+        over; a real answer from the API (an access point, or an error about the
+        key or account) ends the search, since another host would say the same."""
+        order = [self.gateway] + [g for g in self.gateways if g != self.gateway]
+        last = None
+        for host in order:
+            try:
+                data = self._send(host, "GET", "/v1/trading/access-point",
+                                  [("account_id", self.account_id)])
+            except E.ExnessApiError as e:
+                # Not the API answering: unreachable, blocked, or a page that is
+                # not the API's JSON (no public code). Try the next host.
+                if isinstance(e, (E.Blocked, E.Unavailable)) or (
+                        type(e) is E.ExnessApiError and e.code is None):
+                    last = e
+                    continue
+                self.gateway = host
+                raise
+            self.gateway = host
+            return data
+        if len(order) == 1:
+            raise last
+        hosts = ", ".join(urlsplit(h).hostname for h in order)
+        msg = f"No Exness gateway answered ({hosts}). Last: {last}"
+        if isinstance(last, E.Unavailable):
+            raise E.Unavailable(msg, kind=last.kind, status=last.status) from None
+        if isinstance(last, E.Blocked):
+            raise E.Blocked(msg, status=last.status) from None
+        raise E.ExnessApiError(msg, status=last.status) from None
 
     def _ap(self, method: str, path: str, query=None, body=None, *, op: str = "",
             idempotency_key: str = ""):

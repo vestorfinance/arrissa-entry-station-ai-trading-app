@@ -263,6 +263,88 @@ class Rest(unittest.TestCase):
         self.assertIn("close-only", E.explain(2002))
 
 
+# ── the gateway is found, never asked for ──────────────────────────────────────
+class NotTheApi(BaseHTTPRequestHandler):
+    """A host in the way: a Cloudflare-style HTML 403, or the API's own JSON 401."""
+    mode = "html403"
+    hits = 0
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        NotTheApi.hits += 1
+        if NotTheApi.mode == "json401":
+            raw, ctype, code = json.dumps({"code": 1000, "error_message": "AUTH_INVALID_API_KEY"}).encode(), "application/json", 401
+        else:
+            raw, ctype, code = b"<html>Attention Required</html>", "text/html", 403
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class Gateway(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.api = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.api_url = f"http://127.0.0.1:{cls.api.server_address[1]}"
+        cls.wall = ThreadingHTTPServer(("127.0.0.1", 0), NotTheApi)
+        cls.wall_url = f"http://127.0.0.1:{cls.wall.server_address[1]}"
+        for s in (cls.api, cls.wall):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        cls.dead_url = f"http://127.0.0.1:{s.getsockname()[1]}"   # nothing listens here
+        s.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.api.shutdown()
+        cls.wall.shutdown()
+
+    def setUp(self):
+        Fake.state = {"ap": self.api_url}
+        NotTheApi.mode, NotTheApi.hits = "html403", 0
+
+    def client(self, hosts):
+        c = X.TraderClient("exnsk-synthetic-example", VECTOR_KEY, None, "123456", timeout=3)
+        c.gateways, c.gateway = list(hosts), hosts[0]      # http:// for the test only
+        return c
+
+    def test_none_means_the_published_hosts(self):
+        c = X.TraderClient("exnsk-synthetic-example", VECTOR_KEY, None, "123456")
+        self.assertEqual(c.gateways, list(X.GATEWAYS))
+        c = X.TraderClient("exnsk-synthetic-example", VECTOR_KEY, "https://api.exness.com/", "123456")
+        self.assertEqual(c.gateways[0], "https://api.exness.com")
+        self.assertEqual(sorted(c.gateways), sorted(X.GATEWAYS))   # no duplicate
+
+    def test_unreachable_and_blocked_hosts_passed_over(self):
+        c = self.client([self.dead_url, self.wall_url, self.api_url])
+        data = c._discover_any()
+        self.assertEqual(data["access_point"], self.api_url)
+        self.assertEqual(c.gateway, self.api_url)                  # remembered
+        self.assertEqual(NotTheApi.hits, 1)
+        c._discover_any()
+        self.assertEqual(NotTheApi.hits, 1)                        # asked first next time
+
+    def test_an_answer_from_the_api_ends_the_search(self):
+        NotTheApi.mode = "json401"
+        c = self.client([self.wall_url, self.api_url])
+        with self.assertRaises(E.AuthError):
+            c._discover_any()
+        self.assertFalse(Fake.state.get("calls"))                  # the second never asked
+
+    def test_none_answering_names_every_host(self):
+        c = self.client([self.dead_url, self.wall_url])
+        with self.assertRaises(E.Blocked) as cm:
+            c._discover_any()
+        self.assertIn("No Exness gateway answered", str(cm.exception))
+        self.assertIn("127.0.0.1", str(cm.exception))
+
+
 # ── streams against a fake WebSocket server ────────────────────────────────────
 class Streams(unittest.TestCase):
     def test_events_snapshot_transactions_and_ticks(self):

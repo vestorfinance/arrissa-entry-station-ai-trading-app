@@ -97,8 +97,6 @@ CONNECTION = {
         {"key": "private_key", "label": "Private key", "secret": True, "required": True,
          "hint": "Shown once by Exness when the key is created. Stored encrypted and "
                  "never shown again."},
-        {"key": "gateway", "label": "Gateway host", "required": True,
-         "placeholder": "The https host in Key Management's DNS widget"},
         {"key": "access", "label": "Key access", "type": "toggle", "default": "full",
          "options": [{"value": "full", "label": "Trading (full access)"},
                      {"value": "read", "label": "Read-only"}]},
@@ -110,7 +108,6 @@ CONNECTION = {
 class ConnectBody(BaseModel):
     api_key: str
     private_key: str
-    gateway: str
     account: str
     access: str | bool = "full"
     label: str | None = None
@@ -139,7 +136,7 @@ def connect(body: ConnectBody, user: dict = Depends(current_user)):
     if isinstance(access, bool):
         access = "read" if access else "full"
     try:
-        return exapi_link.connect_key(user["id"], body.api_key, body.private_key, body.gateway,
+        return exapi_link.connect_key(user["id"], body.api_key, body.private_key,
                                       body.account, access, body.label)
     except ValueError as e:
         raise HTTPException(400, str(e))

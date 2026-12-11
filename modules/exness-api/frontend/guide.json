@@ -44,7 +44,7 @@
       "steps": [
         {"title": "Open Key Management", "body": "In the Exness Personal Area, open API keys (Key Management) and create a key with Trading (full access) for the account you want to trade, or read-only for up to ten accounts."},
         {"title": "Keep the private key", "body": "Exness shows the private key once, when the key is created. Copy it straight into the Add API key form on the Accounts page: it is stored encrypted and never shown again."},
-        {"title": "Copy the gateway host", "body": "The DNS widget in Key Management shows the https host your requests go to. Paste it as the Gateway host. The app finds each account's own server from there by itself."}
+        {"title": "Connect", "body": "Give the account number, the API key and the private key. That is all: the app finds Exness's gateway and each account's own server by itself."}
       ]
     }
   ],
@@ -62,13 +62,12 @@
       "path": "/api/exness-api/connect",
       "title": "Add an API key",
       "method": "POST",
-      "desc": "Try the key against each account it names, and store it only if every one answers. A wrong key, the wrong host or an account the key does not cover fails here, not on your first order.",
+      "desc": "Try the key against each account it names, and store it only if every one answers. The gateway host is found by the app, never asked for. A wrong key or an account the key does not cover fails here, not on your first order.",
       "auth": "session",
       "params": [
         {"name": "account", "desc": "the account number (comma-separated, up to ten, for a read-only key)"},
         {"name": "api_key", "desc": "the key from Key Management"},
         {"name": "private_key", "desc": "the private key Exness showed when the key was created (128 hex characters or PEM)"},
-        {"name": "gateway", "desc": "the https host from Key Management's DNS widget"},
         {"name": "access", "desc": "full (can trade, one account) or read"}
       ]
     },

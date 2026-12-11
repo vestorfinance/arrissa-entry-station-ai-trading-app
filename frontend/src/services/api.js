@@ -278,10 +278,10 @@ export const metatraderDisconnect = (account = null) =>
   req('/metatrader/disconnect', { method: 'POST', body: JSON.stringify({ account }) }).then(accountsChanged)
 
 // Exness Official API (sign in with Exness to list accounts; an API key per account to trade)
-export const exnessApiConnect = ({ account, api_key, private_key, gateway, access }) =>
+export const exnessApiConnect = ({ account, api_key, private_key, access }) =>
   req('/exness-api/connect', {
     method: 'POST',
-    body: JSON.stringify({ account, api_key, private_key, gateway, access }),
+    body: JSON.stringify({ account, api_key, private_key, access }),
   }).then(accountsChanged)
 export const exnessApiVerify = (account) =>
   req('/exness-api/verify', { method: 'POST', body: JSON.stringify({ account }) }).then(accountsChanged)

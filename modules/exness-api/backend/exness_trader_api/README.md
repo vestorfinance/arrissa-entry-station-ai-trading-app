@@ -12,14 +12,18 @@ Python 3.10 or newer.
 
 ## What you need from Exness
 
-In the Exness Personal Area, open **Key Management** and create an API key. Store four values:
+In the Exness Personal Area, open **Key Management** and create an API key. Store three values:
 
 | Value | Where it comes from |
 |---|---|
 | API key | Key Management. It starts with `exnsk-`. |
 | Private key | Shown once when Exness generates the pair: 128 hex characters. If you generate your own Ed25519 pair, use the PKCS#8 PEM instead. |
-| Gateway | The host shown in Key Management's **DNS widget**. |
 | Account id | The trading account the key is allowed to use. |
+
+The gateway host is found for you. Pass `None` and the client asks the hosts
+Exness publishes (`GATEWAYS`) in turn, passing over any that cannot be reached or
+that something in front of Exness blocks, and keeps the one that answered
+(`c.gateway`). Pass a host, or a list, only to try those first.
 
 The key's scope decides what it can do:
 
@@ -31,7 +35,7 @@ The key's scope decides what it can do:
 ```python
 from exness_trader_api import TraderClient, fmt_volume, fmt_price
 
-c = TraderClient(API_KEY, PRIVATE_KEY, GATEWAY, ACCOUNT_ID)
+c = TraderClient(API_KEY, PRIVATE_KEY, None, ACCOUNT_ID)
 
 c.account()                    # currency, leverage, status
 c.instruments()                # names

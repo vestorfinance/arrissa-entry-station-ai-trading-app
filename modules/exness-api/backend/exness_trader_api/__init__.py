@@ -7,12 +7,13 @@ Copy this directory into any project, install `requests`, `cryptography` and
 
     from exness_trader_api import TraderClient, TicksStream, EventsStream
 
-    c = TraderClient(api_key, private_key, gateway, account_id)
+    c = TraderClient(api_key, private_key, None, account_id)   # None: find the gateway
     c.account()                                   # signed read
     ack = c.open_position("EURUSD", "buy", "0.01")
     c.wait(ack)                                   # the final outcome, or an exception
 """
-from .client import TraderClient, TIMEFRAMES, UNSET, base_url, epoch, iso, parse_leverage
+from .client import (TraderClient, GATEWAYS, TIMEFRAMES, UNSET, base_url, epoch, iso,
+                     parse_leverage)
 from .decimals import fmt_price, fmt_volume
 from .errors import (ExnessApiError, AuthError, PermissionDenied, NotFound, RateLimited,
                      Unavailable, Blocked, BadRequest, TradeRejected, OutcomeUnknown, explain)
@@ -23,7 +24,7 @@ from . import hmr, mcp, oauth
 __version__ = "1.0.0"
 
 __all__ = [
-    "TraderClient", "TIMEFRAMES", "UNSET", "base_url", "epoch", "iso", "parse_leverage",
+    "TraderClient", "GATEWAYS", "TIMEFRAMES", "UNSET", "base_url", "epoch", "iso", "parse_leverage",
     "fmt_price", "fmt_volume",
     "ExnessApiError", "AuthError", "PermissionDenied", "NotFound", "RateLimited",
     "Unavailable", "Blocked", "BadRequest", "TradeRejected", "OutcomeUnknown", "explain",
