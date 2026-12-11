@@ -3,7 +3,7 @@ import { Clock, Check, X, Eye, Loader2 } from 'lucide-react'
 import * as api from '../services/api.js'
 import InstrumentFlag from './InstrumentFlag.jsx'
 import BrokerLogo from './BrokerLogo.jsx'
-import { onChatReport } from '../services/alertBus.js'
+import { onChatReport, chatReported } from '../services/alertBus.js'
 
 // The card a chat shows where it scheduled something: what will run, on which
 // account, a countdown to it, and, once it has run, what happened. It updates
@@ -16,11 +16,15 @@ import { onChatReport } from '../services/alertBus.js'
 
 const FINAL = new Set(['executed', 'failed', 'cancelled', 'expired'])
 const FAST_MS = 1500
-const SLOW_MS = 15000
+const SLOW_MS = 5000
 
 const store = { rows: {}, offset: 0, subs: new Set(), ids: new Map(), timer: null, busy: false }
 
 const serverNow = () => Date.now() + store.offset
+
+// What about a row is worth noticing a change in.
+const stamp = (r) => JSON.stringify([r.status, Object.keys(r.result?.fired || {}).length,
+  r.result?.last_wake?.at || null, r.result?.ended?.at || null])
 
 function nextDelay() {
   const now = serverNow()
@@ -50,8 +54,15 @@ async function refresh() {
   try {
     const r = await api.chatSchedule(ids)
     if (r?.now) store.offset = Date.parse(r.now) - Date.now()
-    for (const a of r?.actions || []) store.rows[a.id] = a
+    let changed = false
+    for (const a of r?.actions || []) {
+      const before = store.rows[a.id]
+      if (before && stamp(before) !== stamp(a)) changed = true
+      store.rows[a.id] = a
+    }
     for (const f of store.subs) f()
+    // Something ran, fired or ended: the assistant has likely written about it.
+    if (changed) chatReported('*')
   } catch { /* the next tick tries again */ } finally {
     store.busy = false
   }
@@ -59,7 +70,7 @@ async function refresh() {
 }
 
 // A report arrived: whatever it was about has finished, so look now.
-onChatReport(() => refresh())
+onChatReport((cid) => { if (cid !== '*') refresh() })
 
 function useLive(ids) {
   const [, setTick] = useState(0)
@@ -94,6 +105,7 @@ export function scheduledIn(actions) {
       account: a.result.account ?? a.input?.account,
       run_at: a.result.run_at,
       watching: a.result.watching,
+      instruction: a.input?.instruction,
       expires_at: a.result.expires_at,
     }))
 }
@@ -132,7 +144,12 @@ function detailOf(res) {
     .filter(Boolean).join(' ')
 }
 
-function What({ item }) {
+function What({ item, row }) {
+  const said = row?.trigger?.instruction || item.instruction
+  if (item.watch && said) {
+    const s = String(said)
+    return <span className="sched-what"><span>{s.charAt(0).toUpperCase() + s.slice(1)}</span></span>
+  }
   const p = item.params || {}
   const sym = p.symbol
   const side = String(p.side || '')
@@ -163,9 +180,24 @@ function What({ item }) {
   )
 }
 
+// The newest thing a watch did, in a few words.
+function lastFired(row) {
+  const fired = Object.entries(row?.result?.fired || {})
+  if (!fired.length) return ''
+  const [pid, f] = fired.sort((a, b) => String(a[1].at).localeCompare(String(b[1].at))).pop()
+  const p = Number(f.profit)
+  const money = Number.isFinite(p) ? ` at ${p >= 0 ? '+' : ''}${p.toFixed(2)}` : ''
+  const bad = f.result && f.result.error
+  return bad ? `#${pid} failed` : `${row.action === 'close' ? 'Closed' : 'Fired on'} #${pid}${money}`
+}
+
 function Status({ item, row, now }) {
   const status = row?.status || 'scheduled'
   const out = outcomeOf(row)
+  if (item.watch && row?.result?.ended) {
+    const why = row.result.ended.reason || lastFired(row)
+    return <span className="sched-status sched-status--done" title={why}><Check size={13} strokeWidth={2.5} />Done{why && <em>{why}</em>}</span>
+  }
   if (status === 'executed' && !(out && out.error)) {
     const d = detailOf(out)
     return <span className="sched-status sched-status--done"><Check size={13} strokeWidth={2.5} />Done{d && <em>{d}</em>}</span>
@@ -181,7 +213,10 @@ function Status({ item, row, now }) {
   if (status === 'cancelled') return <span className="sched-status sched-status--off">Cancelled</span>
   if (status === 'expired') return <span className="sched-status sched-status--off">Expired</span>
   if (item.watch) {
-    return <span className="sched-status sched-status--wait"><Eye size={13} strokeWidth={2.2} />Watching</span>
+    const f = lastFired(row)
+    const every = row?.trigger?.every_minutes
+    const extra = f || (every ? `looks every ${every} min` : '')
+    return <span className="sched-status sched-status--wait"><Eye size={13} strokeWidth={2.2} />Watching{extra && <em>{extra}</em>}</span>
   }
   const runAt = row?.run_at || item.run_at
   const left = runAt ? Date.parse(runAt) - now : 0
@@ -241,7 +276,7 @@ export default function ScheduleCard({ items, accounts = [] }) {
                   {acct && <span className="acct-chip-tag">{acct.is_real ? 'Real' : 'Demo'}</span>}
                 </span>
               )}
-              <What item={it} />
+              <What item={it} row={rows[i]} />
               <Status item={it} row={rows[i]} now={now} />
             </li>
           )

@@ -99,6 +99,8 @@ def run_once(background=True) -> int:
             "WHERE reported_at IS NULL AND origin IS NOT NULL "
             "  AND coalesce(origin->>'via', '') <> 'goal' "
             "  AND status IN ('executed', 'failed') AND user_id IS NOT NULL "
+            # a chat's or Telegram's watch is the assistant's to report (watch_ai.py)
+            "  AND (trigger_on IS NULL OR coalesce(origin->>'via', '') NOT IN ('chat', 'telegram')) "
             "  AND executed_at > now() - make_interval(secs => %s) "
             "ORDER BY executed_at", (LATE_S,)).fetchall()
     groups = {}

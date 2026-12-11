@@ -239,7 +239,9 @@ export default function Dashboard() {
   // A scheduled action from this chat ran and the assistant wrote what happened
   // into it on the server. Shown at once if this chat is open; otherwise it is
   // simply there next time the chat is opened.
-  useEffect(() => onChatReport(async (cid) => {
+  useEffect(() => onChatReport(async (id) => {
+    // '*': something this chat set up changed; look at whichever chat is open
+    const cid = id === '*' ? activeIdRef.current : id
     if (!cid || cid !== activeIdRef.current) return
     let c
     try { c = await api.getChat(cid) } catch { return }
