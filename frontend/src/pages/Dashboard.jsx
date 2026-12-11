@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { ArrowRight, Wrench, Square, ChevronDown, Check, X, AlertTriangle, Brain, Mic, Zap, Star, Wallet, Clock } from 'lucide-react'
@@ -789,6 +789,7 @@ export default function Dashboard() {
                 {messages.map((m, i) => (
                   <Message key={i} m={m} busy={busy && i === messages.length - 1} onOption={send} onRetry={send}
                            onGoalAsk={setGoalAsk} goalTick={goalTick} accounts={pool}
+                           soleAccount={chatAccounts.length === 1 ? chatAccounts[0] : undefined}
                            onGoalPrompt={i === messages.length - 1 ? setGoalPrompt : null} />
                 ))}
               </div>
@@ -863,7 +864,61 @@ function newChatId() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt, accounts }) {
+// Orders a message put on (a trade, or a pending order), grouped by instrument,
+// with every account each went on. A scheduled order that fired counts too: its
+// report message carries the same place_order card.
+const OPENS = new Set(['place_order', 'pending_order'])
+function openedIn(actions, soleAccount) {
+  const out = []
+  for (const a of actions || []) {
+    const r = a.result
+    if (!OPENS.has(a.name) || !r || typeof r !== 'object' || r.error) continue
+    if (!(r.order || r.ok || r.position_id || r.ticket || r.ticket_id)) continue
+    const sym = a.input?.symbol
+    if (!sym) continue
+    // The account is filled in by the app when the model left it out and only
+    // one was selected, after this card's input was recorded.
+    const acct = a.input?.account ?? soleAccount
+    let g = out.find((x) => x.symbol.toUpperCase() === String(sym).toUpperCase())
+    if (!g) { g = { symbol: String(sym), accounts: [] }; out.push(g) }
+    if (acct != null && !g.accounts.some((x) => String(x) === String(acct))) g.accounts.push(acct)
+  }
+  return out
+}
+
+// The chart of what was just opened: the account's own entry, stop and target
+// drawn on it. It loads its candles when it comes into view, like any chat
+// chart. Several accounts on one instrument share one chart, switched by chip,
+// since each account's levels differ.
+function PositionChart({ symbol, accounts, pool = [] }) {
+  const [acct, setAcct] = useState(accounts[0])
+  const spec = useMemo(() => ({ symbol, timeframe: 'M15', count: 150, account: acct }), [symbol, acct])
+  return (
+    <div className="pos-chart">
+      {accounts.length > 1 && (
+        <div className="pos-chart-accts">
+          {accounts.map((a) => {
+            const p = pool.find((x) => String(x.account_number) === String(a))
+            const on = String(a) === String(acct)
+            return (
+              <button key={a} type="button" className={'acct-chip' + (on ? ' acct-chip--on' : '')}
+                      onClick={() => setAcct(a)}
+                      title={p ? `${p.account_type} · ${p.is_real ? 'Real' : 'Demo'}` : undefined}>
+                {on && <Check size={12} strokeWidth={2.5} />}
+                {p && <BrokerLogo size={15} broker={p.broker} src={p.logo} />}
+                {a}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {/* Remounted per account: a chart with no candles yet loads them on view. */}
+      <TradeChart key={`${symbol}:${acct}`} spec={spec} />
+    </div>
+  )
+}
+
+function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt, accounts, soleAccount }) {
   if (m.role === 'user') {
     return (
       <div className="msg msg--user">
@@ -883,6 +938,13 @@ function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt
   // what this turn scheduled or set to watch: a live card with a countdown,
   // not a line buried in the collapsed tool activity
   const scheduled = scheduledIn(m.actions)
+  // what this message opened, charted, unless it already drew that chart itself
+  const shown = (s) => charts.some((c) => {
+    const a = String(c.symbol || '').toUpperCase()
+    const b = s.toUpperCase()
+    return a.startsWith(b) || b.startsWith(a)
+  })
+  const opened = openedIn(m.actions, soleAccount).filter((o) => !shown(o.symbol))
   return (
     <div className="msg msg--assistant">
       {/* Hexapus answers in person. Its eyes say which way a read leans, and
@@ -902,6 +964,8 @@ function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt
       {body ? <div className="msg-md" dangerouslySetInnerHTML={md(body)} /> : null}
 
       {scheduled.length > 0 && <ScheduleCard items={scheduled} accounts={accounts} />}
+
+      {opened.map((o) => <PositionChart key={o.symbol} symbol={o.symbol} accounts={o.accounts} pool={accounts} />)}
 
       {trades.map((t, i) => <TradeCard key={i} trade={t} onPlace={(tr) => onOption(buildTradeCmd(tr))} />)}
 

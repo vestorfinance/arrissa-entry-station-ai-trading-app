@@ -2072,6 +2072,9 @@ a.dv-card-title:hover { text-decoration: underline; }
 .sched-status--off { color: var(--text-secondary); font-weight: 600; }
 .sched-spin { animation: spin 1s linear infinite; }
 
+/* the chart of what a message opened, with a chip per account when several did */
+.pos-chart-accts { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 -4px; }
+
 /* a report the app asked for when a scheduled action ran, not a reply to a message */
 .msg-report-tag {
   display: flex;
