@@ -1,0 +1,16 @@
+{
+  "id": "exness-api",
+  "name": "Exness Official API",
+  "version": "1.0.0",
+  "edition": "free",
+  "description": "Trade your Exness accounts through Exness's own Trader API: sign in with Exness to list your accounts, add an API key to trade. Live prices, positions, history, candles and HMR.",
+  "requires": {
+    "core": ">=1.0"
+  },
+  "provides": {
+    "setup": "backend.module:register",
+    "schema": "schema.sql",
+    "guide": "frontend/guide.json",
+    "assets": "frontend/assets"
+  }
+}

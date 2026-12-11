@@ -1,0 +1,117 @@
+{
+  "id": "exness-api",
+  "nav": {
+    "label": "Exness API",
+    "icon": "KeyRound",
+    "group": "trade",
+    "order": 81
+  },
+  "title": "Exness Official API Guide",
+  "heading": "Trading: Exness Official API",
+  "intro": [
+    "This module is a broker: your Exness accounts through Exness's own Trader API. With it installed, every trading endpoint (/api/v1/orders, /positions, /balance, /instruments, /market/candles) acts on your Exness account whenever it is the active one. The API you call does not change; only which broker answers it.",
+    "Two ways in. Sign in with Exness on the Accounts page and every account you hold is listed, including any you open later: the list is checked again every 15 minutes. Then add an API key from Exness Key Management for each account you want to use here. A Trading (full access) key trades one account; a read-only key reads up to ten.",
+    "Prices and your positions stream live over two WebSockets, writes are confirmed by Exness before the app reports them, and High Margin Requirement windows come straight from your account, so lot sizing applies any leverage cap in force."
+  ],
+  "sections": [
+    {
+      "id": "accounts",
+      "type": "table",
+      "title": "Your Exness accounts",
+      "sub": "Every account the Exness sign-in listed or a key connected, whether it has a key, and whether a live stream is open. Add keys and remove accounts on the Accounts page.",
+      "icon": "Wallet",
+      "auth": "session",
+      "endpoint": "/api/exness-api/connection",
+      "rows": "connections",
+      "empty": "No Exness account yet. Sign in with Exness or add an API key on the Accounts page.",
+      "columns": [
+        {"key": "account", "label": "Account", "format": "code"},
+        {"key": "name", "label": "Name"},
+        {"key": "currency", "label": "Currency"},
+        {"key": "has_key", "label": "Key", "format": "badge"},
+        {"key": "read_only", "label": "Read-only", "format": "badge"},
+        {"key": "live", "label": "Streaming", "format": "badge"},
+        {"key": "status", "label": "Status"}
+      ],
+      "action": {"label": "Manage accounts", "to": "/accounts", "icon": "Plus"}
+    },
+    {
+      "id": "setup",
+      "type": "steps",
+      "title": "Getting an API key",
+      "sub": "Done once per account, in the Exness Personal Area.",
+      "icon": "KeyRound",
+      "steps": [
+        {"title": "Open Key Management", "body": "In the Exness Personal Area, open API keys (Key Management) and create a key with Trading (full access) for the account you want to trade, or read-only for up to ten accounts."},
+        {"title": "Keep the private key", "body": "Exness shows the private key once, when the key is created. Copy it straight into the Add API key form on the Accounts page: it is stored encrypted and never shown again."},
+        {"title": "Copy the gateway host", "body": "The DNS widget in Key Management shows the https host your requests go to. Paste it as the Gateway host. The app finds each account's own server from there by itself."}
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "exapi-connection",
+      "path": "/api/exness-api/connection",
+      "title": "Accounts, keys and sign-in",
+      "desc": "Every Exness account you have here, the keys (masked: never the private key), and whether you are signed in with Exness. Session-authenticated (a bearer token), not an API key.",
+      "auth": "session",
+      "params": []
+    },
+    {
+      "id": "exapi-connect",
+      "path": "/api/exness-api/connect",
+      "title": "Add an API key",
+      "method": "POST",
+      "desc": "Try the key against each account it names, and store it only if every one answers. A wrong key, the wrong host or an account the key does not cover fails here, not on your first order.",
+      "auth": "session",
+      "params": [
+        {"name": "account", "desc": "the account number (comma-separated, up to ten, for a read-only key)"},
+        {"name": "api_key", "desc": "the key from Key Management"},
+        {"name": "private_key", "desc": "the private key Exness showed when the key was created (128 hex characters or PEM)"},
+        {"name": "gateway", "desc": "the https host from Key Management's DNS widget"},
+        {"name": "access", "desc": "full (can trade, one account) or read"}
+      ]
+    },
+    {
+      "id": "exapi-sync",
+      "path": "/api/exness-api/sync",
+      "title": "Refresh the account list",
+      "method": "POST",
+      "desc": "Read your accounts through the Exness sign-in now instead of waiting for the next 15-minute check. New accounts appear as needing a key.",
+      "auth": "session",
+      "params": []
+    },
+    {
+      "id": "exapi-hmr",
+      "path": "/api/exness-api/hmr",
+      "title": "HMR windows",
+      "desc": "High Margin Requirements, live from your account: whether leverage is capped on an instrument now, until when, and when the next window starts. Without a symbol, every window running now or within 72 hours.",
+      "auth": "session",
+      "params": [
+        {"name": "symbol", "level": "optional", "desc": "an instrument, e.g. XAUUSD"},
+        {"name": "account", "level": "optional", "desc": "which account (default: the active one)"}
+      ]
+    },
+    {
+      "id": "exapi-disconnect",
+      "path": "/api/exness-api/disconnect",
+      "title": "Disconnect",
+      "method": "POST",
+      "desc": "Remove one account, or everything (the sign-in, every key, every account) when no account is given. Keys go with their accounts.",
+      "auth": "session",
+      "params": [
+        {"name": "account", "level": "optional", "desc": "the account to remove (omit for all)"}
+      ]
+    }
+  ],
+  "notes": [
+    "Everything the app can do against any other broker it can do here. The adapter subclasses the shared broker spine, so the SL/TP calculators, position sizing, break-even, lock-profit and bulk operations are the same code as for MT5.",
+    "The Exness sign-in lists accounts and never trades: Exness makes that access read-only. Trading needs an API key, and a Trading key covers exactly one account.",
+    "Your private key is stored encrypted and never returned by any endpoint. Every request is signed with it here, on the server; it is never sent anywhere.",
+    "Stocks and indices are not available on Exness's Trader API, only on MT5."
+  ],
+  "actions": [
+    {"label": "Accounts", "to": "/accounts", "icon": "Wallet"},
+    {"label": "Exness API docs", "href": "https://www.exness-api.com/", "icon": "ExternalLink"}
+  ]
+}

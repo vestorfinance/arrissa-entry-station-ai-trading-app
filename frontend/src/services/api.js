@@ -277,6 +277,23 @@ export const metatraderVerify = (account) =>
 export const metatraderDisconnect = (account = null) =>
   req('/metatrader/disconnect', { method: 'POST', body: JSON.stringify({ account }) }).then(accountsChanged)
 
+// Exness Official API (sign in with Exness to list accounts; an API key per account to trade)
+export const exnessApiConnect = ({ account, api_key, private_key, gateway, access }) =>
+  req('/exness-api/connect', {
+    method: 'POST',
+    body: JSON.stringify({ account, api_key, private_key, gateway, access }),
+  }).then(accountsChanged)
+export const exnessApiVerify = (account) =>
+  req('/exness-api/verify', { method: 'POST', body: JSON.stringify({ account }) }).then(accountsChanged)
+export const exnessApiRemove = (account) =>
+  req('/exness-api/disconnect', { method: 'POST', body: JSON.stringify({ account }) }).then(accountsChanged)
+export const exnessApiSignIn = (return_to = '/accounts') =>
+  req('/exness-api/oauth/start', { method: 'POST', body: JSON.stringify({ return_to }) })
+export const exnessApiSync = () =>
+  req('/exness-api/sync', { method: 'POST', body: '{}' }).then(accountsChanged)
+export const exnessApiSignOut = () =>
+  req('/exness-api/unlink', { method: 'POST', body: '{}' }).then(accountsChanged)
+
 // MetaTrader broker catalogue: operator only. A broker is three values out of
 // the terminal's own bundle, which `analyze-har` reads for you.
 export const adminMtBrokers = () => req('/admin/metatrader/brokers')

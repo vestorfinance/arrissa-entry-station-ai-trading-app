@@ -28,6 +28,18 @@ export default function Accounts() {
   }, [load])
   useEffect(() => { api.getRiskSettings().then(setRisk).catch(() => setRisk(null)) }, [])
 
+  // Back from "Sign in with Exness": the server put the outcome in the address.
+  // Shown once, then taken out of the address so a reload does not repeat it.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const kind = q.get('exness_api')
+    if (!kind) return
+    setMsg({ type: kind === 'ok' ? 'ok' : 'danger', text: q.get('msg') || 'Exness sign-in finished.' })
+    q.delete('exness_api'); q.delete('msg')
+    const rest = q.toString()
+    window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''))
+  }, [])
+
   // Nudge: they have accounts but haven't configured any risk parameters yet.
   // Counted across whatever brokers are installed, through the canonical
   // `accounts` key every broker returns, naming them one by one here is how
@@ -118,6 +130,14 @@ export default function Accounts() {
 
         {(data?.brokers || []).includes('metatrader') && (
           <MetaTraderSection
+            data={data} isActive={isActive}
+            onActive={makeActive} onChange={load} setMsg={setMsg}
+          />
+        )}
+
+        {/* Exness's own Trader API, a module like the rest. */}
+        {(data?.brokers || []).includes('exness-api') && (
+          <ExnessApiSection
             data={data} isActive={isActive}
             onActive={makeActive} onChange={load} setMsg={setMsg}
           />
@@ -411,6 +431,246 @@ function MetaTraderSection({ data, isActive, onActive, onChange, setMsg }) {
               <button type="button" className="btn btn--ghost" onClick={() => setShow(false)}>Cancel</button>
               <button type="submit" className="btn btn--primary" disabled={busy}>
                 {busy ? 'Connecting…' : 'Connect'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// ── Exness Official API ─────────────────────────────────────────────────────────
+/**
+ * Two steps, because Exness splits them. Signing in with Exness LISTS the
+ * accounts (and keeps listing new ones), but Exness makes that access read-only.
+ * Trading needs an API key from Key Management, one per account for a Trading
+ * key. An account the sign-in found without a key says so and offers the form.
+ */
+function ExnessApiSection({ data, isActive, onActive, onChange, setMsg }) {
+  const ex = data?.['exness-api'] || {}
+  const rows = ex.connections || []
+  const link = ex.link || {}
+  const keyed = rows.filter((a) => a.has_key)
+  const blank = { account: '', api_key: '', private_key: '', gateway: '', access: 'full' }
+  const [show, setShow] = useState(false)
+  const [form, setForm] = useState(blank)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [working, setWorking] = useState(null)
+
+  function open(account = '') {
+    // The host is the same for every key of a person; offer the one already used.
+    const gw = (ex.keys || [])[0]?.gateway || ''
+    setForm({ ...blank, account, gateway: gw }); setErr(''); setShow(true)
+  }
+
+  async function doConnect(e) {
+    e.preventDefault(); setBusy(true); setErr('')
+    try {
+      const r = await api.exnessApiConnect(form)
+      setShow(false)
+      const list = (r.accounts || []).map((a) => a.account).join(', ')
+      setMsg({ type: 'ok', text: `Exness account ${list} connected` })
+      onChange()
+    } catch (e2) { setErr(e2.message) } finally { setBusy(false) }
+  }
+
+  async function signIn() {
+    setWorking('signin'); setMsg(null)
+    try {
+      const r = await api.exnessApiSignIn('/accounts')
+      window.location.assign(r.url)
+    } catch (e2) { setMsg({ type: 'danger', text: e2.message }); setWorking(null) }
+  }
+
+  async function sync() {
+    setWorking('sync'); setMsg(null)
+    try {
+      const r = await api.exnessApiSync()
+      const n = (r.accounts || []).length
+      const fresh = (r.new || []).length
+      setMsg({ type: 'ok', text: `${n} Exness account${n === 1 ? '' : 's'} listed` +
+                                 (fresh ? `, ${fresh} new` : '') })
+      onChange()
+    } catch (e2) { setMsg({ type: 'danger', text: e2.message }) } finally { setWorking(null) }
+  }
+
+  async function signOut() {
+    if (!await confirmDialog({ title: 'Sign out of Exness?',
+                               message: 'Accounts without an API key are removed from this list. Accounts with a key keep working.',
+                               confirm: 'Sign out', danger: true })) return
+    try {
+      await api.exnessApiSignOut()
+      setMsg({ type: 'ok', text: 'Signed out of Exness' })
+      onChange()
+    } catch (e2) { setMsg({ type: 'danger', text: e2.message }) }
+  }
+
+  async function verify(account) {
+    setWorking(account); setMsg(null)
+    try {
+      const r = await api.exnessApiVerify(account)
+      setMsg(r.ok
+        ? { type: 'ok', text: `Account ${account} is connected: ${r.instrument_count} instruments` }
+        : { type: 'danger', text: `Account ${account}: ${r.error}` })
+      onChange()
+    } catch (e2) { setMsg({ type: 'danger', text: e2.message }) } finally { setWorking(null) }
+  }
+
+  async function remove(account) {
+    if (!await confirmDialog({ title: 'Remove this account?',
+                               message: `Exness account ${account} is removed from here, with its stored API key.`,
+                               confirm: 'Remove', danger: true })) return
+    try {
+      await api.exnessApiRemove(account)
+      setMsg({ type: 'ok', text: `Account ${account} removed` })
+      onChange()
+    } catch (e2) { setMsg({ type: 'danger', text: e2.message }) }
+  }
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <BrokerLogo broker="exness-api" src={ex.logo} size={26} />
+        <div>
+          <h2 className="card-title">Exness Official API</h2>
+          <p className="card-sub">
+            Exness's own Trader API. Sign in with Exness to list every account you hold, then
+            add an API key to each account you want to trade. Prices and positions stream live.
+          </p>
+        </div>
+      </div>
+      <div className="card-body">
+        <div className="conn-status">
+          <span className={`pill ${keyed.length ? 'pill--ok' : 'pill--warn'}`}>
+            {keyed.length
+              ? `${keyed.length} account${keyed.length > 1 ? 's' : ''} ready`
+              : 'Not connected'}
+          </span>
+          {link.signed_in && <span className="pill">Signed in with Exness</span>}
+          <span className="conn-actions">
+            {link.signed_in ? (
+              <>
+                <button className="btn btn--ghost btn--sm" onClick={sync} disabled={working === 'sync'}>
+                  {working === 'sync' ? 'Refreshing…' : 'Refresh list'}
+                </button>
+                <button className="btn btn--ghost btn--sm" onClick={signOut}>Sign out</button>
+              </>
+            ) : (
+              <button className="btn btn--ghost btn--sm" onClick={signIn} disabled={working === 'signin'}>
+                {working === 'signin' ? 'Opening Exness…' : 'Sign in with Exness'}
+              </button>
+            )}
+            <button className="btn btn--primary btn--sm" onClick={() => open()}>
+              <Plus size={15} strokeWidth={2} /> Add API key
+            </button>
+          </span>
+        </div>
+
+        {link.last_error && <p className="muted">{link.last_error}</p>}
+
+        <div className="key-list">
+          {rows.map((a) => (
+            <div className={`key-row acct-row ${isActive('exness-api', a.account) ? 'acct-row--on' : ''}`}
+                 key={a.account}>
+              <BrokerLogo broker="exness-api" src={a.logo} size={30} />
+              <div className="key-row-main">
+                <span className="key-name">Account {a.account}</span>
+                <span className="key-masked">
+                  {[a.name, a.account_type, a.currency, a.server].filter(Boolean).join(' · ')}
+                </span>
+                {a.last_error && <span className="key-masked">{a.last_error}</span>}
+              </div>
+              <span className="acct-row-side">
+                {!a.has_key ? (
+                  <>
+                    <span className="pill pill--warn">Needs an API key</span>
+                    <button className="btn btn--ghost btn--sm" onClick={() => open(a.account)}>Add key</button>
+                  </>
+                ) : (
+                  <>
+                    <AvailableToggle account={a.account} available={ex.available}
+                      allAccounts={keyed.map((x) => x.account)}
+                      onChange={async (next) => {
+                        await api.setAvailableAccounts('exness-api', next); onChange()
+                      }} />
+                    {isActive('exness-api', a.account) ? (
+                      <span className="pill pill--ok"><CheckCircle2 size={13} strokeWidth={2} /> Active</span>
+                    ) : (
+                      <button className="btn btn--ghost btn--sm"
+                              onClick={() => onActive('exness-api', a.account)}>Set active</button>
+                    )}
+                    {a.read_only && <span className="pill">Read-only</span>}
+                    {a.account_status === 'close_only' && <span className="pill pill--warn">Close-only</span>}
+                    {a.live && <span className="pill pill--ok">Streaming</span>}
+                    <button className="btn btn--ghost btn--sm" disabled={working === a.account}
+                            onClick={() => verify(a.account)}>
+                      {working === a.account ? 'Checking…' : 'Check'}
+                    </button>
+                  </>
+                )}
+                {a.is_real !== null && a.is_real !== undefined && (
+                  <span className={`pill ${a.is_real ? 'pill--warn' : ''}`}>{a.is_real ? 'Live' : 'Demo'}</span>
+                )}
+                <button className="btn btn--danger btn--icon btn--sm" title="Remove"
+                        onClick={() => remove(a.account)}><Trash2 size={15} /></button>
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {show && (
+        <div className="modal-overlay" {...backdrop(() => setShow(false))}>
+          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={doConnect}>
+            <div className="modal-head">
+              <Plug size={16} strokeWidth={1.9} />
+              <span className="modal-title">Add an Exness API key</span>
+            </div>
+            <p className="card-sub" style={{ marginBottom: 12 }}>
+              Create the key in the Exness Personal Area under API keys. Exness shows the private
+              key <strong>once</strong>: paste it here. It is stored <strong>encrypted</strong> and
+              never shown again. The gateway host is in the DNS widget on the same page.
+            </p>
+            {err && <div className="alert alert--danger" style={{ marginBottom: 10 }}>{err}</div>}
+
+            <div className="pill-row" style={{ marginBottom: 12 }}>
+              {[['full', 'Trading (full access)'], ['read', 'Read-only']].map(([v, label]) => (
+                <button key={v} type="button"
+                        className={'pill-opt' + (form.access === v ? ' pill-opt--on' : '')}
+                        onClick={() => setForm((f) => ({ ...f, access: v }))}>
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <label className="field"><span className="field-label">
+                {form.access === 'full' ? 'Account number' : 'Account numbers (up to ten, comma-separated)'}
+              </span>
+              <input className="input" type="text" inputMode="numeric" required
+                     placeholder="e.g. 12345678" value={form.account}
+                     onChange={(e) => setForm((f) => ({ ...f, account: e.target.value }))} /></label>
+
+            <label className="field"><span className="field-label">API key</span>
+              <input className="input" type="text" required autoComplete="off" value={form.api_key}
+                     onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))} /></label>
+
+            <label className="field"><span className="field-label">Private key</span>
+              <textarea className="input" required rows={3} autoComplete="off" spellCheck={false}
+                        placeholder="128 hex characters, or the whole PEM block"
+                        value={form.private_key}
+                        onChange={(e) => setForm((f) => ({ ...f, private_key: e.target.value }))} /></label>
+
+            <label className="field"><span className="field-label">Gateway host</span>
+              <input className="input" type="text" required placeholder="https://…"
+                     value={form.gateway}
+                     onChange={(e) => setForm((f) => ({ ...f, gateway: e.target.value }))} /></label>
+
+            <div className="modal-actions">
+              <button type="button" className="btn btn--ghost" onClick={() => setShow(false)}>Cancel</button>
+              <button type="submit" className="btn btn--primary" disabled={busy}>
+                {busy ? 'Checking the key…' : 'Connect'}
               </button>
             </div>
           </form>
