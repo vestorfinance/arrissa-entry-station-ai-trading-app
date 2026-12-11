@@ -26,8 +26,14 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  // Sent here because the session ran out (api.js): say so, and go back to the
+  // page they were on once they are in. Only a path on this site, never a URL.
+  const params = new URLSearchParams(location.search)
+  const expired = params.get('expired') === '1'
+  const nextRaw = params.get('next') || ''
+  const next = nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : ''
 
-  if (isAuthed) return <Navigate to="/dashboard" replace />
+  if (isAuthed) return <Navigate to={next || '/dashboard'} replace />
   // Render nothing rather than guess: painting a login form and pulling it away
   // a moment later is worse than a blank instant.
   if (cfg === null) return null
@@ -44,7 +50,7 @@ export default function Login() {
   // never will, so offering the button there is offering something that cannot
   // work.
   const community = cfg.edition === 'community'
-  const from = location.state?.from?.pathname || '/dashboard'
+  const from = location.state?.from?.pathname || next || '/dashboard'
 
   async function signIn(e) {
     e.preventDefault()
@@ -76,7 +82,8 @@ export default function Login() {
           <p className="auth-subtitle">AI-assisted analysis, management and execution.</p>
         </div>
 
-        {error && <div className="alert alert--danger">{error}</div>}
+        {error ? <div className="alert alert--danger">{error}</div>
+          : expired && <div className="alert alert--warn">Your session ended. Sign in again to carry on.</div>}
 
         {/* Both on one page. Two steps cost an extra press, and a password manager
             cannot fill a field that is not there yet. */}

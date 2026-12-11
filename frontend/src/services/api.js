@@ -21,6 +21,26 @@ function apiError(data, status) {
   return (data && data.message) || `Request failed (${status})`
 }
 
+// The app's own sign-in has run out (a token lasts 7 days) or the user is gone.
+// Every call after that is refused, and with nothing watching for it the app sat
+// there with every panel failing and looked broken. A broker's expired session
+// is ALSO a 401 (code broker_session_expired), and that must never sign anyone
+// out, so only the server's own words for a dead app session count.
+const SESSION_GONE = new Set(['Invalid or expired token', 'User no longer exists'])
+let signingOut = false
+function checkSession(res, data, token) {
+  if (res.status !== 401 || !token || signingOut) return
+  if (!SESSION_GONE.has(data && data.detail)) return
+  if (localStorage.getItem('auth_token') !== token) return   // already signed in again
+  signingOut = true
+  try { forgetRemembered() } catch { /* nothing remembered yet */ }
+  localStorage.removeItem('auth_token')
+  localStorage.removeItem('auth_user')
+  const here = window.location.pathname + window.location.search
+  const next = here.startsWith('/login') ? '' : `&next=${encodeURIComponent(here)}`
+  window.location.replace(`/login?expired=1${next}`)
+}
+
 async function req(path, opts = {}) {
   const token = localStorage.getItem('auth_token')
   const res = await fetch(BASE + path, {
@@ -34,6 +54,7 @@ async function req(path, opts = {}) {
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
   if (!res.ok) {
+    checkSession(res, data, token)
     throw new Error(apiError(data, res.status))
   }
   return data
@@ -55,7 +76,10 @@ async function reqForm(path, formData, opts = {}) {
   })
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
-  if (!res.ok) throw new Error(apiError(data, res.status))
+  if (!res.ok) {
+    checkSession(res, data, token)
+    throw new Error(apiError(data, res.status))
+  }
   return data
 }
 
