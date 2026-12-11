@@ -213,6 +213,10 @@ class SessionHub:
         # process started: lets a temporary refusal say "it is not the password"
         # only when that is known. Forgotten on disconnect or a password change.
         self._logged_in: set[tuple] = set()
+        # Account key -> the symbols its last session streamed ticks for, so the
+        # session that replaces it (a reap, an eviction, a dropped socket) follows
+        # them from its first moment instead of waiting for each one's first tick.
+        self._followed: dict[tuple, list[str]] = {}
 
     # ── the loop ───────────────────────────────────────────────────────────────
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
@@ -528,7 +532,34 @@ class SessionHub:
                      bool(creds.get("read_only")))
         self._sessions[key] = s
         self._logged_in.add(key)
+        asyncio.ensure_future(self._warm(key, s))
         return s
+
+    async def _warm(self, key, s: _Session) -> None:
+        """Make a new session ready to trade before anyone asks: the account, the
+        open positions, and ticks plus specs for every symbol the last session
+        followed or a position is open on. Done once, at login, so that prices,
+        margin checks and orders afterwards are answered from memory.
+
+        Under the session lock, like any call: the client's caches are not
+        written for two at once. The first caller waits this one round of
+        requests, which it would otherwise have paid for itself."""
+        c = s.client
+        async with s.lock:
+            try:
+                await asyncio.wait_for(self._warm_now(key, c), timeout=CALL_TIMEOUT)
+            except Exception:
+                pass            # warming is a head start, never a reason to fail
+
+    async def _warm_now(self, key, c) -> None:
+        await c.get_account()
+        names = set(self._followed.get(key) or ())
+        names.update(p.symbol for p in await c.get_positions())
+        meta = await c.get_symbol_meta()
+        names = sorted(n for n in names if n in meta)
+        if names:
+            await c.live_prices(names)                                   # subscribe; ticks follow
+            await c.get_specs(names, want_price=False, tick_timeout=0.0)  # filling, volumes, exec mode
 
     async def _evict_if_full(self) -> None:
         """Make room, oldest-idle first. A user whose session is evicted pays one
@@ -541,6 +572,12 @@ class SessionHub:
     async def _drop(self, key) -> None:
         s = self._sessions.pop(key, None)
         if s is not None:
+            try:
+                names = s.client.followed_names()
+                if names:
+                    self._followed[key] = names
+            except Exception:
+                pass
             await _quiet_close(s.client)
 
     async def _reap_loop(self) -> None:

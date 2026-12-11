@@ -31,6 +31,7 @@ from broker_base import TraderBase
 import mt_store
 from mt_hub import HUB
 from mt5web import TradeRejected
+from mt5web.client import FIRST_TICK_WAIT
 
 # Minutes -> the MT5 timeframe string cmd 11 wants. Core speaks minutes
 # everywhere (the risk engine passes tf_minutes), MT5 speaks M1/H4/D1.
@@ -181,9 +182,12 @@ class MetaTraderTrader(TraderBase):
 
     # ── instruments ────────────────────────────────────────────────────────────
     def _symbol_table(self) -> dict:
-        """{name: {id, digits}}, cheap (cmd 34) and cached for the request."""
+        """{name: {id, digits}}: the session's own copy (cmd 34, read once per
+        login), so this never sends anything after the first call. Forcing a
+        re-read here downloaded the whole symbol list every five minutes, on
+        whatever call came next, an order included."""
         if self._symbols is None or time.monotonic() - self._symbols_at > 300:
-            self._symbols = self._run(lambda c: c.get_symbol_meta(refresh=True))
+            self._symbols = self._run(lambda c: c.get_symbol_meta())
             self._symbols_at = time.monotonic()
         return self._symbols or {}
 
@@ -277,7 +281,11 @@ class MetaTraderTrader(TraderBase):
     def price(self, symbol: str, side: str = "bid") -> float:
         name = self.resolve(symbol)
         want_ask = str(side).lower() == "ask"
-        prices = self._run(lambda c: c.live_prices([name], wait=2.0))
+        # A followed symbol answers from the live tick at once. A new one waits
+        # only briefly for its first tick (that comes with the market's next move)
+        # and otherwise takes the last bar, below, instead of holding a caller,
+        # an order included, for up to two seconds.
+        prices = self._run(lambda c: c.live_prices([name], wait=FIRST_TICK_WAIT))
         pair = (prices or {}).get(name)
         if pair:
             bid, ask = pair
@@ -305,9 +313,10 @@ class MetaTraderTrader(TraderBase):
     def balance(self) -> dict:
         """Balance, equity, used margin and free margin.
 
-        MT5 pushes no account updates, only ticks, so `get_snapshot()`
-        recomputes floating P/L from the live tick and returns balance, credit,
-        equity, floating, swap and commission.
+        Answered from memory: the client keeps the account current from the
+        server's pushes and background re-reads (see MT5WebClient.get_account),
+        and `get_snapshot()` recomputes floating P/L from the live tick and
+        returns balance, credit, equity, floating, swap and commission.
 
         **Used margin it does not return**, because cmd 3 does not carry it, and
         the snapshot's own `margin_free` is just equity. Reporting that as free
@@ -399,8 +408,7 @@ class MetaTraderTrader(TraderBase):
         canonical contract names either, and a caller should not have to find
         out which this broker chose.
         """
-        self._run(lambda c: c.get_snapshot())      # refreshes client.orders
-        rows = self._run(lambda c: _ret(c.orders))
+        rows = self._run(lambda c: c.get_orders())
         HUB.note_stake(self.user_id, self.account, "orders", len(rows))      # reconnect pacing
         return [{
             "order_id": o.ticket, "ticket_id": o.ticket,
@@ -679,13 +687,6 @@ class MetaTraderTrader(TraderBase):
                 stop_event.wait(1.0)
                 continue
             stop_event.wait(interval)
-
-
-def _ret(value):
-    """Wrap a plain attribute read so it can ride the hub's coroutine path."""
-    async def go():
-        return value
-    return go()
 
 
 #  The rejections a user can actually do something about. MT5 returns a bare

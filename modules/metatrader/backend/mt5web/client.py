@@ -50,6 +50,8 @@ KEEPALIVE_INTERVAL = 15.0  # seconds between heartbeats
 INSTANT_RETRIES = 6         # re-sends at a new price after a requote (instant execution)
 INSTANT_DEVIATION_PAD = 10  # points added to 2x the current spread as max slippage
 TRADE_GAP = 0.05            # min seconds between two trade requests on one session (<= 20/s)
+ACCOUNT_REFRESH = 30.0      # seconds: re-read the account in the background at least this often
+FIRST_TICK_WAIT = 0.3       # seconds a price waits for a new symbol's first tick before using its last bar
 
 
 class MT5Error(Exception):
@@ -89,7 +91,11 @@ class MT5WebClient:
         self._book: dict[int, pos_mod.Position] = {}        # live positions
         self._pnl_k: dict[str, tuple[float, float]] = {}    # symbol -> (profit per lot per price unit, when)
         self.orders: list[pos_mod.Order] = []               # open pending orders (from the last cmd-4 snapshot)
+        self._snap: list[pos_mod.Position] | None = None    # cmd-4 positions, as at login (see get_positions)
         self._account: account_mod.Account | None = None    # latest account snapshot
+        self._account_at: float = 0.0                       # monotonic time of the last cmd 3 / cmd 14
+        self._account_task: asyncio.Task | None = None      # the background re-read, when one runs
+        self._account_again = False                         # something changed while it ran
         self._symbol_meta: dict[str, dict] | None = None    # name -> {id, digits}
         self._ticks: dict[int, tuple[int, int]] = {}        # symbol id -> (bid_raw, ask_raw)
         self._tick_at: dict[int, float] = {}                # symbol id -> monotonic time of last tick push
@@ -119,11 +125,14 @@ class MT5WebClient:
         self._fail_all(TransportClosed("closed"))
 
     async def _keepalive_loop(self) -> None:
-        """Keep the session warm with periodic cmd-51 heartbeats."""
+        """Keep the session warm with periodic cmd-51 heartbeats, and the account
+        current for what the server pushes nothing about (a deposit)."""
         try:
             while True:
                 await asyncio.sleep(KEEPALIVE_INTERVAL)
                 await self.send_command(CMD_HEARTBEAT)
+                if time.monotonic() - self._account_at >= ACCOUNT_REFRESH:
+                    self._account_changed()
         except (TransportClosed, asyncio.CancelledError, asyncio.TimeoutError):
             pass  # connection gone — the next real request reconnects
 
@@ -182,11 +191,13 @@ class MT5WebClient:
             # override a lagging cmd-4 snapshot in both directions
             for pos in pos_mod.extract_positions(resp.body):
                 self._book[pos.position_id] = pos
+            self._account_changed()             # a deal moves the balance
             self._fire_update("positions")
             return
         if cmd == p.CMD_ACCOUNT_UPDATE:
             try:
                 self._account = account_mod.parse_account(resp.body)
+                self._account_at = time.monotonic()
                 self._fire_update("account")
             except Exception:  # noqa: BLE001
                 pass
@@ -208,6 +219,7 @@ class MT5WebClient:
             if fut and not fut.done() and trade.is_final(result.retcode):
                 self._trades.pop(result.action_id, None)
                 fut.set_result(result)
+                self._account_changed()
             return
         if cmd == p.CMD_TRADE and self._trade_acks:
             fut = self._trade_acks.popleft()            # acks come back in the order sent
@@ -218,6 +230,27 @@ class MT5WebClient:
         if fut and not fut.done():
             fut.set_result(resp)
         # else: an unsolicited push we don't wait on — ignore
+
+    def _account_changed(self) -> None:
+        """The balance may have moved: re-read the account (cmd 3) in the
+        background. Readers keep the last answer meanwhile and have the new one
+        a round trip later, so nothing on an order's path waits for it."""
+        if self._key is None or self._transport is None:
+            return
+        if self._account_task is not None and not self._account_task.done():
+            self._account_again = True          # read once more when this one lands
+            return
+        self._account_task = asyncio.ensure_future(self._refresh_account())
+
+    async def _refresh_account(self) -> None:
+        while True:
+            self._account_again = False
+            try:
+                await self.get_account(fresh=True)
+            except Exception:  # noqa: BLE001 - the next push or heartbeat tries again
+                return
+            if not self._account_again:
+                return
 
     def _fire_update(self, kind: str) -> None:
         cb = self.on_update
@@ -712,10 +745,19 @@ class MT5WebClient:
         return self._spec_cache.get(name, {})
 
     # --- account -----------------------------------------------------------
-    async def get_account(self) -> account_mod.Account:
-        """Account snapshot: balance, credit, currency, leverage, name (cmd 3)."""
-        resp = await self.send_command(p.CMD_ACCOUNT)
-        self._account = account_mod.parse_account(resp.body)
+    async def get_account(self, *, fresh: bool = False) -> account_mod.Account:
+        """Account snapshot: balance, credit, currency, leverage, name (cmd 3).
+
+        Answered from memory after the first read, the way a streaming API
+        answers: the server's own account pushes (cmd 14) replace it, every deal
+        result and position push re-reads it in the background, and so does the
+        heartbeat every ACCOUNT_REFRESH seconds for what pushes nothing (a
+        deposit). An order's margin check used to pay this round trip every
+        time. ``fresh`` asks the server now."""
+        if fresh or self._account is None:
+            resp = await self.send_command(p.CMD_ACCOUNT)
+            self._account = account_mod.parse_account(resp.body)
+            self._account_at = time.monotonic()
         return self._account
 
     async def live_prices(self, symbols: list[str], *, wait: float = 0.0) -> dict[str, tuple]:
@@ -738,6 +780,26 @@ class MT5WebClient:
                 scale = 10 ** dg
                 out[name] = (t[0] / scale, t[1] / scale)
         return out
+
+    async def mid_price(self, symbol: str) -> float | None:
+        """The live mid, or, for a symbol whose first tick has not come yet (it
+        comes with the market's next move, which can be seconds), the last
+        one-minute bar's close. Subscribed either way, so the next ask is live."""
+        q = (await self.live_prices([symbol], wait=FIRST_TICK_WAIT)).get(symbol)
+        if q and q[0] > 0 and q[1] > 0:
+            return (q[0] + q[1]) / 2
+        try:
+            bars = await self.get_bars(symbol, "M1", count=1)
+        except Exception:  # noqa: BLE001
+            return None
+        close = float(bars[-1]["close"]) if bars else 0.0
+        return close if close > 0 else None
+
+    def followed_names(self) -> list[str]:
+        """The symbols this session streams ticks for, by name, so a session
+        that replaces it can follow the same ones from its first moment."""
+        meta = self._symbol_meta or {}
+        return [n for n, m in meta.items() if m.get("id") in self._subscribed]
 
     def tick_age(self, symbol: str) -> float | None:
         """Seconds since the last live tick for ``symbol`` (None if never ticked)."""
@@ -867,8 +929,20 @@ class MT5WebClient:
             p.price_close = live_close
         return positions
 
-    async def get_positions(self) -> list[pos_mod.Position]:
-        """Return the account's open positions.
+    async def _load_snapshot(self) -> None:
+        """Ask the server for its cmd-4 snapshot: open positions and pending orders."""
+        resp = await self.send_command(p.CMD_TRADING_OPENED)
+        self.orders = pos_mod.parse_snapshot_orders(resp.body)      # same snapshot carries the open orders
+        self._snap = pos_mod.parse_snapshot(resp.body)
+
+    async def get_orders(self) -> list[pos_mod.Order]:
+        """Open pending orders, asked of the server every time: only positions are
+        read from the pushes, so the snapshot is the source for orders."""
+        await self._load_snapshot()
+        return list(self.orders)
+
+    async def get_positions(self, *, fresh: bool = False) -> list[pos_mod.Position]:
+        """Return the account's open positions, from memory.
 
         The cmd-4 snapshot is the account AS IT WAS AT LOGIN. Asked again an hour
         later it returns the same positions at the same prices, to the cent
@@ -883,12 +957,18 @@ class MT5WebClient:
         opened another, and the live panel never showed it.
 
         Copies are returned, so pricing them for display never alters the book.
+
+        Since the snapshot is the login-time account and the pushes are the rest,
+        the snapshot is read ONCE per session and kept: asking again returned the
+        same bytes and cost a round trip on every order's path, every margin
+        check and every pass of the live panel. ``fresh`` reads it again (and the
+        pending orders with it); `get_orders` always does.
         """
-        resp = await self.send_command(p.CMD_TRADING_OPENED)
-        self.orders = pos_mod.parse_snapshot_orders(resp.body)      # same snapshot carries the open orders
+        if fresh or self._snap is None:
+            await self._load_snapshot()
         merged: dict[int, pos_mod.Position] = {
-            pos.position_id: pos
-            for pos in pos_mod.parse_snapshot(resp.body) if pos.volume != 0
+            pos.position_id: dataclasses.replace(pos)
+            for pos in self._snap if pos.volume != 0
         }
         # Every push arrived after login, so it is newer than the snapshot whatever its
         # time_update says: a stop or target change does not move time_update at all, so
@@ -959,9 +1039,8 @@ class MT5WebClient:
                 sym = await self.resolve_symbol(name)
                 if not sym:
                     continue
-                q = (await self.live_prices([sym], wait=2.0)).get(sym)
-                if q and q[0] > 0 and q[1] > 0:
-                    mid = (q[0] + q[1]) / 2
+                mid = await self.mid_price(sym)
+                if mid:
                     return 1 / mid if invert else mid
             return None
 
