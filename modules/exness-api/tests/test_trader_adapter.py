@@ -11,6 +11,7 @@ import sys
 import time
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -329,13 +330,30 @@ class Adapter(unittest.TestCase):
         self.assertEqual(self.client.calls[-1], ("cancel", {"oid": "21"}))
 
     def test_close_partial_and_full(self):
-        self.t.close_position("11", 0.05)
-        self.assertEqual(self.client.calls[-1], ("close", {"pid": "11", "volume": "0.05"}))
+        self.t.close_position("11", 0.05)                             # market execution: no price
+        self.assertEqual(self.client.calls[-1], ("close", {"pid": "11", "volume": "0.05",
+                                                           "price": None, "deviation": None}))
         r = self.t.close_position("11", 0.10)
-        self.assertEqual(self.client.calls[-1], ("close", {"pid": "11", "volume": None}))
+        self.assertEqual(self.client.calls[-1], ("close", {"pid": "11", "volume": None,
+                                                           "price": None, "deviation": None}))
         self.assertEqual(r["position"]["price"], 1.09995)
         with self.assertRaises(core_brokers.AccountRefused):
             self.t.close_position("404", 0.1)
+
+    def test_instant_execution_names_price_and_slippage(self):
+        # Exness Pro accounts: a deal without a price is requoted, closes included.
+        orig = self.t.instrument
+        with mock.patch.object(self.t, "instrument",
+                               side_effect=lambda s: dict(orig(s), exec_mode="instant")):
+            self.t.close_position("12", None)                         # a sell: closed by a buy at the ask
+            self.assertEqual(self.client.calls[-1], ("close", {"pid": "12", "volume": None,
+                                                               "price": "150.01", "deviation": 20}))
+            self.t.market_buy("XAUUSD", 0.01)                         # 30-point spread: twice it
+            kind, kw = self.client.calls[-1]
+            self.assertEqual((kind, kw["price"], kw["deviation"]), ("open", "2400.3", 60))
+            self.t.market_sell("EURUSD", 0.01, deviation=7)           # the caller's own wins
+            kind, kw = self.client.calls[-1]
+            self.assertEqual((kw["price"], kw["deviation"]), ("1.1", 7))
 
     def test_rejections_in_words(self):
         self.client.reject_next = 5006

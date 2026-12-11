@@ -59,6 +59,16 @@ def _accounts_arg(account) -> list:
     return out
 
 
+def _is_real(details: dict, row) -> bool | None:
+    """Exness's own answer (`is_demo` on the account) when it gives one. Without
+    it, keep what is already known; with nothing at all, call it live: the
+    cheaper of the two mistakes. None leaves the stored value as it is."""
+    demo = details.get("is_demo")
+    if isinstance(demo, bool):
+        return not demo
+    return True if (row is None or row["is_real"] is None) else None
+
+
 def connect_key(user_id, api_key: str, private_key: str, account,
                 access: str = "full", label: str | None = None) -> dict:
     """Try a key against each account it names, then store it. Nothing is written
@@ -110,9 +120,7 @@ def connect_key(user_id, api_key: str, private_key: str, account,
             leverage=parse_leverage(s.get("leverage")) or None,
             account_status=s.get("account_status"), trade_mode=s.get("trade_mode"),
             execution_mode=s.get("execution_mode"), balance=to_float(st.get("balance")),
-            # The Trader API has no real/demo flag. Keep what the sign-in said; with
-            # nothing to go on, call it live: the cheaper of the two mistakes.
-            is_real=True if (row is None or row["is_real"] is None) else None,
+            is_real=_is_real(d, row), account_type=d.get("account_type"),
             info={"created": d.get("create_date"), "margin_call_level": s.get("margin_call_level"),
                   "stopout_level": s.get("stopout_level")})
         store.set_access_point(user_id, acct, ap)
@@ -144,6 +152,7 @@ def verify(user_id, account) -> dict:
         return {"ok": False, "account": str(account), "error": str(ex)}
     s = d.get("settings") or {}
     store.upsert_account(user_id, account, status="active", name=d.get("account_name"),
+                         is_real=_is_real(d, row), account_type=d.get("account_type"),
                          currency=s.get("currency"),
                          leverage=parse_leverage(s.get("leverage")) or None,
                          account_status=s.get("account_status"), trade_mode=s.get("trade_mode"),

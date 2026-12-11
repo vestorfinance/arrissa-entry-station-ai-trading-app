@@ -55,6 +55,7 @@ _REASON_INT = {"sl": 4, "tp": 5, "so": 6}
 # Exness's "Unlimited" leverage has no number. Margin is estimated at the highest
 # finite leverage instead: an estimate that errs towards MORE margin, never less.
 UNLIMITED_AS = 2000
+DEFAULT_SLIPPAGE_POINTS = 20       # instant execution, when the caller named none
 
 _FX = re.compile(r"^[A-Z]{6}$")
 _FIAT = set("""USD EUR GBP JPY CHF AUD NZD CAD SEK NOK DKK PLN TRY ZAR MXN SGD HKD ILS CNH
@@ -721,6 +722,25 @@ class ExnessApiTrader(TraderBase):
                 return str(rows[-1].get("order_id")), to_float(rows[-1].get("price"))
         return None, None
 
+    def _instant_terms(self, ins, deal_side, price=None, deviation=None):
+        """On instant execution (Exness Pro accounts) a deal fills only at the price
+        the request names, within `deviation` points; a request without them is
+        requoted, closes included. Market execution needs neither: (None, None).
+        With no deviation from the caller, allow twice the spread, at least
+        DEFAULT_SLIPPAGE_POINTS: what a terminal's own default would let through."""
+        if (ins.get("exec_mode") or "") != "instant":
+            return None, None
+        name = ins["symbol"]
+        q = self.quote(name)
+        px = price or (q["ask"] if deal_side == "buy" else q["bid"])
+        if deviation:
+            dev = int(deviation)
+        else:
+            pt = self.point_size(name)
+            spread = (float(q["ask"]) - float(q["bid"])) / pt if pt else 0
+            dev = max(DEFAULT_SLIPPAGE_POINTS, int(round(spread * 2)))
+        return fmt_price(px, int(ins["digits"])), dev
+
     @_mapped
     def _submit_order(self, otype, symbol, volume, price, sl, tp, deviation, tag="") -> dict:
         """A market position (0/1) or a pending limit/stop order (2-5).
@@ -739,9 +759,7 @@ class ExnessApiTrader(TraderBase):
         o = int(otype)
         side = "buy" if o % 2 == 0 else "sell"
         if o in (0, 1):
-            instant = (ins.get("exec_mode") or "") == "instant"
-            px = fmt_price(price, digits) if instant and price else None
-            dev = int(deviation) if instant and deviation else None
+            px, dev = self._instant_terms(ins, side, price, deviation)
             res, ms, before = self._write(lambda c: c.open_position(
                 name, side, vol, price=px, deviation=dev, stop_loss=slv, take_profit=tpv,
                 comment=note))
@@ -776,11 +794,15 @@ class ExnessApiTrader(TraderBase):
         pos, _ = self._open_position(position_id)
         pid = str(position_id)
         full = to_float(pos.get("volume"), 0.0)
+        ins = self.instrument(pos["instrument"])
         vol = None
         if volume and float(volume) < full - 1e-9:
-            ins = self.instrument(pos["instrument"])
             vol = fmt_volume(volume, ins.get("volume_step"), ins.get("volume_min"), full)
-        res, ms, _ = self._write(lambda c: c.close_position(pid, volume=vol))
+        # Closing a buy is a sell at the bid; closing a sell is a buy at the ask.
+        deal = "sell" if str(pos.get("direction") or "").lower() == "buy" else "buy"
+        px, dev = self._instant_terms(ins, deal, price)
+        res, ms, _ = self._write(lambda c: c.close_position(pid, volume=vol, price=px,
+                                                            deviation=dev))
         payload = (res.get("event") or {}).get("payload") or {}
         px = next((to_float(d.get("price")) for d in payload.get("deals") or []
                    if d.get("type") == "close"), None)
