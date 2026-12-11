@@ -99,9 +99,12 @@ const WINDOWS = [
   {
     id: 'w-check',
     title: 'Check it works',
-    body: 'In PowerShell. Both lines should print a version. If they do not, Docker Desktop is '
-        + 'not running yet.',
+    body: 'Open PowerShell: press Start, type PowerShell, open it. Not Command Prompt: every '
+        + 'Windows command on this page is PowerShell, and Command Prompt stops at the next step. '
+        + 'Both lines should print a version. If they do not, Docker Desktop is not running yet.',
     code: 'docker --version\ndocker compose version',
+    note: 'Already in a black Command Prompt window? Type powershell and press Enter. The same '
+        + 'window becomes PowerShell, and its prompt starts with PS.',
   },
   {
     id: 'w-code',
@@ -111,8 +114,19 @@ const WINDOWS = [
     link: { label: 'Download Git for Windows', url: 'https://git-scm.com/download/win' },
     code: `git clone ${REPO} $env:USERPROFILE\\entrystation
 cd $env:USERPROFILE\\entrystation`,
+    note: 'In PowerShell, where the prompt starts with PS. Command Prompt cannot read '
+        + '$env:USERPROFILE.',
 
-    fix: cloneFix(true),
+    // Command Prompt first: it is the one a newcomer on Windows hits before any other.
+    fix: [{
+      q: 'Seeing "fatal: could not create leading directories of \'$env:USERPROFILE\\entrystation\'"?',
+      items: [
+        { p: 'That window is Command Prompt, not PowerShell, so the folder name was never filled in. '
+            + 'Nothing was created. Turn the same window into PowerShell, then run this step again:' },
+        { code: `powershell\ngit clone ${REPO} $env:USERPROFILE\\entrystation\ncd $env:USERPROFILE\\entrystation` },
+        { p: 'Keep using that window for every step after this one.' },
+      ],
+    }, cloneFix(true)],
   },
   {
     id: 'w-env',
@@ -401,15 +415,15 @@ function Step({ n, s }) {
       {s.code && <Code>{s.code}</Code>}
       {s.note && <p className="ins-note">{s.note}</p>}
       {s.warn && <p className="ins-warn"><AlertTriangle size={15} /><span>{s.warn}</span></p>}
-      {/* A side note for an error this step is known to hit, closed until it is needed. */}
-      {s.fix && (
-        <div className="ins-faq ins-side">
+      {/* Side notes for errors this step is known to hit, closed until needed. One or a list. */}
+      {s.fix && [].concat(s.fix).map((f) => (
+        <div className="ins-faq ins-side" key={f.q}>
           <details>
-            <summary>{s.fix.q}</summary>
-            {s.fix.items.map((it, i) => (it.code ? <Code key={i}>{it.code}</Code> : <p key={i}>{it.p}</p>))}
+            <summary>{f.q}</summary>
+            {f.items.map((it, i) => (it.code ? <Code key={i}>{it.code}</Code> : <p key={i}>{it.p}</p>))}
           </details>
         </div>
-      )}
+      ))}
     </section>
   )
 }
@@ -733,6 +747,10 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
                 <li><Check size={15} /> {where === 'windows'
                   ? 'Windows 10 or 11, 64-bit, with 8GB of memory'
                   : 'macOS 13 or later, with 8GB of memory'}</li>
+                {where === 'windows' && (
+                  <li><Check size={15} /> PowerShell, which Windows already has. Use it for every
+                    command here, not Command Prompt.</li>
+                )}
                 <li><Check size={15} /> About 6GB of free disk, most of it the browser</li>
                 <li><Check size={15} /> An API key from OpenAI, Anthropic, DeepSeek or any other
                   provider. You can add it after installing.</li>
