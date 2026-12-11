@@ -16,11 +16,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))  # import engine from project root
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg.types.json import Json
 
 import auth
 import db
+from deps import current_user
 
 import contextvars
 
@@ -1131,6 +1132,28 @@ def scheduled_actions(api_key: str = Query(...), status: str = Query(None)):
     with db.connect() as conn:
         rows = conn.execute(q, args).fetchall()
     return {"scheduled_actions": [_ser_action(r) for r in rows]}
+
+
+@router.get("/chat-schedule")
+def chat_schedule(ids: str = Query(""), user: dict = Depends(current_user)):
+    """The live state of the scheduled actions and watches a chat set up, for the
+    countdown card it shows where it set them. Signed in, not an API key: every
+    plan has a chat, and not every plan has API access. Only the caller's own
+    rows, whatever ids are asked for. `now` is the server's clock, so the
+    countdown does not drift with the browser's."""
+    import uuid as _uuid
+    want = []
+    for x in (ids or "").split(",")[:50]:
+        try:
+            want.append(str(_uuid.UUID(x.strip())))
+        except ValueError:
+            continue
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM scheduled_actions WHERE user_id = %s AND id = ANY(%s::uuid[])",
+            (user["id"], want)).fetchall() if want else []
+        now = conn.execute("SELECT now() AS n").fetchone()["n"]
+    return {"actions": [_ser_action(r) for r in rows], "now": now.isoformat()}
 
 
 @router.get("/scheduled-actions/cancel")

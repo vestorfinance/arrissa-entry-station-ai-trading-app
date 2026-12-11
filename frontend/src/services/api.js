@@ -322,6 +322,8 @@ export const listChats = () => req('/chats')
 export const createChat = (title, messages, id) =>
   req('/chats', { method: 'POST', body: JSON.stringify({ title, messages, ...(id ? { id } : {}) }) })
 export const getChat = (id) => req(`/chats/${id}`)
+// Live state of what a chat scheduled, for its countdown card (signed in, no API key).
+export const chatSchedule = (ids) => req(`/v1/chat-schedule?ids=${encodeURIComponent(ids.join(','))}`)
 export const updateChat = (id, patch) =>
   req(`/chats/${id}`, { method: 'PUT', body: JSON.stringify(patch) })
 export const deleteChat = (id) => req(`/chats/${id}`, { method: 'DELETE' })

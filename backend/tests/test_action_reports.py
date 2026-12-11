@@ -51,6 +51,13 @@ class Plain(unittest.TestCase):
         self.assertIn("close all trades on account 2 failed: market closed", t)
         self.assertNotIn("—", t)
 
+    def test_order_wrapper_unwrapped(self):
+        t = ar.plain_text([{"account": 1, "action": "place_order", "ok": True,
+                            "params": {"symbol": "XAUUSD", "side": "buy", "volume": 0.03},
+                            "result": {"order": {"position_id": "43402029", "price": 3713.432}}}])
+        self.assertIn("number 43402029, at 3713.432", t)
+        self.assertNotIn("{", t)
+
 
 @contextmanager
 def fake_db(stored):

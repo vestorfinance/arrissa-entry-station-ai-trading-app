@@ -394,13 +394,15 @@ def plain_text(facts) -> str:
         who = f"{f.get('account_name')} ({acct})" if f.get("account_name") else f"account {acct}"
         what = _what(f.get("action"), f.get("params"))
         res = f.get("result") if isinstance(f.get("result"), dict) else {}
+        if isinstance(res.get("order"), dict):          # an order comes back as {order: {...}}
+            res = {**res, **res["order"]}
         if not f.get("ok"):
             why = (res or {}).get("error") or "no reason was given"
             lines.append(f"The scheduled {what} on {who} failed: {why}.")
             continue
         extra = []
-        pid = res.get("position_id") or res.get("ticket") or res.get("order_id") or res.get("order")
-        if pid:
+        pid = res.get("position_id") or res.get("ticket") or res.get("ticket_id") or res.get("order_id")
+        if pid and not isinstance(pid, (dict, list)):
             extra.append(f"number {pid}")
         price = res.get("price") or res.get("open_price")
         if price:

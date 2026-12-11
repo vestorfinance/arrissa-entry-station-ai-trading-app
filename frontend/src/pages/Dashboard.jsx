@@ -13,6 +13,7 @@ import { starters } from '../services/starters.js'
 import Dropdown from '../components/Dropdown.jsx'
 import TradeChart from '../components/TradeChart.jsx'
 import ToolResult from '../components/ToolResult.jsx'
+import ScheduleCard, { scheduledIn } from '../components/ScheduleCard.jsx'
 import { useChats } from '../context/ChatsContext.jsx'
 import { useBilling, billingChanged } from '../services/billing.js'
 import { useCapabilities, useModule } from '../services/capabilities.js'
@@ -787,7 +788,7 @@ export default function Dashboard() {
               <div className="chat-thread">
                 {messages.map((m, i) => (
                   <Message key={i} m={m} busy={busy && i === messages.length - 1} onOption={send} onRetry={send}
-                           onGoalAsk={setGoalAsk} goalTick={goalTick}
+                           onGoalAsk={setGoalAsk} goalTick={goalTick} accounts={pool}
                            onGoalPrompt={i === messages.length - 1 ? setGoalPrompt : null} />
                 ))}
               </div>
@@ -862,7 +863,7 @@ function newChatId() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt }) {
+function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt, accounts }) {
   if (m.role === 'user') {
     return (
       <div className="msg msg--user">
@@ -879,6 +880,9 @@ function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt
   const charts = (m.actions || [])
     .filter((a) => a.name === 'show_chart' && a.result && a.result.chart)
     .map((a) => a.result)
+  // what this turn scheduled or set to watch: a live card with a countdown,
+  // not a line buried in the collapsed tool activity
+  const scheduled = scheduledIn(m.actions)
   return (
     <div className="msg msg--assistant">
       {/* Hexapus answers in person. Its eyes say which way a read leans, and
@@ -896,6 +900,8 @@ function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt
       {charts.map((c, i) => <TradeChart key={`${c.symbol}-${c.timeframe}-${i}`} spec={c} />)}
 
       {body ? <div className="msg-md" dangerouslySetInnerHTML={md(body)} /> : null}
+
+      {scheduled.length > 0 && <ScheduleCard items={scheduled} accounts={accounts} />}
 
       {trades.map((t, i) => <TradeCard key={i} trade={t} onPlace={(tr) => onOption(buildTradeCmd(tr))} />)}
 
