@@ -201,6 +201,7 @@ def _pass():
         conn.commit()
     for row in gone:
         _wake(row, {"kind": "expired"})
+    with db.connect() as conn:
         rows = conn.execute("SELECT * FROM scheduled_actions WHERE status = 'scheduled' "
                             "AND trigger_on IS NOT NULL ORDER BY created_at LIMIT 200").fetchall()
     # One read of an account's trades per pass, however many watches are on it.

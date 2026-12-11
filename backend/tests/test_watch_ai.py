@@ -94,6 +94,24 @@ class Check(unittest.TestCase):
         self.assertEqual(woke2, [])
 
 
+class Pass(unittest.TestCase):
+    """The whole loop pass: expired watches are woken, live ones are checked."""
+
+    def test_pass_runs(self):
+        live, expired = row(id="live"), row(id="old")
+        conn = mock.MagicMock()
+        conn.execute.return_value.fetchall.side_effect = [[expired], [live]]
+        cm = mock.MagicMock()
+        cm.__enter__.return_value = conn
+        woke, checked = [], []
+        with mock.patch.object(triggers.db, "connect", return_value=cm), \
+             mock.patch.object(triggers, "_wake", side_effect=lambda r, e: woke.append((r["id"], e))), \
+             mock.patch.object(triggers, "_check", side_effect=lambda r, c: checked.append(r["id"])):
+            triggers._pass()
+        self.assertEqual(woke, [("old", {"kind": "expired"})])
+        self.assertEqual(checked, ["live"])
+
+
 class Note(unittest.TestCase):
     def test_carries_the_users_words_and_the_id(self):
         n = watch_ai.note(row(), [{"kind": "fired", "position_id": "43410108", "profit": 10.85,
