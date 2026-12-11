@@ -723,6 +723,17 @@
 .hp .ins-code pre { background: var(--bg-primary); border-radius: 18px; }
 /* Solid, because a long command scrolls underneath it. */
 .hp .ins-copy { background: var(--hp-2); }
+/* PowerShell or Command Prompt, above each Windows command. One pick moves every block. */
+.hp .ins-shells { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+.hp .ins-shells + .ins-code { margin-top: 8px; }
+.hp .ins-shell {
+  height: 30px; padding: 0 14px; border-radius: var(--radius-pill);
+  background: var(--hp-2); color: var(--text-secondary);
+  font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.hp .ins-shell:hover { color: var(--text-primary); }
+.hp .ins-shell--on, .hp .ins-shell--on:hover { background: var(--text-primary); color: var(--bg-primary); font-weight: 700; }
 .hp .ins-faq details { background: var(--bg-primary); border-radius: 18px; }
 .hp.ins .hp-foot { margin-top: clamp(48px, 7vw, 96px); }
 

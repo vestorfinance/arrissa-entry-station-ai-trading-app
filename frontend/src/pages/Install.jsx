@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Copy, AlertTriangle, Laptop, Server, ExternalLink } from 'lucide-react'
 import * as api from '../services/api.js'
@@ -23,25 +23,41 @@ import { DB_SYNC, DB_SYNC_INSIDE } from '../services/selfHostFixes.js'
 const REPO = 'https://github.com/vestorfinance/arrissa-entry-station-ai-trading-app.git'
 const DIR = '~/entrystation'
 
+// Windows has two shells and newcomers open either. Every Windows command is written
+// for both, as { ps, cmd }; <Code> shows a tab for each and the reader's pick applies
+// to every block on the page. Typing one shell's syntax into the other fails on the
+// folder name first, which is where this started.
+const SHELLS = [['ps', 'PowerShell'], ['cmd', 'Command Prompt']]
+const ShellCtx = createContext(['ps', () => {}])
+const PS_DIR = '$env:USERPROFILE\\entrystation'
+const CMD_DIR = '"%USERPROFILE%\\entrystation"'
+const WIN_CD = { ps: `cd ${PS_DIR}`, cmd: `cd /d ${CMD_DIR}` }
+const isShells = (v) => v !== null && typeof v === 'object' && 'ps' in v && 'cmd' in v
+
 // The clone step's side note. "destination path already exists" means an earlier try left the
 // folder behind. Which fix is right depends on whether that try ever ran: a fresh clone gets new
 // keys at the next step, and new keys cannot open a database the old ones made. So it checks first.
 function cloneFix(windows) {
-  const dir = windows ? '$env:USERPROFILE\\entrystation' : DIR
   return {
     q: 'Seeing "fatal: destination path ... already exists and is not an empty directory"?',
     items: [
       { p: 'The folder is already there from an earlier try. First check whether that try ever got '
           + 'the app running:' },
-      { code: windows ? 'docker volume ls | Select-String entrystation' : 'docker volume ls | grep entrystation' },
+      { code: windows
+          ? { ps: 'docker volume ls | Select-String entrystation', cmd: 'docker volume ls | findstr entrystation' }
+          : 'docker volume ls | grep entrystation' },
       { p: 'If that printed anything, it ran before and your data is there. Do not clone again: update '
           + 'it in place, and you can skip the rest of these steps.' },
-      { code: `cd ${dir}\ngit pull\ndocker compose up -d --build` },
+      { code: windows
+          ? { ps: `${WIN_CD.ps}\ngit pull\ndocker compose up -d --build`,
+              cmd: `${WIN_CD.cmd}\ngit pull\ndocker compose up -d --build` }
+          : `cd ${DIR}\ngit pull\ndocker compose up -d --build` },
       { p: 'If it printed nothing, it never ran. Move the old folder out of the way (nothing is '
           + 'deleted) and clone again, then carry on with the next step.' },
       { code: windows
-          ? `Rename-Item ${dir} "entrystation-old-$(Get-Date -Format yyyyMMdd-HHmmss)"\ngit clone ${REPO} ${dir}\ncd ${dir}`
-          : `mv ${dir} ${dir}-old-$(date +%Y%m%d-%H%M%S)\ngit clone ${REPO} ${dir}\ncd ${dir}` },
+          ? { ps: `Rename-Item ${PS_DIR} "entrystation-old-$(Get-Date -Format yyyyMMdd-HHmmss)"\ngit clone ${REPO} ${PS_DIR}\ncd ${PS_DIR}`,
+              cmd: `cd /d "%USERPROFILE%"\nren entrystation entrystation-old-%RANDOM%\ngit clone ${REPO} entrystation\ncd entrystation` }
+          : `mv ${DIR} ${DIR}-old-$(date +%Y%m%d-%H%M%S)\ngit clone ${REPO} ${DIR}\ncd ${DIR}` },
     ],
   }
 }
@@ -54,7 +70,7 @@ function dbItems(windows) {
         { p: 'If that prints lines, the database was made by an earlier try with another password, and '
             + 'Settings and keys wrote a new one. Set the database to the new one (nothing is deleted). '
             + 'This opens a shell inside the database container:' },
-        { code: `cd $env:USERPROFILE\\entrystation\ndocker compose exec db bash` },
+        { code: { ps: `${WIN_CD.ps}\ndocker compose exec db bash`, cmd: `${WIN_CD.cmd}\ndocker compose exec db bash` } },
         { p: 'Paste this line inside it, then type exit and restart the app:' },
         { code: DB_SYNC_INSIDE },
         { code: 'exit\ndocker compose restart app' },
@@ -73,7 +89,8 @@ function openFix(windows) {
     items: [
       { p: 'The app is running but may not be able to open its own database. Ask its log:' },
       { code: windows
-          ? `cd $env:USERPROFILE\\entrystation\ndocker compose logs app | Select-String "password authentication failed"`
+          ? { ps: `${WIN_CD.ps}\ndocker compose logs app | Select-String "password authentication failed"`,
+              cmd: `${WIN_CD.cmd}\ndocker compose logs app | findstr /c:"password authentication failed"` }
           : 'cd ~/entrystation\ndocker compose logs app | grep "password authentication failed"' },
       ...dbItems(windows),
       { p: 'Then reload the page: it opens on creating your account. If the log printed nothing, the '
@@ -99,12 +116,12 @@ const WINDOWS = [
   {
     id: 'w-check',
     title: 'Check it works',
-    body: 'Open PowerShell: press Start, type PowerShell, open it. Not Command Prompt: every '
-        + 'Windows command on this page is PowerShell, and Command Prompt stops at the next step. '
-        + 'Both lines should print a version. If they do not, Docker Desktop is not running yet.',
+    body: 'Open PowerShell or Command Prompt: press Start and type either name. Then pick the '
+        + 'matching tab on any command below, and every command on the page follows it. Both '
+        + 'lines should print a version. If they do not, Docker Desktop is not running yet.',
     code: 'docker --version\ndocker compose version',
-    note: 'Already in a black Command Prompt window? Type powershell and press Enter. The same '
-        + 'window becomes PowerShell, and its prompt starts with PS.',
+    note: 'Not sure which window you have? A PowerShell prompt starts with PS, a Command Prompt '
+        + 'one starts with C:\\.',
   },
   {
     id: 'w-code',
@@ -112,28 +129,42 @@ const WINDOWS = [
     body: 'Git for Windows if you do not have it, then one clone. This is the public edition: '
         + 'core, the free modules, and the store client that fetches anything you buy.',
     link: { label: 'Download Git for Windows', url: 'https://git-scm.com/download/win' },
-    code: `git clone ${REPO} $env:USERPROFILE\\entrystation
-cd $env:USERPROFILE\\entrystation`,
-    note: 'In PowerShell, where the prompt starts with PS. Command Prompt cannot read '
-        + '$env:USERPROFILE.',
+    code: {
+      ps: `git clone ${REPO} ${PS_DIR}\ncd ${PS_DIR}`,
+      cmd: `cd /d "%USERPROFILE%"\ngit clone ${REPO} entrystation\ncd entrystation`,
+    },
 
-    // Command Prompt first: it is the one a newcomer on Windows hits before any other.
+    // The wrong tab for the window comes first: it is the one a newcomer on Windows
+    // hits before any other. Each note shows only under the tab that causes it.
     fix: [{
+      shell: 'ps',
       q: 'Seeing "fatal: could not create leading directories of \'$env:USERPROFILE\\entrystation\'"?',
       items: [
-        { p: 'That window is Command Prompt, not PowerShell, so the folder name was never filled in. '
-            + 'Nothing was created. Turn the same window into PowerShell, then run this step again:' },
-        { code: `powershell\ngit clone ${REPO} $env:USERPROFILE\\entrystation\ncd $env:USERPROFILE\\entrystation` },
-        { p: 'Keep using that window for every step after this one.' },
+        { p: 'That window is Command Prompt, and these are the PowerShell lines, so the folder name '
+            + 'was never filled in. Nothing was created. Press the Command Prompt tab on the command '
+            + 'above, and run it again. Every command on the page switches with it.' },
+      ],
+    }, {
+      shell: 'cmd',
+      q: 'Seeing "A positional parameter cannot be found that accepts argument"?',
+      items: [
+        { p: 'That window is PowerShell, and its prompt starts with PS. Only the first line failed: '
+            + 'the clone still ran, in the folder the window was already in. Press the PowerShell '
+            + 'tab on the command above so the rest of the page matches your window, and carry on.' },
       ],
     }, cloneFix(true)],
   },
   {
     id: 'w-env',
     title: 'Settings and keys',
-    body: 'Three secrets, generated on your machine and never leaving it. Run this in PowerShell '
-        + 'from the folder you just cloned into.',
-    code: `Copy-Item .env.docker.example .env
+    body: 'Three secrets, generated on your machine and never leaving it. Run this from the '
+        + 'folder you just cloned into.',
+    code: {
+      // One Python line rather than variables: Command Prompt has no tidy way to hold a
+      // command's output, and echo into a file trips over values that end in a digit.
+      cmd: `copy .env.docker.example .env
+python -c "import base64,os,secrets as s; open('.env','a').write('\\nDOMAIN=:80\\nHTTP_PORT=127.0.0.1:8477\\nHTTPS_PORT=127.0.0.1:8443\\nFERNET_KEY='+base64.urlsafe_b64encode(os.urandom(32)).decode()+'\\nJWT_SECRET='+s.token_urlsafe(48)+'\\nDB_PASSWORD='+s.token_urlsafe(24)+'\\n')"`,
+      ps: `Copy-Item .env.docker.example .env
 
 $fernet = python -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
 $jwt    = python -c "import secrets; print(secrets.token_urlsafe(48))"
@@ -145,6 +176,7 @@ Add-Content .env "HTTPS_PORT=127.0.0.1:8443"
 Add-Content .env "FERNET_KEY=$fernet"
 Add-Content .env "JWT_SECRET=$jwt"
 Add-Content .env "DB_PASSWORD=$dbpass"`,
+    },
     note: 'No Python? Install it from python.org, or open .env in Notepad and paste any three '
         + 'long random strings of your own. They only have to be secret, not special.',
     warn: 'Back up .env. Losing FERNET_KEY makes every stored broker session and API key '
@@ -349,7 +381,7 @@ const TOKEN = new RegExp([
   "('[^']*'|\"[^\"]*\")",
   '(\\$\\{?[A-Za-z_]\\w*\\}?|\\$\\([^)]*\\))',
   '(\\s--?[A-Za-z][\\w-]*)',
-  '\\b(sudo|apt|apt-get|curl|git|python3|pip|npm|cd|echo|printf|tee|ssh|scp|'
+  '\\b(sudo|apt|apt-get|curl|git|python3|python|pip|npm|cd|echo|printf|tee|ssh|scp|copy|ren|findstr|'
   + 'docker|compose|systemctl|mkdir|chown|usermod|newgrp|ufw|cat|cp|sh)\\b',
 ].join('|'), 'g')
 
@@ -379,28 +411,49 @@ function highlight(code) {
   return out
 }
 
+// `children` is the command, or { ps, cmd } for a Windows one, which gets a tab per shell.
 function Code({ children }) {
+  const [shell, setShell] = useContext(ShellCtx)
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
     const t = setTimeout(() => setCopied(false), 1600)
     return () => clearTimeout(t)
   }, [copied])
-  return (
+  const tabbed = isShells(children)
+  const text = tabbed ? children[shell] : children
+  const block = (
     <div className="ins-code">
       <button className="ins-copy"
-              onClick={() => { navigator.clipboard?.writeText(children).then(() => setCopied(true)) }}>
+              onClick={() => { navigator.clipboard?.writeText(text).then(() => setCopied(true)) }}>
         {copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
       </button>
-      {/* The copy button reads `children`, the raw string, only what is
+      {/* The copy button reads `text`, the raw string, only what is
           rendered is coloured, so nothing markup-shaped ever lands on a
           clipboard. */}
-      <pre><code>{highlight(children)}</code></pre>
+      <pre><code>{highlight(text)}</code></pre>
     </div>
+  )
+  if (!tabbed) return block
+  return (
+    <>
+      <div className="ins-shells" role="tablist" aria-label="Which Windows window">
+        {SHELLS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={shell === k}
+                  className={'ins-shell' + (shell === k ? ' ins-shell--on' : '')}
+                  onClick={() => setShell(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {block}
+    </>
   )
 }
 
 function Step({ n, s }) {
+  const [shell] = useContext(ShellCtx)
+  const fixes = s.fix ? [].concat(s.fix).filter((f) => !f.shell || f.shell === shell) : []
   return (
     <section className="ins-step" id={s.id}>
       <h2><span className="ins-n">{n}</span>{s.title}</h2>
@@ -416,7 +469,7 @@ function Step({ n, s }) {
       {s.note && <p className="ins-note">{s.note}</p>}
       {s.warn && <p className="ins-warn"><AlertTriangle size={15} /><span>{s.warn}</span></p>}
       {/* Side notes for errors this step is known to hit, closed until needed. One or a list. */}
-      {s.fix && [].concat(s.fix).map((f) => (
+      {fixes.map((f) => (
         <div className="ins-faq ins-side" key={f.q}>
           <details>
             <summary>{f.q}</summary>
@@ -438,6 +491,14 @@ export default function Install() {
     if (p.includes('mac')) return 'macos'
     return 'vps'
   })
+  // PowerShell or Command Prompt, picked on any Windows command and kept for the next visit.
+  const [shell, setShellState] = useState(() => {
+    try { return localStorage.getItem('ins-shell') === 'cmd' ? 'cmd' : 'ps' } catch { return 'ps' }
+  })
+  const setShell = (k) => {
+    setShellState(k)
+    try { localStorage.setItem('ins-shell', k) } catch { /* private mode: this visit only */ }
+  }
   // What the VPS commands need, asked for once and written into every block.
   const [host, setHost] = useState('')
   const [user, setUser] = useState('root')
@@ -654,9 +715,13 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
 
   const steps = where === 'windows' ? WINDOWS : where === 'macos' ? MACOS : VPS
   const after = steps.length
-  const dir = where === 'windows' ? '$env:USERPROFILE\\entrystation' : '~/entrystation'
+  const update = 'git pull\ndocker compose up -d --build'
+  const updateCode = where === 'windows'
+    ? { ps: `${WIN_CD.ps}\n${update}`, cmd: `${WIN_CD.cmd}\n${update}` }
+    : `cd ~/entrystation\n${update}`
 
   return (
+    <ShellCtx.Provider value={[shell, setShell]}>
     <div className="home hp ins">
       <SiteHeader name={name} />
 
@@ -748,8 +813,8 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
                   ? 'Windows 10 or 11, 64-bit, with 8GB of memory'
                   : 'macOS 13 or later, with 8GB of memory'}</li>
                 {where === 'windows' && (
-                  <li><Check size={15} /> PowerShell, which Windows already has. Use it for every
-                    command here, not Command Prompt.</li>
+                  <li><Check size={15} /> PowerShell or Command Prompt, both already on Windows.
+                    Every command has a tab for each: pick the one you opened.</li>
                 )}
                 <li><Check size={15} /> About 6GB of free disk, most of it the browser</li>
                 <li><Check size={15} /> An API key from OpenAI, Anthropic, DeepSeek or any other
@@ -819,7 +884,7 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
               One command. It updates the app, the frontend and the bundled modules from the
               image, and fetches new versions of anything you have bought before the app starts.
             </p>
-            <Code>{`cd ${dir}\ngit pull\ndocker compose up -d --build`}</Code>
+            <Code>{updateCode}</Code>
             <p>
               Your database, users, settings, installed modules, broker session and .env live on
               volumes, so none of them are touched. You are told when there is a new version:
@@ -857,5 +922,6 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
 
       <SiteFooter name={name} />
     </div>
+    </ShellCtx.Provider>
   )
 }
