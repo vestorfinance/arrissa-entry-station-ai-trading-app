@@ -328,7 +328,7 @@ def _note(row, info):
     res.update(info)
     row["result"] = res
     with db.connect() as conn:
-        conn.execute("UPDATE scheduled_actions SET result = coalesce(result, '{}'::jsonb) || %s "
+        conn.execute("UPDATE scheduled_actions SET result = coalesce(result, '{}'::jsonb) || %s::jsonb "
                      "WHERE id = %s AND status = 'scheduled'", (Json(info), row["id"]))
         conn.commit()
 
@@ -383,7 +383,7 @@ def end(user_id, wid, reason="", quiet=False) -> dict:
     with db.connect() as conn:
         conn.execute("UPDATE scheduled_actions SET status = 'executed', "
                      "executed_at = coalesce(executed_at, now()), "
-                     "result = coalesce(result, '{}'::jsonb) || %s WHERE id = %s",
+                     "result = coalesce(result, '{}'::jsonb) || %s::jsonb WHERE id = %s",
                      (Json({"ended": ended}), row["id"]))
         conn.commit()
     return {"ok": True, "id": str(wid), "ended": ended}
@@ -419,7 +419,7 @@ def update(user_id, wid, changes) -> dict:
     with db.connect() as conn:
         conn.execute("UPDATE scheduled_actions SET trigger_on = %s, action = %s, params = %s, "
                      "expires_at = %s, status = 'scheduled', executed_at = NULL, reported_at = NULL, "
-                     "result = CASE WHEN %s THEN %s ELSE coalesce(result, '{}'::jsonb) END "
+                     "result = CASE WHEN %s THEN %s::jsonb ELSE coalesce(result, '{}'::jsonb) END "
                      "WHERE id = %s",
                      (Json(trig), action, Json(params), until, fresh,
                       Json({"rearmed_at": datetime.now().astimezone().isoformat()}), row["id"]))

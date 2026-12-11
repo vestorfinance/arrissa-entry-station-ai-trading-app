@@ -260,7 +260,7 @@ def _plain(row, events) -> str:
 def _remember(wid, info):
     try:
         with db.connect() as conn:
-            conn.execute("UPDATE scheduled_actions SET result = coalesce(result, '{}'::jsonb) || %s "
+            conn.execute("UPDATE scheduled_actions SET result = coalesce(result, '{}'::jsonb) || %s::jsonb "
                          "WHERE id = %s", (Json(info), wid))
             conn.commit()
     except Exception:

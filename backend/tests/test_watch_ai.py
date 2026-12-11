@@ -183,5 +183,19 @@ class Think(unittest.TestCase):
         th.assert_not_called()
 
 
+class JsonbParams(unittest.TestCase):
+    """The tests above fake the database, so they cannot see a type error. psycopg
+    sends Json(...) as json, and Postgres has no jsonb || json: every merge or
+    CASE that mixes a parameter with a jsonb column must cast it, or each watch
+    pass fails (it did, on 1.4.163/164, and _remember swallowed it silently)."""
+
+    def test_every_merge_casts(self):
+        import re
+        for mod in (triggers, watch_ai):
+            src = Path(mod.__file__).read_text()
+            bad = re.findall(r"\|\| %s(?!::jsonb)", src) + re.findall(r"THEN %s(?!::jsonb)", src)
+            self.assertEqual(bad, [], f"{mod.__name__}: uncast jsonb parameter")
+
+
 if __name__ == "__main__":
     unittest.main()
