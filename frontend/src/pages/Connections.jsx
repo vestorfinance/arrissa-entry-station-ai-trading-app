@@ -548,8 +548,8 @@ function ConnectionForm({ type, conn, onClose, onSaved, onError }) {
           <span className="field-label">Name</span>
           <input className="input" value={name} autoFocus
                  placeholder={type.name} onChange={(e) => setName(e.target.value)} />
+          <p className="field-hint">Yours to choose: "Personal", "Work", whatever tells them apart.</p>
         </label>
-        <p className="card-sub">Yours to choose: "Personal", "Work", whatever tells them apart.</p>
 
         {(type.fields || []).map((f) => (
           <ConnField key={f.key} f={f} conn={conn} values={values} setValues={setValues} />
@@ -623,7 +623,7 @@ function ConnField({ f, conn, values, setValues }) {
                     onClick={() => set(o.value)}>{o.label}</button>
           ))}
         </div>
-        {f.hint && <p className="card-sub">{f.hint}</p>}
+        {f.hint && <p className="field-hint">{f.hint}</p>}
       </label>
     )
   }
@@ -662,7 +662,7 @@ function ConnField({ f, conn, values, setValues }) {
             ))}
           </select>
         )}
-        {f.hint && <p className="card-sub">{f.hint}</p>}
+        {f.hint && <p className="field-hint">{f.hint}</p>}
       </label>
     )
   }
@@ -676,7 +676,7 @@ function ConnField({ f, conn, values, setValues }) {
                ? '•••••••• (stored: leave blank to keep it)'
                : (f.placeholder || '')}
              onChange={(e) => set(e.target.value)} />
-      {f.hint && <p className="card-sub">{f.hint}</p>}
+      {f.hint && <p className="field-hint">{f.hint}</p>}
     </label>
   )
 }
@@ -718,7 +718,7 @@ function FileField({ f, setValues }) {
           : <><Upload size={15} strokeWidth={2} /> {f.button || 'Choose a file'}</>}
       </label>
       {note && <p className={'conn-file-note' + (note.ok ? '' : ' conn-file-note--bad')}>{note.text}</p>}
-      {f.hint && <p className="card-sub">{f.hint}</p>}
+      {f.hint && <p className="field-hint">{f.hint}</p>}
     </div>
   )
 }

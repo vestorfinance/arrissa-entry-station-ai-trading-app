@@ -1123,7 +1123,13 @@ button.nav-item.nav-item--active:hover { background: var(--accent-hover); }
 }
 /* stacked form fields in a modal need separation, otherwise the labels, inputs
    and action buttons visually fuse together */
-.modal .field { margin-bottom: 14px; }
+.modal .field { margin-bottom: 18px; }
+/* In a form a label and its help text must never look alike: the label is the
+   bright, bold name of the field; the help is smaller, grey, and sits tight
+   under its own input so it cannot be read as the next field's. */
+.modal .field-label { color: var(--text-primary); font-weight: 600; }
+.modal .field > .field-hint,
+.modal .field > .card-sub { margin-top: -1px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 .card {
   background: var(--card-bg);
   /* 30px was the old value and it belongs to a large surface, a modal, the
