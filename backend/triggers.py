@@ -46,7 +46,7 @@ def _fmt(cond, above, value, symbol):
 
 
 def create(user_id, *, account, condition, value, above=True, symbol=None,
-           action="close", params=None, expires=None) -> dict:
+           action="close", params=None, expires=None, origin=None) -> dict:
     """Validate and store a watch. Returns what the assistant should tell the
     user, or {"error"} saying exactly what to fix."""
     import agent
@@ -90,9 +90,11 @@ def create(user_id, *, account, condition, value, above=True, symbol=None,
     trig = {"type": condition, "above": above, "value": value, "symbol": symbol}
     with db.connect() as conn:
         row = conn.execute(
-            """INSERT INTO scheduled_actions (user_id, account, action, params, run_at, trigger_on, expires_at)
-               VALUES (%s,%s,%s,%s,now(),%s,%s) RETURNING id""",
-            (user_id, account, action, Json(params), Json(trig), until),
+            """INSERT INTO scheduled_actions (user_id, account, action, params, run_at, trigger_on,
+                                              expires_at, origin)
+               VALUES (%s,%s,%s,%s,now(),%s,%s,%s) RETURNING id""",
+            (user_id, account, action, Json(params), Json(trig), until,
+             Json(origin) if origin else None),
         ).fetchone()
         conn.commit()
     start()

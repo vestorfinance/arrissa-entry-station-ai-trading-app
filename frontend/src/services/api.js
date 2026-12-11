@@ -317,8 +317,10 @@ export const revokeKey = (id) => req(`/keys/${id}`, { method: 'DELETE' })
 
 // chat history
 export const listChats = () => req('/chats')
-export const createChat = (title, messages) =>
-  req('/chats', { method: 'POST', body: JSON.stringify({ title, messages }) })
+// `id`: the id this browser already gave a new chat, so what its first turn
+// scheduled reports back into the chat once it is saved.
+export const createChat = (title, messages, id) =>
+  req('/chats', { method: 'POST', body: JSON.stringify({ title, messages, ...(id ? { id } : {}) }) })
 export const getChat = (id) => req(`/chats/${id}`)
 export const updateChat = (id, patch) =>
   req(`/chats/${id}`, { method: 'PUT', body: JSON.stringify(patch) })
@@ -636,7 +638,7 @@ export const disclaimerText = () => req('/disclaimer')
 export const getAIConfig = () => req('/ai/config')
 
 // Agent chat: streams Server-Sent Events. onEvent gets each parsed event dict.
-export async function agentChat({ model, messages, accounts }, onEvent, signal) {
+export async function agentChat({ model, messages, accounts, chat_id }, onEvent, signal) {
   const token = localStorage.getItem('auth_token')
   const res = await fetch(BASE + '/agent/chat', {
     method: 'POST',
@@ -645,7 +647,7 @@ export async function agentChat({ model, messages, accounts }, onEvent, signal) 
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ model, messages, accounts }),
+    body: JSON.stringify({ model, messages, accounts, ...(chat_id ? { chat_id } : {}) }),
   })
   if (!res.ok) {
     const text = await res.text()

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bell, ExternalLink, Check, AlertTriangle, Info, ArrowRight,
-         Newspaper, CalendarClock, Megaphone, BarChart3, X } from 'lucide-react'
+         Newspaper, CalendarClock, Megaphone, BarChart3, X, CalendarCheck } from 'lucide-react'
 import InstrumentFlag from './InstrumentFlag.jsx'
 import { onAlertsChanged } from '../services/alertBus.js'
 import { ask, promptForAlert } from '../services/askAgent.js'
@@ -26,7 +26,8 @@ const TONE = { blocked: AlertTriangle, todo: Info, info: Info }
 // Market alerts live here too, not only in the toasts. A toast is gone in
 // twenty seconds and the browser is often not even open when the thing happens
 // the worker runs regardless, so the bell is where the history lives.
-const KIND_ICON = { truth: Megaphone, news: Newspaper, calendar_soon: CalendarClock, calendar_out: BarChart3 }
+const KIND_ICON = { truth: Megaphone, news: Newspaper, calendar_soon: CalendarClock, calendar_out: BarChart3,
+                    action: CalendarCheck }
 const ago = (iso) => {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
   if (s < 90) return 'just now'
@@ -137,15 +138,26 @@ export default function Notifications() {
                       {a.body && <p>{a.body}</p>}
                       <div className="notif-alert-foot">
                         <span className="notif-when">{ago(a.created_at)}</span>
-                        {/* Not a link out. The useful thing to do with a story
-                            is ask what it means for a position right now. */}
-                        <button className="notif-open" onClick={() => {
-                          setOpen(false)
-                          navigate('/dashboard')
-                          ask(promptForAlert(a))
-                        }}>
-                          Analyse this <ArrowRight size={11} strokeWidth={2.2} />
-                        </button>
+                        {/* A scheduled action that ran opens the chat it reported
+                            into; there is nothing in it to analyse. */}
+                        {a.kind === 'action' ? (a.url && (
+                          <button className="notif-open" onClick={() => {
+                            setOpen(false)
+                            navigate(a.url)
+                          }}>
+                            {a.url.startsWith('/dashboard/') ? 'Open chat' : 'Open'} <ArrowRight size={11} strokeWidth={2.2} />
+                          </button>
+                        )) : (
+                          /* Not a link out. The useful thing to do with a story
+                             is ask what it means for a position right now. */
+                          <button className="notif-open" onClick={() => {
+                            setOpen(false)
+                            navigate('/dashboard')
+                            ask(promptForAlert(a))
+                          }}>
+                            Analyse this <ArrowRight size={11} strokeWidth={2.2} />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <button className="notif-clear" title="Dismiss"

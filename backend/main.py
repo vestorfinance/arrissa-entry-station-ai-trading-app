@@ -653,7 +653,7 @@ def get_market_alerts(since: str = "", limit: int = 30, user=Depends(current_use
     call: so a browser opened an hour later still receives what it missed
     rather than only what arrives while it happens to be watching."""
     import market_alerts
-    return market_alerts.since(since or None, limit)
+    return market_alerts.since(since or None, limit, user["id"])
 
 
 @app.get("/api/truth/latest")
@@ -1455,6 +1455,7 @@ class AgentChat(BaseModel):
     provider: str = ""          # legacy/ignored: the app resolves the provider itself
     messages: list = []          # [{role, content}]
     accounts: list = []          # account numbers the chat operates on
+    chat_id: str = ""            # the conversation, so a scheduled action reports back into it
 
 
 def _user_chat_model(user_id):
@@ -1609,7 +1610,11 @@ def agent_chat(body: AgentChat, user: dict = Depends(current_user)):
         reply = []
         goal_turn = False
         try:
-            for ev in agent.run_agent(provider, model, key, body.messages, accounts, memory, uid, meter=meter):
+            # The conversation this turn belongs to: an action it schedules reports
+            # back into it when it runs (action_reports.py).
+            extra = {"chat_id": body.chat_id} if body.chat_id else None
+            for ev in agent.run_agent(provider, model, key, body.messages, accounts, memory, uid,
+                                      meter=meter, ctx_extra=extra):
                 if ev.get("type") == "text":
                     reply.append(ev.get("text", ""))
                 elif ev.get("type") == "tool_call" and ev.get("name") in ("autopilot_start", "autopilot_control"):
@@ -2157,6 +2162,7 @@ def rotate_admin_invite(user: dict = Depends(current_user)):
 class ChatCreate(BaseModel):
     title: str = "New chat"
     messages: list = []
+    id: str = ""          # the browser's id for a new chat, already given to what its first turn scheduled
 
 
 class ChatUpdate(BaseModel):
@@ -2185,11 +2191,22 @@ def create_chat(body: ChatCreate, user: dict = Depends(current_user)):
     suggested = chat_title.suggest(body.messages)
     if suggested:
         title = suggested
+    import action_reports
+    want = action_reports._uuid(body.id)
     with db.connect() as conn:
-        row = conn.execute(
-            "INSERT INTO chats (user_id, title, messages) VALUES (%s, %s, %s) RETURNING id, title",
-            (user["id"], title, Json(body.messages)),
-        ).fetchone()
+        row = None
+        if want:
+            # Taken (by anybody): a fresh id instead, never somebody else's chat.
+            row = conn.execute(
+                "INSERT INTO chats (id, user_id, title, messages) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (id) DO NOTHING RETURNING id, title",
+                (want, user["id"], title, Json(body.messages)),
+            ).fetchone()
+        if not row:
+            row = conn.execute(
+                "INSERT INTO chats (user_id, title, messages) VALUES (%s, %s, %s) RETURNING id, title",
+                (user["id"], title, Json(body.messages)),
+            ).fetchone()
         conn.commit()
     return {"id": str(row["id"]), "title": row["title"]}
 
@@ -2213,7 +2230,9 @@ def update_chat(chat_id: str, body: ChatUpdate, user: dict = Depends(current_use
     if body.title is not None:
         sets.append("title = %s"); params.append(body.title[:120] or "New chat")
     if body.messages is not None:
-        sets.append("messages = %s"); params.append(Json(body.messages))
+        import action_reports
+        msgs = action_reports.keep_reports(chat_id, user["id"], body.messages)
+        sets.append("messages = %s"); params.append(Json(msgs))
     if not sets:
         return {"ok": True}
     sets.append("updated_at = now()")

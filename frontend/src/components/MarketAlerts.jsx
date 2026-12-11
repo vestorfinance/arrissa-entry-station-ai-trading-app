@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Newspaper, CalendarClock, Megaphone, BarChart3, X, Volume2, VolumeX,
-         ShieldAlert, ShieldCheck } from 'lucide-react'
+         ShieldAlert, ShieldCheck, CalendarCheck } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import * as api from '../services/api.js'
 import { flagsFor, countryFlag } from '../data/flags.js'
-import { alertsChanged, onToast } from '../services/alertBus.js'
+import { alertsChanged, onToast, chatReported, onExpectAlert } from '../services/alertBus.js'
 import { ask, promptForAlert } from '../services/askAgent.js'
 import { useNavigate } from 'react-router-dom'
 
@@ -30,6 +30,13 @@ const ICON = {
   calendar_out: BarChart3,
 }
 const MARKET = new Set(Object.keys(ICON))
+// A scheduled action of yours that ran. Stored like a market alert, so it is
+// dismissed the same way, but it has nothing to analyse: it opens its chat.
+const STORED = new Set([...MARKET, 'action'])
+const chatOf = (a) => (a?.kind === 'action' && /^\/dashboard\/[\w-]+$/.test(a.url || '')
+  ? a.url.split('/').pop() : null)
+// How long after an action is due to keep looking for its notice.
+const EXPECT_MS = 90000
 
 // Browsers refuse to play audio until the page has been interacted with. Rather
 // than let the first alert fail silently, the element is primed on the first
@@ -83,7 +90,8 @@ function Flags({ alert }) {
   )
 }
 
-const iconFor = (a) => (a.kind === 'hmr' ? (a.tone === 'ok' ? ShieldCheck : ShieldAlert) : ICON[a.kind] || Megaphone)
+const iconFor = (a) => (a.kind === 'hmr' ? (a.tone === 'ok' ? ShieldCheck : ShieldAlert)
+  : a.kind === 'action' ? CalendarCheck : ICON[a.kind] || Megaphone)
 
 export default function MarketAlerts() {
   const { user } = useAuth()
@@ -124,7 +132,7 @@ export default function MarketAlerts() {
     setToasts((ts) => ts.filter((t) => t.kind !== kind))
     setOpen((o) => ({ ...o, [kind]: false }))
     clearTimeout(timers.current[kind])
-    if (MARKET.has(kind)) {
+    if (STORED.has(kind)) {
       Promise.all(keys.map((k) => api.marketAlertDismiss(k).catch(() => {}))).then(alertsChanged)
     }
   }
@@ -141,28 +149,60 @@ export default function MarketAlerts() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [])
 
+  // When something is due to run: [from, until] windows in which to look every
+  // few seconds, so its notice shows when it happens and not up to 30 s later.
+  const pollRef = useRef(null)
+  const expectRef = useRef([])
+
   useEffect(() => {
     if (!user) return
     let alive = true
+    let busy = false
 
     async function poll() {
+      if (busy) return
+      busy = true
       let r
-      try { r = await api.marketAlerts(sinceRef.current) } catch { return }
+      try { r = await api.marketAlerts(sinceRef.current) } catch { return } finally { busy = false }
       if (!alive || !r) return
       const first = !sinceRef.current
       if (r.now) sinceRef.current = r.now
+      if (first || !r.alerts?.length) return
+      // A report written into a chat: that chat, if it is open, shows it now,
+      // whether or not this tab is on screen.
+      const reported = r.alerts.filter((a) => a.kind === 'action')
+      for (const id of new Set(reported.map(chatOf).filter(Boolean))) chatReported(id)
+      if (reported.length) {
+        const now = Date.now()
+        expectRef.current = expectRef.current.filter(([from]) => from > now)
+        alertsChanged()
+      }
       // On opening the app, or in a background tab: counted on the bell, no cards.
-      if (first || document.hidden || !r.alerts?.length) return
+      if (document.hidden) return
 
       add(r.alerts)
       chime(r.alerts.some((a) => a.sound === 'alert') ? 'alert' : 'notice')
     }
+    pollRef.current = poll
 
     poll()
     const iv = setInterval(poll, POLL_MS)
-    return () => { alive = false; clearInterval(iv) }
+    return () => { alive = false; clearInterval(iv); pollRef.current = null }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, muted])
+
+  useEffect(() => {
+    const off = onExpectAlert((at) => {
+      const from = Number(at) || Date.now()
+      expectRef.current = [...expectRef.current, [from, from + EXPECT_MS]]
+    })
+    const iv = setInterval(() => {
+      const now = Date.now()
+      expectRef.current = expectRef.current.filter(([, until]) => until > now)
+      if (expectRef.current.some(([from]) => from <= now)) pollRef.current?.()
+    }, 3000)
+    return () => { off(); clearInterval(iv) }
+  }, [])
 
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), [])
 
@@ -221,6 +261,12 @@ export default function MarketAlerts() {
               )}
 
               <div className="ma-foot">
+                {kind === 'action' && top.url && (
+                  <button className="ma-link" onClick={() => {
+                    removeKind(kind)
+                    navigate(top.url)
+                  }}>{chatOf(top) ? 'Open chat' : 'Open'}</button>
+                )}
                 {MARKET.has(kind) && (
                   <button className="ma-link" onClick={() => {
                     removeKind(kind)

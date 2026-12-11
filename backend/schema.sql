@@ -184,6 +184,15 @@ ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS broker TEXT NOT NULL DEFA
 ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS trigger_on JSONB;
 ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_sched_act_watch ON scheduled_actions(status) WHERE trigger_on IS NOT NULL;
+-- Where it was set up, so its outcome is reported back there (backend/action_reports.py):
+-- {"via": "chat" | "telegram" | "api" | "app" | "goal", "chat_id", "asked"}. NULL on rows
+-- from before reporting existed, which are never reported.
+ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS origin JSONB;
+-- When its outcome was reported. Claimed before the report is written, so a restart or
+-- a second worker never reports the same run twice.
+ALTER TABLE scheduled_actions ADD COLUMN IF NOT EXISTS reported_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_sched_act_unreported ON scheduled_actions(executed_at)
+    WHERE reported_at IS NULL AND origin IS NOT NULL;
 
 -- Analysis agents: user-built flow graphs (nodes + edges) that the main chat
 -- agent can call as tools. Each node carries free text describing what it should
@@ -557,6 +566,9 @@ CREATE TABLE IF NOT EXISTS market_alerts (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()   -- when WE saw it (the watermark)
 );
 CREATE INDEX IF NOT EXISTS idx_market_alerts_created ON market_alerts(created_at DESC);
+-- A notice for ONE person, a scheduled action of theirs that ran, rather than a market
+-- happening. NULL is everyone, which is every market alert.
+ALTER TABLE market_alerts ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE CASCADE;
 
 -- Whose alert is still outstanding. The alerts themselves are global (one row
 -- per happening); what differs per person is whether THEY have seen or cleared

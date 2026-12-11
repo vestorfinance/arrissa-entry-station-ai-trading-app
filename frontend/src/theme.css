@@ -2029,6 +2029,16 @@ a.dv-card-title:hover { text-decoration: underline; }
   opacity: 0.75;
 }
 
+/* a report the app asked for when a scheduled action ran, not a reply to a message */
+.msg-report-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 /* option buttons (agent questions) */
 .msg-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .msg-option {

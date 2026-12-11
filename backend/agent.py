@@ -521,7 +521,7 @@ def _resolve_symbol(t, name):
     return name
 
 
-def _schedule_action(user_id, args):
+def _schedule_action(user_id, args, ctx=None):
     from datetime import datetime, timedelta
     action = args.get("action")
     if action not in SCHEDULABLE_ACTIONS:
@@ -539,11 +539,13 @@ def _schedule_action(user_id, args):
     except ValueError as e:
         return {"error": str(e)}
     from psycopg.types.json import Json
+    import action_reports        # where it was asked, so the outcome is reported back there
     with db.connect() as conn:
         row = conn.execute(
-            """INSERT INTO scheduled_actions (user_id, account, action, params, run_at)
-               VALUES (%s,%s,%s,%s,%s) RETURNING id, run_at""",
-            (user_id, args.get("account"), action, Json(params), when),
+            """INSERT INTO scheduled_actions (user_id, account, action, params, run_at, origin)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING id, run_at""",
+            (user_id, args.get("account"), action, Json(params), when,
+             Json(action_reports.origin_for(ctx))),
         ).fetchone()
         conn.commit()
     secs = (row["run_at"] - datetime.now(row["run_at"].tzinfo)).total_seconds()
@@ -959,13 +961,15 @@ def _execute_tool(name, args, user_id=None, ctx=None):
         if name == "remember":
             return append_memory(user_id, args.get("note", ""))
         if name == "schedule_action":
-            return _schedule_action(user_id, args)
+            return _schedule_action(user_id, args, ctx)
         if name == "watch_and_act":
             import triggers
+            import action_reports
             return triggers.create(user_id, account=args.get("account"), condition=args.get("condition"),
                                    value=args.get("value"), above=args.get("above", True),
                                    symbol=args.get("symbol"), action=args.get("action") or "close",
-                                   params=args.get("params"), expires=args.get("expires"))
+                                   params=args.get("params"), expires=args.get("expires"),
+                                   origin=action_reports.origin_for(ctx))
         if name == "analyse_chart":
             return _analyse_chart(user_id, args.get("question") or "")
         if name == "show_chart":

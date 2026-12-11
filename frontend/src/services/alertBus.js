@@ -22,3 +22,27 @@ export function onToast(fn) {
   window.addEventListener(TOAST, h)
   return () => window.removeEventListener(TOAST, h)
 }
+
+// A scheduled action reported back into a chat. MarketAlerts hears it with the
+// notice; the chat page, if that chat is open, picks the report up at once.
+const REPORT = 'entrystation:chat-report'
+
+export const chatReported = (chatId) => window.dispatchEvent(new CustomEvent(REPORT, { detail: chatId }))
+
+export function onChatReport(fn) {
+  const h = (e) => fn(e.detail)
+  window.addEventListener(REPORT, h)
+  return () => window.removeEventListener(REPORT, h)
+}
+
+// Something is due to run at `at` (ms): look for its notice often around then,
+// rather than up to half a minute late on the ordinary poll.
+const EXPECT = 'entrystation:expect-alert'
+
+export const expectAlert = (at) => window.dispatchEvent(new CustomEvent(EXPECT, { detail: at }))
+
+export function onExpectAlert(fn) {
+  const h = (e) => fn(e.detail)
+  window.addEventListener(EXPECT, h)
+  return () => window.removeEventListener(EXPECT, h)
+}

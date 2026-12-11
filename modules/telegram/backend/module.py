@@ -687,7 +687,9 @@ def _answer(user_id, chat_id, text, token):
         # chat's "act on every selected account" rule is not enforced on them.
         for ev in agent.run_agent(provider, model, key, messages, accounts,
                                   memory, user_id, meter=meter,
-                                  ctx_extra={"all_accounts_rule": False}):
+                                  ctx_extra={"all_accounts_rule": False,
+                                             # what it schedules is reported back here
+                                             "report_to": "telegram"}):
             if not isinstance(ev, dict):
                 continue
             if ev.get("type") == "text":

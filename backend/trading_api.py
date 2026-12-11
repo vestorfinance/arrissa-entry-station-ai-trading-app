@@ -1075,9 +1075,9 @@ def schedule_action(
     when = _compute_run_at(run_at, hours, minutes, seconds, when_words)
     with db.connect() as conn:
         row = conn.execute(
-            """INSERT INTO scheduled_actions (user_id, account, action, params, run_at)
-               VALUES (%s,%s,%s,%s,%s) RETURNING id, run_at, created_at""",
-            (user["user_id"], acct, action, Json(p), when),
+            """INSERT INTO scheduled_actions (user_id, account, action, params, run_at, origin)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING id, run_at, created_at""",
+            (user["user_id"], acct, action, Json(p), when, Json({"via": "api"})),
         ).fetchone()
         conn.commit()
     secs = (row["run_at"] - datetime.now(row["run_at"].tzinfo)).total_seconds()
@@ -1112,7 +1112,8 @@ def watch_action(
         raise HTTPException(400, "params must be a JSON object, e.g. {\"symbol\":\"XAUUSD\"}")
     acct = account if account is not None else int(trader().account)
     out = triggers.create(user["user_id"], account=acct, condition=condition, value=value, above=above,
-                          symbol=symbol, action=action, params=p, expires=expires)
+                          symbol=symbol, action=action, params=p, expires=expires,
+                          origin={"via": "api"})
     if out.get("error"):
         raise HTTPException(400, out["error"])
     return out
@@ -1230,6 +1231,8 @@ def start_scheduler():
     threading.Thread(target=_actions_loop, daemon=True).start()
     import triggers                       # condition watches: "close all at +$10"
     triggers.start()
+    import action_reports                 # tells the chat, Telegram and the bell when they ran
+    action_reports.start()
 
 
 

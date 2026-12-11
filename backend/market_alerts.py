@@ -197,6 +197,18 @@ def _calendar_alerts():
               country=CCY_COUNTRY.get(ccy), sound="alert")
 
 
+def notify_user(user_id, key, kind, title, body, *, symbols=None, url=None, sound="notice"):
+    """A notice for ONE person, through the same cards and bell as market alerts.
+    Its `key` must be unique to what happened; a second call with it does nothing."""
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO market_alerts (key, kind, title, body, at, symbols, url, sound, user_id) "
+            "VALUES (%s,%s,%s,%s,now(),%s,%s,%s,%s) ON CONFLICT (key) DO NOTHING",
+            (key[:200], kind, (title or "")[:300], (body or "")[:1200],
+             json.dumps(list(symbols or [])), url, sound, user_id))
+        conn.commit()
+
+
 def run_once() -> dict:
     """One pass over every source. A source that fails must not stop the others."""
     got = {}
@@ -217,13 +229,21 @@ def run_once() -> dict:
     return got
 
 
-def since(iso=None, limit=30) -> dict:
+def since(iso=None, limit=30, user_id=None) -> dict:
     """Alerts newer than `iso`. The client's own watermark, not a server cursor.
 
     Returned newest-last so a client can toast them in the order they happened,
     and `now` comes back for the client to send next time, a clock read on the
-    client would drift against the database's."""
+    client would drift against the database's.
+
+    Market alerts are everyone's; a notice with a `user_id` is only that
+    person's. No user given: market alerts only, never somebody else's notice."""
     args, where = [], []
+    if user_id:
+        where.append("(user_id IS NULL OR user_id = %s)")
+        args.append(user_id)
+    else:
+        where.append("user_id IS NULL")
     at = _parse(iso)
     if at:
         where.append("created_at > %s")
@@ -302,8 +322,9 @@ def feed(user_id, limit=40) -> dict:
             "       a.symbols, a.url, a.sound, a.created_at "
             "FROM market_alerts a "
             "LEFT JOIN market_alert_reads r ON r.key = a.key AND r.user_id = %s "
-            "WHERE r.key IS NULL "
-            "ORDER BY a.created_at DESC LIMIT %s", (user_id, max(1, min(limit, 100)))).fetchall()
+            "WHERE r.key IS NULL AND (a.user_id IS NULL OR a.user_id = %s) "
+            "ORDER BY a.created_at DESC LIMIT %s",
+            (user_id, user_id, max(1, min(limit, 100)))).fetchall()
         seen = conn.execute("SELECT seen_at FROM market_alert_seen WHERE user_id = %s",
                             (user_id,)).fetchone()
         watermark = seen["seen_at"] if seen else None
@@ -345,6 +366,7 @@ def dismiss(user_id, key=None) -> dict:
         else:
             conn.execute(
                 "INSERT INTO market_alert_reads (user_id, key) "
-                "SELECT %s, key FROM market_alerts ON CONFLICT DO NOTHING", (user_id,))
+                "SELECT %s, key FROM market_alerts WHERE user_id IS NULL OR user_id = %s "
+                "ON CONFLICT DO NOTHING", (user_id, user_id))
         conn.commit()
     return {"ok": True}

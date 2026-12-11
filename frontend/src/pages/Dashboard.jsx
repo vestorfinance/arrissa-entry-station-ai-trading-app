@@ -20,6 +20,7 @@ import { useActiveAccount, setActiveAccount } from '../services/activeAccount.js
 import * as api from '../services/api.js'
 import { capture as captureChart, onAnalysed } from '../components/chartRegistry.js'
 import { takePending, onAsk } from '../services/askAgent.js'
+import { onChatReport, expectAlert } from '../services/alertBus.js'
 import BrokerLogo from '../components/BrokerLogo.jsx'
 
 marked.setOptions({ breaks: true, gfm: true })
@@ -153,6 +154,9 @@ export default function Dashboard() {
   const activeIdRef = useRef(activeId)  // freshest activeId for async persistence
   const messagesRef = useRef(messages)  // freshest history for building the working copy
   const pendingRef = useRef(null)       // a send pressed before the model list arrived
+  const draftIdRef = useRef(null)       // a new chat's id, before its first save
+  const busyRef = useRef(false)         // a turn is streaming (read from listeners)
+  const waitingReports = useRef([])     // reports that arrived mid-turn, added when it ends
 
   useEffect(() => { activeIdRef.current = activeId }, [activeId])
 
@@ -208,11 +212,43 @@ export default function Dashboard() {
   useEffect(() => {
     if (loadedRef.current === activeId) return
     loadedRef.current = activeId
-    if (!activeId) { setMessages([]); return }
+    if (!activeId) { setMessages([]); draftIdRef.current = null; return }
     api.getChat(activeId)
       .then((c) => setMessages(c.messages || []))
       .catch(() => { navigate('/dashboard', { replace: true }) })   // gone/invalid → new chat
   }, [activeId, navigate])
+
+  // The id this conversation goes by. A new chat is only saved after its first
+  // reply, but what that first turn schedules must know where to report back,
+  // so it gets its id here and keeps it when it is saved.
+  function chatKey() {
+    if (activeIdRef.current) return activeIdRef.current
+    if (!draftIdRef.current) draftIdRef.current = newChatId()
+    return draftIdRef.current
+  }
+
+  // Reports that came in while a turn was streaming go after it.
+  function withReports(msgs) {
+    const have = new Set(msgs.map((m) => m.id).filter(Boolean))
+    const add = waitingReports.current.filter((m) => !have.has(m.id))
+    waitingReports.current = []
+    return add.length ? [...msgs, ...add] : msgs
+  }
+
+  // A scheduled action from this chat ran and the assistant wrote what happened
+  // into it on the server. Shown at once if this chat is open; otherwise it is
+  // simply there next time the chat is opened.
+  useEffect(() => onChatReport(async (cid) => {
+    if (!cid || cid !== activeIdRef.current) return
+    let c
+    try { c = await api.getChat(cid) } catch { return }
+    if (cid !== activeIdRef.current) return
+    const have = new Set([...messagesRef.current, ...waitingReports.current].map((m) => m.id).filter(Boolean))
+    const fresh = (c.messages || []).filter((m) => m && m.report && m.id && !have.has(m.id))
+    if (!fresh.length) return
+    if (busyRef.current) { waitingReports.current.push(...fresh); return }
+    setMessages([...messagesRef.current, ...fresh])
+  }), [])
 
   // save the finished conversation (explicit, not an effect, so no races)
   async function persist(msgs) {
@@ -222,7 +258,8 @@ export default function Dashboard() {
       } else {
         const first = msgs.find((m) => m.role === 'user')
         const title = (first?.text || 'New chat').slice(0, 48)
-        const c = await api.createChat(title, msgs)
+        const c = await api.createChat(title, msgs, draftIdRef.current)
+        draftIdRef.current = null
         loadedRef.current = c.id
         activeIdRef.current = c.id
         setActiveId(c.id)
@@ -247,6 +284,7 @@ export default function Dashboard() {
     render()
     setInput('')
     setBusy(true)
+    busyRef.current = true
 
     // If a chart is on screen, photograph it before the question goes out, so
     // "analyse this chart" has the chart, their drawings included, to analyse.
@@ -274,7 +312,7 @@ export default function Dashboard() {
     abortRef.current = controller
     try {
       await api.agentChat(
-        { model, messages: apiMessages, accounts: chatAccounts },
+        { model, messages: apiMessages, accounts: chatAccounts, chat_id: chatKey() },
         onEvent,
         controller.signal,
       )
@@ -288,11 +326,17 @@ export default function Dashboard() {
       }
     } finally {
       assistant.done = true
-      const finalMsgs = [...base, userMsg, { ...assistant, actions: assistant.actions.slice() }]
+      busyRef.current = false
+      const finalMsgs = withReports([...base, userMsg, { ...assistant, actions: assistant.actions.slice() }])
       setMessages(finalMsgs)
       setBusy(false)
       abortRef.current = null
       persist(finalMsgs)
+      // Something set to run later: look for its report around then.
+      for (const a of assistant.actions || []) {
+        const at = a.name === 'schedule_action' && a.result?.run_at ? Date.parse(a.result.run_at) : NaN
+        if (!Number.isNaN(at)) expectAlert(at)
+      }
       billingChanged()   // credits were spent → refresh the meter
       if ((assistant.actions || []).some((a) => String(a.name).startsWith('autopilot_'))) {
         window.dispatchEvent(new Event('goals-changed'))
@@ -807,6 +851,17 @@ function TradeCard({ trade, onPlace }) {
   )
 }
 
+// An id for a chat that is not saved yet. randomUUID only exists on https or
+// localhost, and a Community box is often reached over plain http.
+function newChatId() {
+  try { if (window.crypto?.randomUUID) return window.crypto.randomUUID() } catch { /* not a secure page */ }
+  const b = window.crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
 function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt }) {
   if (m.role === 'user') {
     return (
@@ -833,6 +888,9 @@ function Message({ m, busy, onOption, onRetry, onGoalAsk, goalTick, onGoalPrompt
         <EntryBot size={30} headOnly busy={busy} mood={busy ? undefined : readMood(body, trades)} />
       </div>
       <div className="msg-main">
+      {m.report && (
+        <div className="msg-report-tag"><Clock size={12} strokeWidth={2} /> Scheduled action report</div>
+      )}
       <Activity m={m} busy={busy} hasBody={!!body} />
 
       {charts.map((c, i) => <TradeChart key={`${c.symbol}-${c.timeframe}-${i}`} spec={c} />)}
