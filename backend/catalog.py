@@ -691,7 +691,7 @@ def _collect_loop():
             with db.connect() as conn:
                 row = conn.execute(
                     "SELECT count(*) AS n FROM store_claims WHERE collected_at IS NULL "
-                    "AND created_at > now() - interval %s", (f"{CLAIM_GIVE_UP_AFTER} seconds",)
+                    "AND created_at > now() - make_interval(secs => %s)", (CLAIM_GIVE_UP_AFTER,)
                 ).fetchone()
             if row and row["n"]:
                 collect_once()

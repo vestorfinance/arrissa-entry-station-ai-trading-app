@@ -236,6 +236,15 @@ export default function Modules() {
     return () => { dead = true }
   }, [claim])
 
+  // Buy used to fail in silence: the blank tab closed and the error went nowhere,
+  // so a buyer saw the screen blink and nothing else. Whatever stops it is said.
+  const buy = (url) => {
+    setErr(null)
+    openCheckout(url).catch((e) => setErr(
+      `Could not open checkout: ${e.message || 'no answer from this server'}. `
+      + 'Please try again, and if it keeps happening, update EntryStation.'))
+  }
+
   async function act(id, fn, confirmText) {
     if (confirmText && !await confirmDialog({ title: 'Are you sure?', message: confirmText,
                                               confirm: 'Continue', danger: true })) return
@@ -454,7 +463,7 @@ export default function Modules() {
           if (!missing.length) return null
           return (
             <a className="mod-allaccess" href="#" onClick={(e) => {
-              e.preventDefault(); openCheckout(all.purchase_url)
+              e.preventDefault(); buy(all.purchase_url)
             }}>
               <span className="mod-allaccess-icon"><Sparkles size={20} strokeWidth={1.8} /></span>
               <span className="mod-allaccess-main">
@@ -501,7 +510,7 @@ export default function Modules() {
               </div>
               <div className="mod-grid">
                 {items.map((m) => (
-                  <ModuleCard key={m.id} m={m} busy={busy === m.id} act={act}
+                  <ModuleCard key={m.id} m={m} busy={busy === m.id} act={act} buy={buy}
                               nameOf={nameOf} billing={data?.billing} />
                 ))}
               </div>
@@ -522,7 +531,7 @@ export default function Modules() {
   )
 }
 
-function ModuleCard({ m, busy, act, nameOf, billing }) {
+function ModuleCard({ m, busy, act, buy, nameOf, billing }) {
   const Icon = moduleIcon(m.icon)
   const installed = m.installed
   const on = installed && m.enabled
@@ -568,7 +577,7 @@ function ModuleCard({ m, busy, act, nameOf, billing }) {
           {/* One primary action: the single next thing that makes sense here. */}
           {!m.owned && (
             <button className="btn btn--primary btn--sm"
-                    onClick={() => openCheckout(m.purchase_url)}>
+                    onClick={() => buy(m.purchase_url)}>
               <ShoppingCart size={14} strokeWidth={2} />
               {m.included_with ? `Buy ${nameOf(m.included_with)}` : 'Buy'}
             </button>

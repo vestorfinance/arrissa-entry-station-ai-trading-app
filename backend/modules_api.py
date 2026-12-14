@@ -141,7 +141,10 @@ def buy_link(body: BuyLinkBody, request: Request, user=Depends(require_admin)):
     """
     import catalog
     import instance as _instance
-    inst = _instance.instance_id() or ""
+    # ident(), the name this box claims with everywhere else. This called
+    # instance_id(), which never existed: every Buy press since 6 Dec 2026 was a
+    # 500, the blank checkout tab closed at once, and buyers saw the screen blink.
+    inst = _instance.ident() or ""
     if not inst:
         raise HTTPException(400, "This instance has no id yet.")
     back = str(request.headers.get("referer") or "").strip()
