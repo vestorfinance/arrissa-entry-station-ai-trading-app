@@ -551,7 +551,7 @@ export const enableModule = (id) => req(`/modules/${id}/enable`, { method: 'POST
 export const disableModule = (id) => req(`/modules/${id}/disable`, { method: 'POST' })
 export const removeModule = (id) => req(`/modules/${id}`, { method: 'DELETE' })
 export const updateModule = (id) => req(`/modules/${id}/update`, { method: 'POST' })
-export const moduleUpdates = () => req('/modules/updates')
+export const moduleUpdates = (fresh = false) => req(`/modules/updates${fresh ? '?fresh=true' : ''}`)
 export const notifications = () => req('/notifications')
 export const moduleInstance = () => req('/modules/instance')
 export const updateAll = () => req('/modules/update-all', { method: 'POST' })

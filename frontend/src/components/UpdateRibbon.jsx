@@ -24,6 +24,12 @@ import * as api from '../services/api.js'
 // nothing: it is there when they look up.
 
 const DISMISSED = 'entrystation:update-dismissed'
+// The one copy of the core update command (the ribbon and Settings both show it).
+export const UPDATE_CMD = 'cd ~/entrystation && git pull && docker compose up -d --build'
+// Settings' Check for updates button hands its answer over with this event, so
+// the ribbon appears at once, even for a version that was dismissed before:
+// asking on purpose is the opposite of dismissing.
+export const UPDATES_EVENT = 'entrystation:updates-checked'
 const EVERY_MS = 10 * 60 * 1000
 const MIN_GAP_MS = 2 * 60 * 1000
 
@@ -59,16 +65,28 @@ export default function UpdateRibbon() {
         })
         .catch(() => {})   // the store being unreachable is not worth a banner
     }
+    const onChecked = (e) => {
+      const u = e.detail
+      if (!live || !u) return
+      if (!u.count) { shown = ''; setInfo(null); return }
+      const stamp = `${u.core?.latest || ''}|${(u.modules || []).map((m) => m.id + m.to).join(',')}`
+      try { if (localStorage.getItem(DISMISSED) === stamp) localStorage.removeItem(DISMISSED) } catch { /* private mode */ }
+      shown = stamp
+      setDone(null)
+      setInfo({ ...u, stamp })
+    }
     check()
     const t = setInterval(check, EVERY_MS)
     const onShow = () => { if (document.visibilityState === 'visible') check() }
     document.addEventListener('visibilitychange', onShow)
     window.addEventListener('focus', onShow)
+    window.addEventListener(UPDATES_EVENT, onChecked)
     return () => {
       live = false
       clearInterval(t)
       document.removeEventListener('visibilitychange', onShow)
       window.removeEventListener('focus', onShow)
+      window.removeEventListener(UPDATES_EVENT, onChecked)
     }
   }, [])
 
@@ -99,7 +117,7 @@ export default function UpdateRibbon() {
     setDone(`${ok} of ${mods.length} updated. They apply when the app restarts.`)
   }
 
-  const cmd = 'cd ~/entrystation && git pull && docker compose up -d --build'
+  const cmd = UPDATE_CMD
 
   return (
     <div className="upd-ribbon">

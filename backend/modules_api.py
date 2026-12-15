@@ -390,7 +390,7 @@ def update_all(user=Depends(require_admin)):
 
 
 @router.get("/updates")
-def updates(user=Depends(_current_user)):
+def updates(fresh: bool = False, user=Depends(_current_user)):
     """Everything with a newer version waiting, in one answer.
 
     One call so the UI can badge a count without asking about each module, and
@@ -400,7 +400,9 @@ def updates(user=Depends(_current_user)):
     # A minute, not five. This is the endpoint behind the ribbon, and somebody
     # told there is a new version refreshes the page, which, against a
     # five-minute cache, shows them the same answer that sent them looking.
-    view = catalog.view(max_age=60)
+    # `fresh` is the Check for updates button in Settings: somebody asking on
+    # purpose wants the store's answer now, not one from a minute ago.
+    view = catalog.view(max_age=0 if fresh else 60)
     rows = [m for m in view["modules"] if m.get("update_available")]
     core = view.get("core") or {}
     return {
@@ -413,6 +415,9 @@ def updates(user=Depends(_current_user)):
         # available" either way; this is the difference between a button
         # somebody has to find and a fix that lands by itself.
         "auto": _auto_on(),
+        # Why the store could not be asked, so "up to date" is never claimed
+        # when the answer is really "could not check".
+        "error": view.get("error"),
         "modules": [{"id": m["id"], "name": m["name"],
                      "from": m.get("installed_version"), "to": m.get("version"),
                      "can_update": m.get("can_update", False),

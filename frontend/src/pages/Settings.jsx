@@ -11,6 +11,7 @@ import { useBilling } from '../services/billing.js'
 import * as api from '../services/api.js'
 import { useCapabilities } from '../services/capabilities.js'
 import Loader from '../components/Loader.jsx'
+import { UPDATE_CMD, UPDATES_EVENT } from '../components/UpdateRibbon.jsx'
 
 export default function Settings() {
   return (
@@ -19,6 +20,7 @@ export default function Settings() {
         <Appearance />
         <AnalysisModelPicker />
         <InstanceSettings />
+        <Updates />
         <DeveloperMode />
         <ChangePassword />
         <ApiKeys />
@@ -166,6 +168,100 @@ function InstanceSettings() {
                   }}>
             Build the watch list now
           </button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ── updates ────────────────────────────────────────────────────────────────────
+// A button for "is there a new version?", asked on purpose. The ribbon asks on
+// its own every ten minutes; this is for the person who wants to know now.
+// Self-hosted only: on the hosted app there is nothing for the user to update.
+function Updates() {
+  const caps = useCapabilities()
+  const [u, setU] = useState(null)          // the last answer
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const [checkedAt, setCheckedAt] = useState(null)
+  const [copied, setCopied] = useState(false)
+
+  const selfHosted = caps && caps.edition === 'community'
+  // The version on show from the start; the store's own answer waits for the button.
+  useEffect(() => { if (selfHosted) api.moduleUpdates().then(setU).catch(() => {}) }, [selfHosted])
+  if (!selfHosted) return null
+
+  async function check() {
+    setBusy(true); setErr(null)
+    try {
+      const r = await api.moduleUpdates(true)
+      setU(r)
+      setCheckedAt(new Date())
+      if (r.error && !r.core?.latest) setErr(`Could not reach the update server: ${r.error}`)
+      else window.dispatchEvent(new CustomEvent(UPDATES_EVENT, { detail: r }))
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+
+  const core = u?.core || {}
+  const mods = u?.modules || []
+  const upToDate = checkedAt && !err && !core.update_available && mods.length === 0
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <RefreshCw size={18} strokeWidth={1.75} />
+        <div>
+          <h2 className="card-title">Updates</h2>
+          <p className="card-sub">
+            {core.version ? <>You are on version <strong>{core.version}</strong>. </> : null}
+            The app also checks by itself every ten minutes.
+          </p>
+        </div>
+      </div>
+      <div className="card-body">
+        {err && <div className="alert alert--danger">{err}</div>}
+        {upToDate && (
+          <div className="alert alert--ok">
+            <Check size={14} strokeWidth={2} /> You are up to date{core.version ? ` (${core.version})` : ''}.
+          </div>
+        )}
+
+        {checkedAt && core.update_available && (
+          <>
+            <p className="card-sub">
+              Version <strong>{core.latest}</strong> is available. Run this on the machine that runs
+              EntryStation, then reload this page:
+            </p>
+            <div className="code-block" style={{ margin: '8px 0 4px' }}>
+              <span className="code-text">{UPDATE_CMD}</span>
+              <button className="btn btn--ghost btn--sm" type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(UPDATE_CMD).then(() => setCopied(true))
+                        setTimeout(() => setCopied(false), 1800)
+                      }}>
+                {copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
+              </button>
+            </div>
+          </>
+        )}
+
+        {checkedAt && mods.length > 0 && (
+          <p className="card-sub" style={{ marginTop: 10 }}>
+            {mods.length} module update{mods.length === 1 ? '' : 's'}: {mods.map((m) => `${m.name} ${m.to}`).join(', ')}.{' '}
+            <Link to="/modules">Open Modules</Link>
+          </p>
+        )}
+
+        <div className="guide-actions">
+          <button className="btn btn--primary" disabled={busy} onClick={check}>
+            <RefreshCw size={15} strokeWidth={2} className={busy ? 'sched-spin' : ''} />
+            {busy ? 'Checking…' : 'Check for updates'}
+          </button>
+          {checkedAt && (
+            <span className="card-sub" style={{ alignSelf: 'center' }}>
+              Checked at {checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
         </div>
       </div>
     </section>
