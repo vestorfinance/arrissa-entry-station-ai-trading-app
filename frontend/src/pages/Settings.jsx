@@ -177,7 +177,8 @@ function InstanceSettings() {
 // ── updates ────────────────────────────────────────────────────────────────────
 // A button for "is there a new version?", asked on purpose. The ribbon asks on
 // its own every ten minutes; this is for the person who wants to know now.
-// Self-hosted only: on the hosted app there is nothing for the user to update.
+// Self-hosted installs, and the owner on the hosted app (who looked for it there
+// and found nothing): an ordinary hosted user has nothing they could update.
 function Updates() {
   const caps = useCapabilities()
   const [u, setU] = useState(null)          // the last answer
@@ -186,10 +187,10 @@ function Updates() {
   const [checkedAt, setCheckedAt] = useState(null)
   const [copied, setCopied] = useState(false)
 
-  const selfHosted = caps && caps.edition === 'community'
+  const shown = !!caps && (caps.edition === 'community' || !!caps.owner)
   // The version on show from the start; the store's own answer waits for the button.
-  useEffect(() => { if (selfHosted) api.moduleUpdates().then(setU).catch(() => {}) }, [selfHosted])
-  if (!selfHosted) return null
+  useEffect(() => { if (shown) api.moduleUpdates().then(setU).catch(() => {}) }, [shown])
+  if (!shown) return null
 
   async function check() {
     setBusy(true); setErr(null)
