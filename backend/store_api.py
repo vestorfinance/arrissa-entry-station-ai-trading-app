@@ -515,6 +515,12 @@ def _priced(product: str):
     return (None, [])
 
 
+# The name on the payment page ("You are paying for ...") where the owner wants
+# it to say more than the catalogue name. Checkout only: the Module Store, the
+# cards and the licences keep the catalogue name.
+CHECKOUT_NAMES = {"mt5-gateway": "MT5 Gateway Data and API Module"}
+
+
 def _display_name(product: str) -> str:
     """The product's name as a person would recognise it.
 
@@ -523,6 +529,8 @@ def _display_name(product: str) -> str:
     It is never forwarded to the payment provider. Falls back to the id, because
     an unrecognised id is still better on a receipt than nothing.
     """
+    if product in CHECKOUT_NAMES:
+        return CHECKOUT_NAMES[product]
     for m in _store.catalog():
         if m.get("id") == product:
             return m.get("name") or product
