@@ -17,11 +17,15 @@ import * as api from '../services/api.js'
 // the honest button is the command, copyable, rather than an action that half
 // works and leaves an instance in a state nobody can describe.
 //
-// It asks once per session, not on a timer. An update is not urgent enough to
-// poll for, and a banner that appears while somebody is mid-sentence is worse
-// than one they meet on their next visit.
+// It asks when the page opens, again every ten minutes, and whenever the tab
+// comes back into view (never more than once in two minutes). It used to ask
+// once per page load, and people who keep the app open for days and never
+// refresh it never saw an update at all. A ribbon at the top interrupts
+// nothing: it is there when they look up.
 
 const DISMISSED = 'entrystation:update-dismissed'
+const EVERY_MS = 10 * 60 * 1000
+const MIN_GAP_MS = 2 * 60 * 1000
 
 export default function UpdateRibbon() {
   const [info, setInfo] = useState(null)
@@ -30,17 +34,42 @@ export default function UpdateRibbon() {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    api.moduleUpdates()
-      .then((u) => {
-        if (!u?.count) return
-        // Dismissal is remembered against WHAT was dismissed, so a newer
-        // version says so again rather than being silenced for ever by one
-        // click on an older one.
-        const stamp = `${u.core?.latest || ''}|${(u.modules || []).map((m) => m.id + m.to).join(',')}`
-        if (localStorage.getItem(DISMISSED) === stamp) return
-        setInfo({ ...u, stamp })
-      })
-      .catch(() => {})   // the store being unreachable is not worth a banner
+    let live = true
+    let last = 0
+    let shown = ''          // the stamp on screen, so a repeat answer changes nothing
+    const check = () => {
+      if (document.hidden) return
+      const now = Date.now()
+      if (now - last < MIN_GAP_MS) return
+      last = now
+      api.moduleUpdates()
+        .then((u) => {
+          if (!live) return
+          // Nothing waiting any more (it was installed): the ribbon goes.
+          if (!u?.count) { shown = ''; setInfo(null); return }
+          // Dismissal is remembered against WHAT was dismissed, so a newer
+          // version says so again rather than being silenced for ever by one
+          // click on an older one.
+          const stamp = `${u.core?.latest || ''}|${(u.modules || []).map((m) => m.id + m.to).join(',')}`
+          if (localStorage.getItem(DISMISSED) === stamp) { shown = ''; setInfo(null); return }
+          if (stamp === shown) return
+          shown = stamp
+          setDone(null)
+          setInfo({ ...u, stamp })
+        })
+        .catch(() => {})   // the store being unreachable is not worth a banner
+    }
+    check()
+    const t = setInterval(check, EVERY_MS)
+    const onShow = () => { if (document.visibilityState === 'visible') check() }
+    document.addEventListener('visibilitychange', onShow)
+    window.addEventListener('focus', onShow)
+    return () => {
+      live = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('focus', onShow)
+    }
   }, [])
 
   if (!info) return null
