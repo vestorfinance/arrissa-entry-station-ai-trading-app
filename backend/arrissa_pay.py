@@ -112,12 +112,20 @@ def _call(method: str, path: str, payload=None, extra_headers=None):
 
 def create_intent(*, app_reference, amount_zar, kind, email, return_url,
                   interval=None, idempotency_key=None,
-                  description=None, product_code=None) -> dict:
+                  description=None, product_code=None, amount_usd=None) -> dict:
     """Ask for a payment and get back the URL to send the customer to.
 
     `amount_zar` is in whole Rand, as the rest of this codebase holds prices; the
     pay service works in cents, so the one conversion lives here. Rounding is
     explicit because a rounding bug in this function is a wrong charge.
+
+    `amount_usd`, when given, is the original hard-currency price. Arrissa Pay
+    offers Payoneer as the primary method and collects THIS amount in US dollars,
+    while Paystack still collects `amount_zar` in Rand. The dollar figure is the
+    canonical catalogue price (prices here are quoted in USD and converted to ZAR
+    for the local card rail), so Payoneer charges what the product actually costs
+    rather than a figure that drifts with the exchange rate. Omit it and only the
+    Rand method is offered.
     """
     amount_minor = int(round(float(amount_zar) * 100))
     # `description` and `product_code` are for Arrissa Pay's own records and its
@@ -133,6 +141,13 @@ def create_intent(*, app_reference, amount_zar, kind, email, return_url,
         "customer_email": email,
         "return_url": return_url,
     }
+    if amount_usd is not None:
+        # In cents, same as amount_minor. Guarded here so a zero or negative
+        # price never reaches the pay service as a "valid" Payoneer amount.
+        usd_minor = int(round(float(amount_usd) * 100))
+        if usd_minor > 0:
+            payload["payoneer_amount_minor"] = usd_minor
+            payload["payoneer_currency"] = "USD"
     if description:
         payload["description"] = str(description)[:200]
     if product_code:

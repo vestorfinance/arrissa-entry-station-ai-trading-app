@@ -1808,6 +1808,9 @@ def billing_checkout(body: CheckoutBody, user: dict = Depends(current_user)):
             intent = arrissa_pay.create_intent(
                 app_reference=tx["reference"],
                 amount_zar=tx["amount_zar"],
+                # The original dollar price, so Arrissa Pay can offer Payoneer
+                # (primary) in USD alongside the Rand card rail.
+                amount_usd=tx.get("amount_usd"),
                 kind=tx["kind"],
                 interval=tx.get("interval"),
                 email=user["email"],

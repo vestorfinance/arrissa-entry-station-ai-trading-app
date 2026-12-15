@@ -1090,6 +1090,10 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
             intent = arrissa_pay.create_intent(
                 app_reference=ref,
                 amount_zar=zar,
+                # `usd` is the catalogue price; Payoneer collects it in dollars
+                # while Paystack collects `zar`. The store quotes annual licences,
+                # so this is the yearly figure, matching `zar`.
+                amount_usd=usd,
                 kind="subscription",          # the catalogue quotes /yr: it renews
                 interval="annually",
                 email=email.lower().strip(),

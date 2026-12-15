@@ -437,12 +437,16 @@ def checkout(user_id, *, plan=None, pack=None, interval="monthly"):
             raise ValueError("Unknown plan")
         p = PLANS[plan]
         amount_zar = p["price_zar_annual"] * 12 if interval == "annual" else p["price_zar"]
+        # The dollar price Payoneer collects. Annual is the per-month USD rate
+        # times twelve, matching how amount_zar is built from the annual rate.
+        amount_usd = p["price_annual_usd"] * 12 if interval == "annual" else p["price_usd"]
         kind, credits = "subscription", p["credits"]
     elif pack:
         if pack not in CREDIT_PACKS:
             raise ValueError("Unknown credit pack")
         pk = CREDIT_PACKS[pack]
         amount_zar, kind, credits, interval = pk["price_zar"], "topup", pk["credits"], None
+        amount_usd = pk["price_usd"]
     else:
         raise ValueError("Nothing to check out")
 
@@ -456,7 +460,8 @@ def checkout(user_id, *, plan=None, pack=None, interval="monthly"):
         )
         conn.commit()
     return {"reference": ref, "kind": kind, "plan": plan, "pack": pack,
-            "interval": interval, "amount_zar": int(amount_zar), "credits": credits}
+            "interval": interval, "amount_zar": int(amount_zar),
+            "amount_usd": int(amount_usd), "credits": credits}
 
 
 def apply_success(user_id, reference, paystack_ids=None):
