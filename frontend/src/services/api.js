@@ -18,7 +18,23 @@ function apiError(data, status) {
     return [...new Set(msgs)].join(' ')
   }
   if (typeof d === 'string') return d
-  return (data && data.message) || `Request failed (${status})`
+  if (data && data.message) return data.message
+  if (status === 502 || status === 503 || status === 504)
+    return `The server did not answer (${status}). It may be starting or updating, try again in a minute.`
+  if (status >= 500) return `The server ran into a problem (${status}). Try again; if it keeps happening, its log says why.`
+  return `Request failed (${status})`
+}
+
+// A server crash answers in plain text ("Internal Server Error") and a proxy in HTML. Parsed
+// as JSON, that surfaced as the browser's own "JSON.parse: unexpected character at line 1
+// column 1", which tells nobody anything. The status says more.
+async function readBody(res) {
+  const text = await res.text()
+  if (!text) return null
+  try { return JSON.parse(text) } catch {
+    if (!res.ok) return null
+    throw new Error('The server sent an answer the app could not read. Try again.')
+  }
 }
 
 // The app's own sign-in has run out (a token lasts 7 days) or the user is gone.
@@ -51,8 +67,7 @@ async function req(path, opts = {}) {
       ...(opts.headers || {}),
     },
   })
-  const text = await res.text()
-  const data = text ? JSON.parse(text) : null
+  const data = await readBody(res)
   if (!res.ok) {
     checkSession(res, data, token)
     throw new Error(apiError(data, res.status))
@@ -74,8 +89,7 @@ async function reqForm(path, formData, opts = {}) {
     },
     body: formData,
   })
-  const text = await res.text()
-  const data = text ? JSON.parse(text) : null
+  const data = await readBody(res)
   if (!res.ok) {
     checkSession(res, data, token)
     throw new Error(apiError(data, res.status))

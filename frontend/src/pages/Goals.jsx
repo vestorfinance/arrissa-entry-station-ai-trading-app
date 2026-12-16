@@ -495,14 +495,23 @@ function Intake({ onDone, onCancel }) {
 const STYLE_OPTIONS = [{ value: 'scalp', label: 'Scalping' }, { value: 'intraday', label: 'Intraday' },
                        { value: 'swing', label: 'Swing' }, { value: 'position', label: 'Position' }]
 
+// "all", "everything", "all instruments": no list, which is what an empty list already means.
+// The server reads the same words (autopilot_plan._EVERYTHING); this only keeps the chips honest.
+const EVERYTHING = /^(?:trade\s+)?(?:all|any|anything|everything|every)(?:\s+(?:of\s+them|instruments?|symbols?|markets?|assets?|available|tradable|tradeable))*$|^whatever(?:\s+is)?(?:\s+moving)?$/i
+const isBan = (s) => /^(?:no|not|never|avoid|except|without)\s/i.test(s)
+
 /** What a goal trades, one chip each. An empty list means whatever is moving. */
 function InstrumentsField({ value, onChange }) {
   const items = String(value || '').split(',').map((s) => s.trim()).filter(Boolean)
   const [typed, setTyped] = useState('')
   const add = () => {
-    const more = typed.split(',').map((s) => s.trim()).filter(Boolean)
+    const more = typed.split(',').map((s) => s.trim().replace(/[.!]+$/, '')).filter(Boolean)
     if (!more.length) return
-    onChange([...new Set([...items, ...more])].join(', '))
+    const all = more.some((s) => EVERYTHING.test(s))
+    // Everything drops the list it had; a ban typed beside it ("all, no crypto") still stands.
+    const kept = all ? items.filter(isBan) : items
+    const added = more.filter((s) => !EVERYTHING.test(s) && (!all || isBan(s)))
+    onChange([...new Set([...kept, ...added])].join(', '))
     setTyped('')
   }
   return (
@@ -517,7 +526,7 @@ function InstrumentsField({ value, onChange }) {
         ))
         : <span className="goal-instrument goal-instrument--any">Whatever is moving</span>}
       <span className="goal-instrument-add">
-        <input value={typed} placeholder="Add: gold, EURUSD, forex" aria-label="Add an instrument"
+        <input value={typed} placeholder="Add: gold, EURUSD, forex, or all" aria-label="Add an instrument"
                onChange={(e) => setTyped(e.target.value)}
                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
         <button type="button" className="btn btn--ghost btn--sm" disabled={!typed.trim()} onClick={add}>Add</button>

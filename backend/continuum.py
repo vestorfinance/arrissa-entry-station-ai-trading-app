@@ -356,11 +356,14 @@ def _crypto_allowed(instruments) -> bool:
     """Do the client's instruments let a goal trade crypto? "all" does; so does naming a coin."""
     import re
     import market_hours
-    s = str(instruments or "").strip().lower()
-    if s in ("", "all", "anything", "everything", "any"):
+    import autopilot_plan as planner
+    s = planner.everything_read(str(instruments or "").strip().lower()).lower()
+    if not s:
         return True
     if re.search(r"\b(no|not|except|without|exclude|excluding)\b[^,;.]*\b(crypto|coins?|bitcoin|btc)", s):
         return False
+    if planner.means_everything(s):        # "all instruments", "everything but gold"
+        return True
     if re.search(r"crypto|coins?\b|bitcoin|ethereum", s):
         return True
     return any(w.upper().startswith(p) for w in re.findall(r"[a-z]+", s)

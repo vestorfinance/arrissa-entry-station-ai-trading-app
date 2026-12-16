@@ -341,7 +341,7 @@ export default function GoalActivateModal({ ask, onClose, onDone, onChanged }) {
                     </label>
                   </div>
                   <div className="goal-fields">
-                    {field('instruments', 'Trades', { wide: true, placeholder: 'Whatever is moving, or BTCUSD, gold, no crypto' })}
+                    {field('instruments', 'Trades', { wide: true, placeholder: 'All, or BTCUSD, gold, no crypto' })}
                     {field('horizon', 'Period', { placeholder: 'today, 3 days, this week',
                                                   hint: <em>Until {whenText(d.ends)}</em> })}
                     <div className="goal-field">

@@ -334,6 +334,9 @@ def apply_limits(plan, changes, equity) -> tuple:
                "trading_style": "style", "add_instrument": "add_instruments",
                "remove_instrument": "remove_instruments", "instruments_allow": "instruments"}
     changes = {aliases.get(k, k): v for k, v in (changes or {}).items()}
+    for k in ("instruments", "add_instruments", "remove_instruments"):
+        if isinstance(changes.get(k), (list, tuple)):     # ["ALL"] read as text was "['ALL']"
+            changes[k] = ", ".join(str(x) for x in changes[k])
     known = {"target", "max_loss", "daily_loss", "risk_per_trade_pct", "max_positions", "style",
              "approval_mode", "updates", "instruments", "add_instruments", "remove_instruments", "horizon"}
     for k in changes:
@@ -385,23 +388,28 @@ def apply_limits(plan, changes, equity) -> tuple:
     # How much it may do without asking, and where it reports. It takes effect on the next
     # trade: the guard reads this from the plan each time.
     if "instruments" in changes:
-        raw = str(changes["instruments"] or "").strip()
-        anything = raw.lower() in ("", "any", "anything", "all", "everything", "whatever is moving")
-        cons = parse_constraints("" if anything else raw)
-        unread = [] if anything else unread_instruments(raw)
+        raw = everything_read(str(changes["instruments"] or "").strip())
+        # "all" anywhere in the list means no list; a ban named beside it ("all, no crypto") stays.
+        anything = not raw.strip() or means_everything(raw)
+        cons = parse_constraints(raw)
+        unread = unread_instruments(raw)
         if unread:
-            errors.append(f"Could not read {', '.join(unread)} as instruments. Try BTCUSD, gold and silver, or no crypto.")
+            errors.append(f"Could not read {', '.join(unread)} as instruments. Try all, BTCUSD, gold and silver, or no crypto.")
         else:
-            h["instruments_allow"] = [s.upper() for s in cons.get("allow") or []]
+            h["instruments_allow"] = [] if anything else [s.upper() for s in cons.get("allow") or []]
             h["instruments_deny"] = [s.upper() for s in cons.get("deny") or []]
-            h["allow_classes"], h["deny_classes"] = cons.get("allow_classes") or [], cons.get("deny_classes") or []
+            h["allow_classes"] = [] if anything else cons.get("allow_classes") or []
+            h["deny_classes"] = cons.get("deny_classes") or []
     if "add_instruments" in changes:
-        raw = str(changes["add_instruments"] or "").strip()
+        raw = everything_read(str(changes["add_instruments"] or "").strip())
         cons = parse_constraints(raw)
         unread = unread_instruments(raw) if raw else ["nothing"]
         if unread:
-            errors.append(f"Could not read {', '.join(unread)} as instruments. Try BTCUSD, gold or forex.")
+            errors.append(f"Could not read {', '.join(unread)} as instruments. Try all, BTCUSD, gold or forex.")
         else:
+            if means_everything(raw):
+                # Adding everything is dropping the list.
+                h["instruments_allow"], h["allow_classes"] = [], []
             # On a goal that trades anything there is no list to add to, so only a ban can lift.
             if h.get("instruments_allow") or h.get("allow_classes"):
                 h["instruments_allow"] = sorted({*(h.get("instruments_allow") or []), *cons["allow"]})
@@ -416,6 +424,8 @@ def apply_limits(plan, changes, equity) -> tuple:
         unread = unread_instruments(raw) if raw else ["nothing"]
         if unread:
             errors.append(f"Could not read {', '.join(unread)} as instruments. Try BTCUSD, gold or forex.")
+        elif means_everything(raw):
+            errors.append("That would leave it nothing to trade. Say what it should trade instead.")
         elif h.get("instruments_allow") or h.get("allow_classes"):
             allow = [s for s in h.get("instruments_allow") or [] if s not in syms]
             kept = [c for c in h.get("allow_classes") or [] if c not in classes]
@@ -470,11 +480,40 @@ def apply_limits(plan, changes, equity) -> tuple:
     return plan, errors
 
 
+# "all", "everything", "all instruments", "any market": no list at all, which is what an
+# empty list already means. Read word by word they named no instrument, so "all" was
+# refused as one it could not find, and "gold, all" could not be saved either.
+_EVERYTHING = re.compile(
+    r"^(?:trade\s+|on\s+)?(?:all|any|anything|everything|every)"
+    r"(?:\s+(?:of\s+them|instruments?|symbols?|markets?|assets?|tickers?|available|tradable|tradeable|"
+    r"you\s+can|it\s+can|there\s+is))*$"
+    r"|^whatever(?:\s+is)?(?:\s+moving)?$|^no\s+limits?$|^unlimited$|^anything\s+goes$",
+    re.I)
+# "everything but gold" is a ban on gold, not a request for it.
+_EVERYTHING_BUT = re.compile(
+    r"\b(?:all|everything|anything|any)\b(?:\s+(?:instruments?|symbols?|markets?|assets?))?\s+"
+    r"(?:but|except(?:\s+for)?|apart\s+from|other\s+than|besides|excluding)\s+", re.I)
+
+
+def _list_parts(raw) -> list:
+    return [p.strip(" .!") for p in re.split(r"[,;\n]|\band\b", str(raw or ""), flags=re.I) if p.strip(" .!")]
+
+
+def everything_read(raw) -> str:
+    """'everything but gold' -> 'all, no gold', so the rest of the reading needs no new rules."""
+    return _EVERYTHING_BUT.sub("all, no ", str(raw or ""))
+
+
+def means_everything(raw) -> bool:
+    """Does the list let it trade anything? Bans named alongside still stand."""
+    return any(_EVERYTHING.match(p) for p in _list_parts(everything_read(raw)))
+
+
 def unread_instruments(raw) -> list:
     """The parts of a list that name no instrument. `parse_constraints` keeps what it knows and
     drops the rest, which is right for a sentence and wrong for a list somebody just typed:
     "BTCUSD, banana" would quietly lose the banana, and a typo with it."""
-    parts = [p.strip() for p in re.split(r"[,;\n]|\band\b", str(raw or ""), flags=re.I) if p.strip()]
+    parts = [p for p in _list_parts(everything_read(raw)) if not _EVERYTHING.match(p)]
     keys = ("allow", "deny", "allow_classes", "deny_classes")
     return [p for p in parts if not any(parse_constraints(p).get(k) for k in keys)]
 
@@ -677,7 +716,24 @@ def read_account(user_id, account=None) -> dict:
     out["read_at"] = datetime.now(timezone.utc).isoformat()
     if errors:
         out["errors"] = errors
-    return out
+    # The snapshot is stored on the draft as JSON. A saved risk rule brings its row's
+    # user_id (UUID) and updated_at (datetime), and a broker can hand back a Decimal:
+    # plain json.dumps refused them, the INSERT raised, and anyone with their own risk
+    # rules saw "JSON.parse: unexpected character" on every account they picked.
+    return json.loads(json.dumps(out, default=_json_safe))
+
+
+def _json_safe(v):
+    from decimal import Decimal
+    if isinstance(v, Decimal):
+        return float(v)
+    if hasattr(v, "isoformat"):
+        return v.isoformat()
+    if isinstance(v, (bytes, bytearray)):
+        return v.decode("utf-8", "replace")
+    if isinstance(v, (set, frozenset, tuple)):
+        return list(v)
+    return str(v)
 
 
 def _is_real(snapshot, account) -> bool:
