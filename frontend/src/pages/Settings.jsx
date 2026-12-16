@@ -220,6 +220,22 @@ function Updates() {
         </div>
       </div>
       <div className="card-body">
+        {caps.edition === 'community' && (
+          <ol className="guide-steps" style={{ margin: '0 0 14px', gap: 10 }}>
+            <li>
+              <strong>Check</strong>
+              <p>Press Check for updates, or wait for the ribbon at the top of the app.</p>
+            </li>
+            <li>
+              <strong>Run the command</strong>
+              <p>Copy it and run it in a terminal on the computer that runs EntryStation.</p>
+            </li>
+            <li>
+              <strong>Wait a few minutes</strong>
+              <p>The app rebuilds and starts again. Open tabs move to the new version by themselves when you come back to them.</p>
+            </li>
+          </ol>
+        )}
         {err && <div className="alert alert--danger">{err}</div>}
         {upToDate && (
           <div className="alert alert--ok">
