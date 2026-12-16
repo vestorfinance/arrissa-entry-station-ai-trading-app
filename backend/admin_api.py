@@ -138,7 +138,7 @@ def system_health(user=Depends(require_console)):
     # source whose module is not installed instead of failing to render at all.
     import registry
     sources = []
-    for name in ("sentiment", "fedwatch", "calendar", "news", "bonds", "truth"):
+    for name in ("sentiment", "fedwatch", "calendar", "news", "bonds", "truth", "central_banks"):
         mod = registry.get(name)
         if mod is not None:
             sources.append((name, mod))
@@ -150,7 +150,8 @@ def system_health(user=Depends(require_console)):
             # and was rendered as "no pull" for a fetcher that had never missed
             # one. Reading the module's own word beats making it wrong.
             last = next((st[k] for k in ("last_fetch_at", "last_poll_at", "last_listing_at",
-                                         "last_run_at", "last_seen_at") if st.get(k)), None)
+                                         "last_run_at", "last_seen_at", "last_confirmed_at")
+                         if st.get(k)), None)
             a = st.get("age_seconds")
             if a is None:
                 a = age_of(last)

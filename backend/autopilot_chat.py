@@ -180,6 +180,12 @@ def _call(fn, *a, **kw):
         raise _Err(str(e.detail))
 
 
+def _reads(phrase: str) -> str:
+    """What the trader reads, naming the optional sources installed here (Central Banks)."""
+    import autopilot_brief
+    return autopilot_brief.with_optional(phrase, "Fed Watch, yields")
+
+
 def _now():
     return datetime.now(timezone.utc)
 
@@ -905,7 +911,9 @@ def prompt_block(user_id) -> str:
     return (
         "\n\nAUTOPILOT: this platform's autonomous trader. A goal is given an account, what success "
         "is, the most it may lose and a period, and then trades on its own, inside limits enforced "
-        "in code, until it ends. It reads news, the calendar, Fed Watch, yields, sentiment and the "
+        "in code, until it ends. "
+        + _reads("It reads news, the calendar, Fed Watch, yields, sentiment and the ")
+        + 
         "user's analysis agents before every trade, and writes a journal of what it did and why."
         f"\nThe time now is {now:%A %Y-%m-%d %H:%M} UTC."
         + goals +

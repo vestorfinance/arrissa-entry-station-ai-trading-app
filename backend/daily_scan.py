@@ -210,6 +210,15 @@ def _macro(symbols):
                             "current_target_rate_bps": f.get("current_target_rate_bps")}
     except Exception as e:
         out["fed_error"] = str(e)[:160]
+    # Central bank pricing and the rate divergence of the pairs being scanned. A paid
+    # module: where it is not installed the key is simply absent, not an error.
+    import registry
+    banks = registry.get("central_banks")
+    if banks is not None:
+        try:
+            out["central_banks"] = banks.digest(",".join(symbols or []))
+        except Exception as e:
+            out["central_banks_error"] = str(e)[:160]
     return out
 
 

@@ -196,6 +196,47 @@ def sentiment(uid, symbols=()) -> dict:
     return {"retail_crowd": crowd}
 
 
+def central_banks(uid, symbols=()) -> dict:
+    """What the market prices for the next decision of each central bank, and the rate
+    divergence of the pairs on the screen: how the gap between a pair's two banks is
+    priced to change. A paid module, so on most installs it is simply absent."""
+    args = {"view": "digest"}
+    if symbols:
+        args["symbol"] = ",".join(str(s) for s in symbols)
+    out = _tool("central_banks", args, uid)
+    bad = _problem(out)
+    if bad:
+        return {"unavailable": bad}
+    return {"next_decisions": out.get("next_decisions") or [],
+            "pair_divergence": out.get("divergence") or [], "read": out.get("read")}
+
+
+# Sources a paid module adds. Each is read, listed and named in the prompts only where
+# its module is installed: an install that never bought it should not see "Central
+# Banks: not installed" among its feeds as though something had broken, and the model
+# should not be told about data it cannot have.
+OPTIONAL_SOURCES = (("central_banks", "Central Banks", "central bank pricing and each pair's "
+                                                       "rate divergence"),)
+
+
+def optional_sources() -> list:
+    """The optional sources installed here: (key, name, phrase)."""
+    try:
+        import registry
+        return [o for o in OPTIONAL_SOURCES if registry.has_tool(o[0])]
+    except Exception:
+        return []
+
+
+def with_optional(phrase: str, anchor: str) -> str:
+    """`phrase` with the installed optional sources named after `anchor` (which must
+    appear in it), so a list of what the trader reads stays true on every install."""
+    extra = [o[2] for o in optional_sources()]
+    if not extra or anchor not in phrase:
+        return phrase
+    return phrase.replace(anchor, f"{anchor}, {', '.join(extra)}", 1)
+
+
 def watch_list() -> dict:
     """The day's system watch list, and the daily market scan where it ran."""
     out = {}
@@ -303,10 +344,19 @@ SOURCE_NAMES = (("news", "News"), ("calendar", "Calendar"), ("fed_watch", "Fed W
                 ("yields", "Yields"), ("truth_social", "Truth Social"), ("sentiment", "Sentiment"))
 
 
+def _optional(uid, symbols=()) -> dict:
+    out = {}
+    for key, _name, _phrase in optional_sources():
+        if key == "central_banks":
+            out[key] = central_banks(uid, symbols)
+    return out
+
+
 def market(goal, symbols=()) -> dict:
     uid = goal["user_id"]
     out = {"news": news(uid), "truth_social": truth(uid), "calendar": calendar(uid),
            "fed_watch": fed(uid), "yields": yields(uid), "sentiment": sentiment(uid, symbols)}
+    out.update(_optional(uid, symbols))
     out.update(watch_list())
     return out
 
@@ -315,7 +365,7 @@ def source_status(intel) -> list:
     """What it could actually read, for the client to see. "It uses all the data" should
     be checkable, and a dead feed should be visible instead of silently missing."""
     rows = []
-    for key, name in SOURCE_NAMES:
+    for key, name in SOURCE_NAMES + tuple((o[0], o[1]) for o in optional_sources()):
         bad = (intel.get(key) or {}).get("unavailable")
         rows.append({"name": name, "ok": not bad, "note": bad})
     return rows
@@ -327,7 +377,8 @@ def sources_now(goal) -> list:
     101 days ago)" until the trader next sat down. Cached like every read here."""
     uid = goal["user_id"]
     return source_status({"news": news(uid), "truth_social": truth(uid), "calendar": calendar(uid),
-                          "fed_watch": fed(uid), "yields": yields(uid), "sentiment": sentiment(uid)})
+                          "fed_watch": fed(uid), "yields": yields(uid), "sentiment": sentiment(uid),
+                          **_optional(uid)})
 
 
 def since_last_sitting(goal, since) -> dict:

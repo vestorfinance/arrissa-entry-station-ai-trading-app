@@ -753,6 +753,12 @@ def _is_real(snapshot, account) -> bool:
     return True
 
 
+def _sources(phrase: str) -> str:
+    """What the trader reads, naming the optional sources installed here (Central Banks)."""
+    import autopilot_brief
+    return autopilot_brief.with_optional(phrase, "Fed Watch, yields")
+
+
 def build(user_id, answers, snapshot, account=None) -> dict:
     """Turn five answers plus what we read into a contract.
 
@@ -938,8 +944,8 @@ def describe(plan) -> str:
         + (f", {h.get('max_concurrent_positions')} positions at once" if h.get("max_concurrent_positions") else "")
         + ", and every one carries a stop.",
         f"**How I work.** {so.get('style')} style. Every decision is mine, made on all the data here: "
-        f"news, the calendar, Fed Watch, yields, positioning, political posts and your analysis "
-        f"agents. A trade needs a read across those, not just a chart. Break-even, trailing and "
+        + _sources("news, the calendar, Fed Watch, yields, positioning, political posts and your analysis ")
+        + f"agents. A trade needs a read across those, not just a chart. Break-even, trailing and "
         f"exits are my judgment on each trade, not a fixed rule. A cheap check watches between "
         f"sittings, so {'credits go' if _metered() else 'model calls go'} on real decisions.",
         ("**Trades you already have.** I run these too."

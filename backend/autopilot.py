@@ -1324,6 +1324,10 @@ GETTING BETTER
 If the plan has no steps, write them with update_plan after reading the market: what you will trade today and why, what would make you take a trade, what would stop you. Reasons and levels, not schedules."""
 
 
+# Where an installed optional source (Central Banks) is named in the list of what
+# `market_intel` holds. Checked by tests/test_central_banks_everywhere.py.
+INTEL_ANCHOR = "Fed Watch and how its odds have moved, yields"
+
 GLANCE_SYSTEM = """You are a professional trader running a client's account, glancing at your screens between proper sittings. A sitting, with all your data and tools, costs the client about thirty times what this glance does. Decide whether you need one now.
 
 Sit down when there is a decision to make or something worth reading: price has reached a level you said you were waiting for or a setup has formed that you could take now, a position needs attention, news or a release changes something, an instrument is moving that matters and you hold no current read on it, or you are flat with no reads and time left to trade. Time left is what matters most: the less there is, the less you can afford to miss.
@@ -1658,7 +1662,8 @@ def tier2(goal, verdict):
     # done, a quarter of what a typical sitting cost, for nothing.
     for ev in agent.run_agent(provider, model, key, [{"role": "user", "content": prompt}],
                               [], memory="", user_id=uid, meter=meter, tools=tools,
-                              system=TIER2_SYSTEM, ctx_extra=ctx_extra, agent_map=agent_map,
+                              system=brief.with_optional(TIER2_SYSTEM, INTEL_ANCHOR),
+                              ctx_extra=ctx_extra, agent_map=agent_map,
                               max_turns=MAX_ROUNDS, stop_after={"set_view"}, result_limit=RESULT_LIMIT):
         if ev.get("type") == "text":
             text.append(ev["text"])
