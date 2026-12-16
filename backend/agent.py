@@ -1694,6 +1694,135 @@ def run_anthropic(api_key, model, messages, accounts, memory="", user_id=None, m
     yield {"type": "done"}
 
 
+# ── OpenAI models that take tools only through the Responses API ───────────────
+# Newer OpenAI reasoning models (the GPT-5.6 family, GPT-6.x Sol and Astra) answer a
+# Chat Completions request that carries function tools with 400 "Function tools with
+# reasoning_effort are not supported for <model> in /v1/chat/completions. To use
+# function tools, use /v1/responses or set reasoning_effort to 'none'", and some of
+# them refuse 'none' too. So a model that says so is moved to the Responses API for
+# the rest of this process; every other model and provider stays on Chat Completions.
+# Calls without tools are unaffected and stay where they are.
+_RESPONSES_ONLY: set = set()
+
+
+def _needs_responses(err) -> bool:
+    m = str(err)
+    return "/v1/responses" in m or "Function tools with reasoning_effort are not supported" in m
+
+
+def _responses_content(content):
+    if not isinstance(content, list):
+        return str(content or "")
+    out = []
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        kind = part.get("type")
+        if kind in ("text", "input_text"):
+            out.append({"type": "input_text", "text": part.get("text") or ""})
+        elif kind == "image_url":
+            img = part.get("image_url")
+            url = img.get("url") if isinstance(img, dict) else img
+            if url:
+                out.append({"type": "input_image", "image_url": url})
+    return out
+
+
+def _responses_input(convo) -> tuple:
+    """Chat Completions messages as (instructions, Responses input items)."""
+    instructions, items = None, []
+    for m in convo:
+        role = m.get("role")
+        if role == "system":
+            instructions = (instructions + "\n\n" if instructions else "") + str(m.get("content") or "")
+        elif role == "tool":
+            items.append({"type": "function_call_output", "call_id": m.get("tool_call_id"),
+                          "output": str(m.get("content") or "")})
+        elif role == "assistant":
+            if m.get("content"):
+                items.append({"role": "assistant", "content": str(m["content"])})
+            for tc in m.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                items.append({"type": "function_call", "call_id": tc.get("id"),
+                              "name": fn.get("name"), "arguments": fn.get("arguments") or "{}"})
+        elif role in ("user", "developer"):
+            items.append({"role": role, "content": _responses_content(m.get("content"))})
+    return instructions, items
+
+
+def _run_openai_responses(client, model, convo, tools, ctx, user_id, max_turns,
+                          stop_after=None, result_limit=None):
+    """The same tool loop as run_openai, over the Responses API.
+
+    Everything the model produced (its reasoning items included) goes back into the
+    next turn's input, as OpenAI's function-calling guide does it, so a reasoning
+    model keeps its train of thought across tool calls. Tools stay non-strict, as
+    they are on Chat Completions: Responses would otherwise try to make them strict."""
+    import analysis_agent
+    instructions, items = _responses_input(convo)
+    rtools = [{"type": "function", "name": t["name"], "description": t["description"],
+               "parameters": t["input_schema"], "strict": False} for t in tools]
+    for _ in range(max_turns):
+        stream = client.responses.create(model=model, instructions=instructions, input=items,
+                                         tools=rtools, stream=True)
+        text, calls, final = "", [], None
+        for ev in stream:
+            kind = getattr(ev, "type", "")
+            if kind == "response.output_text.delta":
+                text += ev.delta or ""
+                if ev.delta:
+                    yield {"type": "text", "text": ev.delta}
+            elif kind == "response.output_item.done" and getattr(ev.item, "type", "") == "function_call":
+                calls.append(ev.item)
+            elif kind in ("response.completed", "response.incomplete"):
+                final = ev.response
+            elif kind == "response.failed":
+                err = getattr(ev.response, "error", None)
+                raise RuntimeError(getattr(err, "message", None) or "the model failed to answer")
+            elif kind == "error":
+                raise RuntimeError(getattr(ev, "message", None) or "the model failed to answer")
+        usage = getattr(final, "usage", None)
+        if usage:
+            try:
+                details = getattr(usage, "input_tokens_details", None)
+                analysis_agent._accum_usage(ctx, model, getattr(usage, "input_tokens", 0),
+                                            getattr(usage, "output_tokens", 0),
+                                            getattr(details, "cached_tokens", 0) or 0)
+            except Exception:
+                pass
+        if final is not None and getattr(final, "output", None):
+            items += list(final.output)
+        else:
+            if text:
+                items.append({"role": "assistant", "content": text})
+            items += calls
+        if not calls:
+            nudge = _coverage_nudge(ctx)
+            if nudge:
+                items.append({"role": "user", "content": nudge})
+                yield {"type": "text", "text": "\n\n"}
+                continue
+            yield {"type": "done"}
+            return
+        parsed = []
+        for c in calls:
+            try:
+                args = json.loads(c.arguments or "{}")
+            except Exception:
+                args = {}
+            parsed.append((c.call_id, c.name, args))
+            yield {"type": "tool_call", "id": c.call_id, "name": c.name, "input": args}
+        results = _run_batch(parsed, user_id, ctx, stop_after)
+        for (cid, nm, _) in parsed:
+            yield {"type": "tool_result", "id": cid, "name": nm, "result": results[cid]}
+            items.append({"type": "function_call_output", "call_id": cid,
+                          "output": _result_text(results[cid], result_limit)})
+        if stop_after and any(nm in stop_after for (_, nm, _) in parsed) and not _went_wrong(results):
+            yield {"type": "done"}
+            return
+    yield {"type": "done"}
+
+
 def run_openai(api_key, model, messages, accounts, base_url=None, memory="", user_id=None,
                provider="openai", meter=None, tools=None, system=None, ctx_extra=None,
                agent_map=None, max_turns=12, stop_after=None, result_limit=None):
@@ -1717,9 +1846,22 @@ def run_openai(api_key, model, messages, accounts, base_url=None, memory="", use
     convo = [{"role": "system",
               "content": system or system_prompt(accounts, memory, agent_tools, user_id)}] \
         + list(messages)
-    for _ in range(max_turns):
-        stream = client.chat.completions.create(model=model, messages=convo, tools=oai_tools,
-                                                stream=True, stream_options={"include_usage": True})
+    for turn in range(max_turns):
+        if provider == "openai" and model in _RESPONSES_ONLY:
+            yield from _run_openai_responses(client, model, convo, tools, ctx, user_id,
+                                             max_turns - turn, stop_after, result_limit)
+            return
+        try:
+            stream = client.chat.completions.create(model=model, messages=convo, tools=oai_tools,
+                                                    stream=True, stream_options={"include_usage": True})
+        except Exception as e:
+            # Refused before a word was streamed, so moving this turn over loses nothing.
+            if provider == "openai" and _needs_responses(e):
+                _RESPONSES_ONLY.add(model)
+                yield from _run_openai_responses(client, model, convo, tools, ctx, user_id,
+                                                 max_turns - turn, stop_after, result_limit)
+                return
+            raise
         text = ""
         tool_calls = {}
         usage = None
