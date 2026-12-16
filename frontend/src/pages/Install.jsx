@@ -275,6 +275,16 @@ EOF`,
 
 const TROUBLE = [
   {
+    q: 'I forgot my password',
+    a: 'A self-hosted installation sends no reset emails, so the password is reset on the computer '
+       + 'that runs EntryStation. Run this in a terminal there. It asks for the new password twice '
+       + 'and hides it as you type; nothing else about the account changes.',
+    code: 'cd ~/entrystation\ndocker compose exec app python backend/reset_password.py',
+    after: 'On Windows, go to the folder first (cd $env:USERPROFILE\\entrystation in PowerShell, '
+         + 'cd /d "%USERPROFILE%\\entrystation" in Command Prompt), then run the same docker compose '
+         + 'line. If the installation has more than one account, it lists them and asks which email.',
+  },
+  {
     q: 'docker: command not found',
     a: 'Docker Desktop is installed but not running, or the terminal was open before you '
        + 'installed it. Start Docker Desktop, wait for the whale to stop animating, then close '
