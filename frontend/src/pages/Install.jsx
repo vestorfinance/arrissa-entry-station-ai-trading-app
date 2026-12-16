@@ -282,7 +282,7 @@ const TROUBLE = [
     code: 'cd ~/entrystation\ndocker compose exec app python backend/reset_password.py',
     after: 'On Windows, go to the folder first (cd $env:USERPROFILE\\entrystation in PowerShell, '
          + 'cd /d "%USERPROFILE%\\entrystation" in Command Prompt), then run the same docker compose '
-         + 'line. If the installation has more than one account, it lists them and asks which email.',
+         + 'line.',
   },
   {
     q: 'docker: command not found',

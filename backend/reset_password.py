@@ -1,14 +1,16 @@
-"""Set a new password for an account on this installation, from the computer it runs on.
+"""Set a new password for this installation's account, from the computer it runs on.
 
 A self-hosted installation sends no "forgot password" email, so someone who lost
 theirs was locked out of their own app. Whoever can run commands on that computer
 already holds its database and its keys, so this opens no new way in.
 
+A self-hosted installation has ONE account, its owner's, so there is nothing to
+choose: this resets that one. Anything else is refused and nothing is changed.
+
 The password is asked for twice and hidden as it is typed: it never appears on
 screen, in the terminal's history or as an argument another process could read.
 
     docker compose exec app python backend/reset_password.py
-    docker compose exec app python backend/reset_password.py you@example.com
 """
 from __future__ import annotations
 
@@ -19,19 +21,6 @@ import auth
 import db
 
 MIN_LENGTH = 8          # the same rule as signing up and changing it in Settings
-
-
-def _choose(users, asked: str):
-    if asked:
-        return next((u for u in users if u["email"].lower() == asked.strip().lower()), None)
-    if len(users) == 1:
-        print(f"Account: {users[0]['email']}")
-        return users[0]
-    print("Accounts on this installation:")
-    for u in users:
-        print(f"  {u['email']}")
-    typed = input("Which email? ").strip().lower()
-    return next((u for u in users if u["email"].lower() == typed), None)
 
 
 def _new_password():
@@ -47,16 +36,22 @@ def _new_password():
     return None
 
 
-def main(argv) -> int:
+def main() -> int:
+    import edition
+    if edition.multi_tenant():
+        print("This is for a self-hosted installation, which has one account. Nothing was changed.")
+        return 1
     with db.connect() as conn:
-        users = conn.execute("SELECT id, email FROM users ORDER BY created_at").fetchall()
+        users = conn.execute("SELECT id, email FROM users LIMIT 2").fetchall()
     if not users:
         print("There is no account on this installation yet. Open the app in your browser to create one.")
         return 1
-    user = _choose(users, argv[1] if len(argv) > 1 else "")
-    if not user:
-        print("There is no account with that email here. Nothing was changed.")
+    if len(users) > 1:
+        print("This installation holds more than one account, and a self-hosted installation has "
+              "only one. Nothing was changed.")
         return 1
+    user = users[0]
+    print(f"Account: {user['email']}")
     pw = _new_password()
     if pw is None:
         print("Nothing was changed.")
@@ -71,7 +66,7 @@ def main(argv) -> int:
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv))
+        sys.exit(main())
     except (KeyboardInterrupt, EOFError):
         print("\nStopped. Nothing was changed.")
         sys.exit(1)

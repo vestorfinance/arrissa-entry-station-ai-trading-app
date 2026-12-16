@@ -975,6 +975,14 @@ def signup_complete(body: SignupComplete):
             connects.append((bid, p, fn(body.model_dump())))
 
     with db.connect() as conn:
+        if edition.multi_tenant() is False:
+            # ONE account on a single-user installation. The check at the top ran before
+            # the broker's precheck, which takes seconds, so two sign-ups finishing
+            # together could both pass it and both be created. Take turns here and
+            # look again, in the transaction that writes the account.
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('signup:single-user', 0))")
+            if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+                raise HTTPException(403, _signup_refusal())
         row = conn.execute(
             """INSERT INTO users (email, password_hash, first_name, last_name, phone, country,
                                   terms_accepted_at, terms_version)
