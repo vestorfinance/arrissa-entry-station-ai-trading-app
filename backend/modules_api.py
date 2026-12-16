@@ -307,7 +307,7 @@ def update_module(module_id: str, user=Depends(require_admin)):
 
     The schema comes with it. `_run_schema` is gated on the module's VERSION, so
     a release that ships new tables applies them on the way in, once."""
-    import catalog, store, versions
+    import catalog, versions
 
     # A FRESH look, not the five-minute cache. Pressing Update is somebody
     # saying "now", and deciding from a cached catalogue is how the button
@@ -322,9 +322,14 @@ def update_module(module_id: str, user=Depends(require_admin)):
         raise HTTPException(409,
             f"{module_id} is already at {row.get('installed_version')}; "
             f"the store offers {row.get('version') or 'nothing newer'}")
-    ok, why = store.can_update(catalog.licence_key(), module_id)
-    if not ok:
-        raise HTTPException(402, why)
+    # The store's answer, carried on the row it just sent (catalog._update_gate).
+    # This asked `store.can_update`, which reads store_licences, and on an instance
+    # that table is its own and always empty: every paid update was refused with
+    # "not covered by this licence" while the card offered the button. The download
+    # is refused by the store itself if the key does not cover it.
+    if not row.get("can_update", True):
+        raise HTTPException(402, row.get("update_blocked")
+                            or f"{module_id} is not on this installation's licence.")
 
     before = row.get("installed_version")
     with tempfile.TemporaryDirectory() as tmp:
