@@ -341,7 +341,7 @@ def _update_gate(module_id: str, offered: bool, row: dict = None) -> dict:
     the same fact from the machine that actually knows it."""
     if not offered:
         return {"can_update": False, "update_blocked": ""}
-    if (row or {}).get("price_usd") == 0:
+    if (row or {}).get("price_usd") == 0 or is_store():
         return {"can_update": True, "update_blocked": ""}
 
     # OWNERSHIP is the store's answer, not ours.
@@ -372,6 +372,18 @@ def _update_gate(module_id: str, offered: bool, row: dict = None) -> dict:
     return {"can_update": True, "update_blocked": ""}
 
 
+def is_store() -> bool:
+    """Is this instance the store itself? The cloud edition is: entrystation.com
+    sells the modules, so every one of them, paid included, is the house's own.
+
+    It asked itself what it owned, with no licence key (it has never bought
+    anything from itself), and was told nothing: the admin's Modules page put a
+    Buy button and the Everything offer on modules that were already running
+    there. Only a self-hosted box buys; the store never does."""
+    import edition
+    return not edition.is_community()
+
+
 def view(max_age=None) -> dict:
     """The shop window: everything on offer, merged with what is installed.
 
@@ -384,10 +396,13 @@ def view(max_age=None) -> dict:
 
     offered, error = remote(max_age=max_age)
     local = {m["id"]: m for m in module_system.status()["modules"]}
+    house = is_store()
 
     rows = {}
     for m in offered:
         mid = m["id"]
+        if house:
+            m = {**m, "owned": True}
         inst = local.get(mid)
         rows[mid] = {
             **m,
@@ -553,6 +568,18 @@ def download(module_id: str, dest_dir) -> Path:
     The bytes are NOT trusted on arrival, they go through the same installer as
     a hand-uploaded ZIP, signature check and all. Downloading is a delivery
     mechanism, not a reason to skip verification."""
+    p = Path(dest_dir) / f"{module_id}.zip"
+    if is_store():
+        # The store installs its own builds from its own shelf. Asking itself
+        # over HTTP, with no licence, was refused 402 for every paid module.
+        import shutil
+        import store
+        src = store.zip_for(module_id)
+        if src is None:
+            raise FileNotFoundError(f"no published build of {module_id} in the store")
+        shutil.copyfile(src, p)
+        return p
+
     from curl_cffi import requests as creq
 
     key = licence_key()
@@ -563,7 +590,6 @@ def download(module_id: str, dest_dir) -> Path:
         raise PermissionError((r.json() or {}).get("detail")
                               or f"no licence for {module_id}")
     r.raise_for_status()
-    p = Path(dest_dir) / f"{module_id}.zip"
     p.write_bytes(r.content)
     return p
 
