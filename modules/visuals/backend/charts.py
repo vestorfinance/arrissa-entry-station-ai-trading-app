@@ -28,6 +28,12 @@ DOWN = "#ef4444"
 ENTRY = "#3b82f6"
 STOP = "#ef4444"
 TARGET = "#22c55e"
+# Indicator lines, handed out in order; never the candles' own green and red.
+PALETTE = ("#f59e0b", "#3b82f6", "#a855f7", "#06b6d4", "#ec4899", "#eab308", "#14b8a6",
+           "#f97316", "#8b5cf6", "#84cc16")
+LEVEL = "#3a3a3a"
+PANE_H = 112          # each indicator with its own scale gets a strip this tall
+MAX_PANES = 5
 
 
 def _num(v, dp):
@@ -83,13 +89,245 @@ def _time_label(t) -> str:
         return str(t)[:16]
 
 
+# ── indicators drawn on a chart ────────────────────────────────────────────────
+# The chart knows shapes, not indicators: whoever computed them (the Indicators
+# module) says which shape each one is. So a new indicator never needs this file.
+def chart_height(height, layers) -> int:
+    """The canvas a chart needs: its own height plus a strip per lower pane."""
+    return int(height + len(((layers or {}).get("panes") or [])[:MAX_PANES]) * PANE_H)
+
+
+def _align(vals, n) -> list:
+    vals = list(vals or [])[-n:]
+    return [None] * (n - len(vals)) + vals
+
+
+def _last_of(vals):
+    return next((v for v in reversed(vals or []) if v is not None), None)
+
+
+def _fmtv(v) -> str:
+    """An indicator value on a strip: as many digits as its size needs."""
+    if v is None:
+        return ""
+    a = abs(v)
+    if a >= 10000:
+        return f"{v:,.0f}"
+    if a >= 1:
+        return f"{v:,.2f}"
+    return f"{v:.4g}"
+
+
+def _path(vals, xf, yf) -> str:
+    d, pen = [], False
+    for i, v in enumerate(vals):
+        if v is None:
+            pen = False
+            continue
+        d.append(f"{'L' if pen else 'M'}{xf(i):.1f} {yf(v):.1f}")
+        pen = True
+    return " ".join(d)
+
+
+def _runs(n, ok):
+    """Index runs [start, end] where ok(i) holds."""
+    out, start = [], None
+    for i in range(n):
+        if ok(i):
+            start = i if start is None else start
+        elif start is not None:
+            out.append((start, i - 1))
+            start = None
+    if start is not None:
+        out.append((start, n - 1))
+    return out
+
+
+def _colour(items, taken=()):
+    """A colour for each item without one, never one a fixed line already wears."""
+    free = [c for c in PALETTE if c not in set(taken)] or list(PALETTE)
+    k = 0
+    for it in items:
+        if not it.get("color"):
+            it["color"] = free[k % len(free)]
+            k += 1
+
+
+def _overlay_values(o) -> list:
+    """The prices an overlay reaches, so the scale makes room for it."""
+    kind = o.get("kind")
+    if kind == "band":
+        return [v for k in ("upper", "lower") for v in o.get(k) or [] if v is not None]
+    if kind == "cloud":
+        return [v for k in ("a", "b") for v in o.get(k) or [] if v is not None]
+    if kind in ("line", "dots", "trend"):
+        return [v for v in o.get("values") or [] if v is not None]
+    return []                     # level steps and markers never stretch the scale
+
+
+def _draw_overlay(o, n, x, y, lo, hi, step, body) -> list:
+    kind, col, parts = o.get("kind"), o.get("color") or PALETTE[0], []
+    if kind == "line":
+        vals = _align(o.get("values"), n)
+        dash = ' stroke-dasharray="5 4"' if o.get("dash") else ""
+        parts.append(f'<path d="{_path(vals, x, y)}" fill="none" stroke="{col}" stroke-width="1.5"'
+                     f'{dash} opacity="{0.7 if o.get("dash") else 0.95}"/>')
+    elif kind == "band":
+        up, low, mid = (_align(o.get(k), n) for k in ("upper", "lower", "middle"))
+        for a, b in _runs(n, lambda i: up[i] is not None and low[i] is not None):
+            pts = [f"{x(i):.1f},{y(up[i]):.1f}" for i in range(a, b + 1)]
+            pts += [f"{x(i):.1f},{y(low[i]):.1f}" for i in range(b, a - 1, -1)]
+            parts.append(f'<polygon points="{" ".join(pts)}" fill="{col}" opacity="0.07"/>')
+        for vals, extra in ((up, ""), (low, ""), (mid, ' stroke-dasharray="5 4"')):
+            parts.append(f'<path d="{_path(vals, x, y)}" fill="none" stroke="{col}" '
+                         f'stroke-width="1.2"{extra} opacity="0.9"/>')
+    elif kind == "cloud":
+        a_, b_ = _align(o.get("a"), n), _align(o.get("b"), n)
+        for i in range(n - 1):
+            if None in (a_[i], b_[i], a_[i + 1], b_[i + 1]):
+                continue
+            fill = UP if a_[i] >= b_[i] else DOWN
+            parts.append(f'<polygon points="{x(i):.1f},{y(a_[i]):.1f} {x(i + 1):.1f},{y(a_[i + 1]):.1f} '
+                         f'{x(i + 1):.1f},{y(b_[i + 1]):.1f} {x(i):.1f},{y(b_[i]):.1f}" '
+                         f'fill="{fill}" opacity="0.13"/>')
+        parts.append(f'<path d="{_path(a_, x, y)}" fill="none" stroke="{UP}" stroke-width="1" opacity="0.6"/>')
+        parts.append(f'<path d="{_path(b_, x, y)}" fill="none" stroke="{DOWN}" stroke-width="1" opacity="0.6"/>')
+    elif kind == "dots":
+        r = max(1.2, min(2.2, body / 3))
+        for i, v in enumerate(_align(o.get("values"), n)):
+            if v is not None:
+                parts.append(f'<circle cx="{x(i):.1f}" cy="{y(v):.1f}" r="{r:.1f}" fill="{col}"/>')
+    elif kind == "trend":
+        vals, dirs = _align(o.get("values"), n), _align(o.get("direction"), n)
+        for a, b in _runs(n, lambda i: vals[i] is not None and dirs[i] is not None):
+            start = a
+            for i in range(a + 1, b + 2):
+                if i > b or dirs[i] != dirs[start]:
+                    seg = [None] * start + vals[start:i] + [None] * (n - i)
+                    parts.append(f'<path d="{_path(seg, x, y)}" fill="none" '
+                                 f'stroke="{UP if dirs[start] > 0 else DOWN}" stroke-width="1.6"/>')
+                    start = i
+    elif kind == "markers":
+        for side, sign in (("up", -1), ("down", 1)):
+            for i, v in enumerate(_align(o.get(side), n)):
+                if v is None:
+                    continue
+                cx, cy = x(i), y(v)
+                tip, base = cy + sign * 4, cy + sign * 10
+                parts.append(f'<polygon points="{cx - 4:.1f},{base:.1f} {cx + 4:.1f},{base:.1f} '
+                             f'{cx:.1f},{tip:.1f}" fill="#cbd5e1" opacity="0.8"/>')
+    elif kind == "steps":
+        for key, vals in (o.get("levels") or {}).items():
+            vals = _align(vals, n)
+            runs = _runs(n, lambda i: vals[i] is not None)
+            end_x = end_y = None
+            for a, b in runs:
+                i = a
+                while i <= b:
+                    j = i
+                    while j + 1 <= b and vals[j + 1] == vals[i]:
+                        j += 1
+                    v = vals[i]
+                    if lo <= v <= hi:
+                        x0, x1 = x(i) - step / 2, x(j) + step / 2
+                        parts.append(f'<line x1="{x0:.1f}" y1="{y(v):.1f}" x2="{x1:.1f}" y2="{y(v):.1f}" '
+                                     f'stroke="#9ca3af" stroke-width="1" stroke-dasharray="4 3" opacity="0.7"/>')
+                        end_x, end_y = x1, y(v)
+                    i = j + 1
+            if end_x is not None:
+                parts.append(f'<text x="{end_x - 2:.1f}" y="{end_y - 3:.1f}" fill="#9ca3af" font-size="10" '
+                             f'text-anchor="end" font-family="Inter">{_html.escape(str(key).upper())}</text>')
+    return parts
+
+
+def _legend_text(o, dp) -> str:
+    v = _last_of(o.get("values")) if o.get("kind") in ("line", "dots", "trend") else None
+    return o.get("label", "") + (f" {_num(v, dp)}" if v is not None else "")
+
+
+def _draw_pane(p, top, n, x, body, pad_l, plot_w, width) -> list:
+    """One strip under the price: an indicator on its own scale, with its levels."""
+    layers = [dict(l) for l in p.get("layers") or []]
+    _colour([l for l in layers if l.get("kind") == "line"],
+            taken=[l["color"] for l in layers if l.get("color")])
+    inner_t, inner_b = top + 22, top + PANE_H - 8
+    vals = [v for l in layers for v in _align(l.get("values"), n) if v is not None]
+    levels = [float(v) for v in p.get("levels") or []]
+    if any(l.get("kind") == "hist" for l in layers):
+        vals.append(0.0)
+    if not vals:
+        return []
+    lo_, hi_ = min(vals + levels), max(vals + levels)
+    if hi_ == lo_:
+        hi_, lo_ = hi_ + 1, lo_ - 1
+    pad = (hi_ - lo_) * 0.06
+    lo_, hi_ = lo_ - pad, hi_ + pad
+
+    def y(v):
+        return inner_t + (hi_ - v) / (hi_ - lo_) * (inner_b - inner_t)
+
+    parts = [f'<line x1="{pad_l}" y1="{top:.1f}" x2="{pad_l + plot_w}" y2="{top:.1f}" '
+             f'stroke="{GRID}" stroke-width="1"/>']
+    for lv in levels:
+        parts.append(f'<line x1="{pad_l}" y1="{y(lv):.1f}" x2="{pad_l + plot_w}" y2="{y(lv):.1f}" '
+                     f'stroke="{LEVEL}" stroke-width="1" stroke-dasharray="4 3"/>')
+        parts.append(f'<text x="{width - 8}" y="{y(lv) + 4:.1f}" fill="{MUTED}" font-size="11" '
+                     f'text-anchor="end" font-family="Inter" font-variant-numeric="tabular-nums">'
+                     f'{_html.escape(_fmtv(lv))}</text>')
+    if not levels:
+        for v in (hi_ - pad, lo_ + pad):
+            parts.append(f'<text x="{width - 8}" y="{y(v) + 4:.1f}" fill="{MUTED}" font-size="11" '
+                         f'text-anchor="end" font-family="Inter" font-variant-numeric="tabular-nums">'
+                         f'{_html.escape(_fmtv(v))}</text>')
+    zero = y(min(max(0.0, lo_), hi_))
+    for l in layers:
+        series = _align(l.get("values"), n)
+        if l.get("kind") == "hist":
+            w = max(1.0, min(body, 14))
+            prev = None
+            for i, v in enumerate(series):
+                if v is None:
+                    prev = None
+                    continue
+                by = l.get("color_by")
+                rising = prev is None or (abs(v) >= abs(prev) if by == "slope_abs" else v >= prev)
+                col = (UP if v >= 0 else DOWN) if by == "sign" else (UP if rising else DOWN)
+                top_y, bot_y = sorted((y(v), zero))
+                parts.append(f'<rect x="{x(i) - w / 2:.1f}" y="{top_y:.1f}" width="{w:.1f}" '
+                             f'height="{max(0.8, bot_y - top_y):.1f}" fill="{col}" opacity="0.55"/>')
+                prev = v
+        else:
+            parts.append(f'<path d="{_path(series, x, y)}" fill="none" stroke="{l["color"]}" '
+                         f'stroke-width="1.4"/>')
+    # The strip's name and every line's newest value, in that line's colour.
+    tx = pad_l
+    title = str(p.get("title") or "")
+    parts.append(f'<text x="{tx}" y="{top + 15:.1f}" fill="{INK}" font-size="11.5" font-weight="600" '
+                 f'font-family="Inter">{_html.escape(title)}</text>')
+    tx += len(title) * 6.6 + 12
+    for l in layers:
+        v = _last_of(l.get("values"))
+        if v is None:
+            continue
+        name = l.get("label", "")
+        name = name[len(title) + 1:] if name.startswith(title + ".") else ("" if name == title else name)
+        txt = (f"{name} " if name else "") + _fmtv(v)
+        col = l.get("color") or ((UP if v >= 0 else DOWN) if l.get("kind") == "hist" else MUTED)
+        parts.append(f'<text x="{tx:.1f}" y="{top + 15:.1f}" fill="{col}" font-size="11.5" '
+                     f'font-family="Inter" font-variant-numeric="tabular-nums">{_html.escape(txt)}</text>')
+        tx += len(txt) * 6.6 + 12
+    return parts
+
+
 def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
-                 levels=None, width=1000, height=560) -> str:
+                 levels=None, width=1000, height=560, layers=None) -> str:
     """A candlestick chart, optionally with entry / stop / target lines drawn on.
 
     `levels` is {label: price}, the point of the picture is usually the trade,
     not the candles, so the levels are labelled ON the price axis where a trader
-    reads them."""
+    reads them. `layers` is indicators to draw, {overlays, panes} as
+    chart_layers in the Indicators module gives them; `height` then already
+    includes the panes (chart_height)."""
     rows = _rows(candles)
     if not rows:
         return card_html("Nothing to chart",
@@ -97,6 +335,15 @@ def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
 
     levels = {k: float(v) for k, v in (levels or {}).items() if v not in (None, "")}
     dp = _dp(rows[-1]["c"])
+    overlays = [dict(o) for o in ((layers or {}).get("overlays") or [])]
+    panes = list((layers or {}).get("panes") or [])[:MAX_PANES]
+    _colour([o for o in overlays if o.get("kind") in ("line", "dots", "band")],
+            taken=[o["color"] for o in overlays if o.get("color")])
+    for o in overlays:                        # what the legend swatch shows
+        if o.get("kind") == "cloud":
+            o["swatch"] = UP
+        elif o.get("kind") == "trend":
+            o["swatch"] = UP if (_last_of(o.get("direction")) or 1) > 0 else DOWN
 
     # The right margin has to FIT the widest thing that goes in it, an axis
     # price, or a level badge like "ENTRY 2,412.00". Guessing a constant is how
@@ -110,12 +357,30 @@ def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
     pad_r = int(max(axis_w + 18, badge_w + 8)) + 8
     vol_h = 62
     plot_w = width - pad_l - pad_r
-    plot_h = height - pad_t - pad_b - vol_h - 10
+    # The overlays' legend sits under the title, as many rows as it takes.
+    legend, row, used = [], [], 0
+    for o in overlays:
+        txt = _legend_text(o, dp)
+        w = 14 + len(txt) * 6.6 + 14
+        if row and used + w > width - pad_l * 2:
+            legend.append(row)
+            row, used = [], 0
+        row.append((txt, o.get("swatch") or o.get("color") or MUTED, w))
+        used += w
+    if row:
+        legend.append(row)
+    pad_t += 16 * len(legend) + (4 if legend else 0)
+    pane_block = len(panes) * PANE_H
+    plot_h = max(60, height - pad_t - pad_b - vol_h - 10 - pane_block)
 
     lo = min(r["l"] for r in rows)
     hi = max(r["h"] for r in rows)
     for p in levels.values():                 # a target off-screen is a useless chart
         lo, hi = min(lo, p), max(hi, p)
+    for o in overlays:                        # so is a moving average drawn off the edge
+        reach = _overlay_values(o)
+        if reach:
+            lo, hi = min(lo, min(reach)), max(hi, max(reach))
     span = (hi - lo) or (hi * 0.001 or 1)
     lo -= span * 0.06
     hi += span * 0.06
@@ -156,6 +421,25 @@ def candles_html(candles, *, symbol="", timeframe="", title=None, note=None,
             vh = r["v"] / vmax * vol_h
             parts.append(f'<rect x="{cx - body / 2:.1f}" y="{vol_top + vol_h - vh:.1f}" '
                          f'width="{body:.1f}" height="{vh:.1f}" fill="{col}" opacity="0.28"/>')
+
+    # indicators on the price, over the candles and under the trade
+    def x_of(i):
+        return pad_l + step * (i + 0.5)
+
+    for o in overlays:
+        parts += _draw_overlay(o, n, x_of, y, lo, hi, step, body)
+    ly0 = 62
+    for r_ in legend:
+        lx = pad_l
+        for txt, col, w in r_:
+            parts.append(f'<rect x="{lx:.1f}" y="{ly0 - 5:.1f}" width="10" height="3" rx="1.5" fill="{col}"/>')
+            parts.append(f'<text x="{lx + 14:.1f}" y="{ly0:.1f}" fill="{INK}" font-size="11.5" '
+                         f'font-family="Inter" font-variant-numeric="tabular-nums">{_html.escape(txt)}</text>')
+            lx += w
+        ly0 += 16
+    pane_top = vol_top + vol_h + 6
+    for k, pn in enumerate(panes):
+        parts += _draw_pane(pn, pane_top + k * PANE_H, n, x_of, body, pad_l, plot_w, width)
 
     # the trade, drawn over the candles
     for label, price in levels.items():

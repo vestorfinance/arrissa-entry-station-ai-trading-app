@@ -82,6 +82,11 @@
           "label": "Candles",
           "default": "120",
           "placeholder": "120"
+        },
+        {
+          "name": "indicators",
+          "label": "Indicators (Indicators module)",
+          "placeholder": "ema 20, 50, rsi 14, macd"
         }
       ],
       "submit": "Draw",
@@ -165,6 +170,12 @@
           "example": "",
           "level": "optional",
           "desc": "Rule a target line across."
+        },
+        {
+          "name": "indicators",
+          "example": "ema 20, 50, bollinger 20 2, rsi 14, macd",
+          "level": "optional",
+          "desc": "With the Indicators module installed: technical indicators drawn on the chart, in plain words, or as keys (rsi=14&ema_1=20&ema_2=50). Moving averages, bands, the Ichimoku cloud, SuperTrend, SAR, fractals and pivots go on the price with a legend of their values; RSI, MACD, Stochastic, ATR, ADX and the like get a strip under it (up to 5), and the image grows to fit. Without the module the chart is drawn without them and the reply says why."
         },
         {
           "name": "title",

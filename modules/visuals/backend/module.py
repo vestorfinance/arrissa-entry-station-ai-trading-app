@@ -25,7 +25,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 
 _HERE = Path(__file__).parent
 sys.path.insert(0, str(_HERE))
@@ -90,17 +90,52 @@ def _candles(symbol, timeframe, count, account=None):
     return data.get("candles") or [], (data.get("symbol") or symbol)
 
 
+# The chart's own settings; any other key on a chart request may be an indicator.
+CHART_KEYS = {"api_key", "symbol", "timeframe", "count", "entry", "sl", "tp", "title", "note",
+              "width", "height", "account", "indicators", "kind", "html", "full_page"}
+
+
+def _indicators():
+    """The Indicators module, when it is installed: it computes, this draws."""
+    try:
+        import registry
+        return registry.get("indicators")
+    except Exception:
+        return None
+
+
 def make_chart(user_id, *, symbol, timeframe="M15", count=120, levels=None,
-               title=None, note=None, width=1000, height=560, account=None) -> dict:
-    rows, resolved = _candles(symbol, timeframe, count, account)
+               title=None, note=None, width=1000, height=560, account=None,
+               indicators=None, params=None) -> dict:
+    """`indicators` (plain words or a list) and indicator keys in `params`
+    (rsi=14, ema_1=20) are drawn on the chart where the Indicators module is
+    installed: lines and bands on the price, oscillators in strips below."""
+    ind, layers, extra = _indicators(), None, {}
+    keys = {k: v for k, v in (params or {}).items() if str(k).lower() not in CHART_KEYS}
+    wanted = bool(indicators) or bool(keys and ind is not None and ind.wants(keys))
+    if wanted and ind is None:
+        extra["indicators_note"] = ("Indicators were asked for, but the Indicators module is not "
+                                    "installed here, so this chart shows price only.")
+    if wanted and ind is not None:
+        data = ind.for_chart(symbol, timeframe, indicators, count=count, account=account,
+                             params=keys or None)
+        rows, resolved, layers = data["candles"], data.get("symbol") or symbol, data["layers"]
+        extra["indicators"] = data["drawn"]
+        extra["indicator_values"] = data["latest"]
+        for k in ("unknown", "notes"):
+            if data.get(k):
+                extra[f"indicator_{k}"] = data[k]
+    else:
+        rows, resolved = _candles(symbol, timeframe, count, account)
+    total = charts.chart_height(height, layers)
     html = charts.candles_html(rows, symbol=resolved, timeframe=timeframe, title=title,
-                               note=note, levels=levels, width=width, height=height)
+                               note=note, levels=levels, width=width, height=total, layers=layers)
     # The chart's mark is drawn INSIDE the SVG (see charts.py), appending a
     # footer to a fixed-height canvas would only push it off the bottom.
-    png = render.html_to_png(html, width=width, height=height, scale=2)
+    png = render.html_to_png(html, width=width, height=total, scale=2)
     out = _save(user_id, png, kind="chart",
-                title=title or f"{resolved} {timeframe}", width=width, height=height)
-    return {**out, **_howto(out)}
+                title=title or f"{resolved} {timeframe}", width=width, height=total)
+    return {**out, **extra, **_howto(out)}
 
 
 def make_html(user_id, html, *, title=None, width=760, height=520, full_page=True) -> dict:
@@ -141,13 +176,14 @@ def visuals_list(api_key: str = Query(...), limit: int = Query(30)):
 
 
 @router.get("/visuals/chart")
-def visuals_chart(api_key: str = Query(...), symbol: str = Query(...),
+def visuals_chart(request: Request, api_key: str = Query(...), symbol: str = Query(...),
                   timeframe: str = Query("M15"), count: int = Query(120),
                   entry: float = Query(None), sl: float = Query(None), tp: float = Query(None),
                   title: str = Query(None), note: str = Query(None),
                   width: int = Query(1000), height: int = Query(560),
-                  account: int = Query(None)):
-    """Draw a price chart and return where to find it."""
+                  account: int = Query(None), indicators: str = Query(None)):
+    """Draw a price chart and return where to find it. With the Indicators module,
+    indicators=ema 20, rsi 14 (or keys such as ema_1=20&rsi=14) are drawn on it."""
     import trading_api
     row = trading_api.api_user(api_key)
     levels = {k: v for k, v in (("entry", entry), ("sl", sl), ("tp", tp)) if v is not None}
@@ -155,7 +191,8 @@ def visuals_chart(api_key: str = Query(...), symbol: str = Query(...),
         return make_chart(row["user_id"], symbol=symbol, timeframe=timeframe, count=count,
                           levels=levels, title=title, note=note,
                           width=_clamp(width, 320, 2000), height=_clamp(height, 200, 1400),
-                          account=account)
+                          account=account, indicators=indicators,
+                          params=dict(request.query_params))
     except render.RenderError as e:
         raise HTTPException(503, str(e))
     except ValueError as e:
@@ -211,6 +248,12 @@ CHART_SCHEMA = {
         "tp": {"type": "number", "description": "Rule a target line across the chart."},
         "title": {"type": "string"},
         "note": {"type": "string", "description": "Small text in the top-right corner."},
+        "indicators": {"type": "string",
+                       "description": "Technical indicators to draw on the chart, in plain words: "
+                                      "'ema 20, 50, 200, bollinger 20 2, rsi 14, macd'. Lines, bands, "
+                                      "the Ichimoku cloud, SAR and pivots go on the price; RSI, MACD, "
+                                      "Stochastic, ATR, ADX and the like get a strip under it. Only "
+                                      "where the Indicators module is installed."},
     },
     "required": ["symbol"],
 }
@@ -235,7 +278,8 @@ def _tool_chart(args, user_id=None, **_kw):
         out = make_chart(user_id, symbol=args.get("symbol") or "",
                          timeframe=args.get("timeframe") or "M15",
                          count=_clamp(args.get("count", 120), 10, 600),
-                         levels=levels, title=args.get("title"), note=args.get("note"))
+                         levels=levels, title=args.get("title"), note=args.get("note"),
+                         indicators=args.get("indicators"))
     except Exception as e:
         return {"error": str(e)}
     return out
@@ -283,6 +327,13 @@ NODE_SYSTEM = (
     "real numbers from the flow written into it.\n"
     + charts.HTML_RULES)
 
+# Said only where the Indicators module is installed, so the model is never told
+# it can draw something it cannot.
+NODE_INDICATORS = (
+    "\nA chart can also carry technical indicators: add \"indicators\":\"ema 20, 50, rsi 14, "
+    "macd\" (plain words) when the instruction or the request asks for them; leave it out "
+    "otherwise.")
+
 
 def _node(text, context, ctx, nv):
     """Plain words in, a picture out, the node decides which kind is right."""
@@ -313,7 +364,8 @@ def _node(text, context, ctx, nv):
         user = (f"The user's request: {context.get('request') or '(none)'}\n\n"
                 f"Node instruction: {text or 'Show what this flow found.'}\n\n"
                 f"Flow context: {eng._ctx_json(context)}")
-        spec = eng._llm(ctx, nv, NODE_SYSTEM, user, want_json=True)
+        system = NODE_SYSTEM + (NODE_INDICATORS if _indicators() is not None else "")
+        spec = eng._llm(ctx, nv, system, user, want_json=True)
     if not isinstance(spec, dict):
         return {"error": "could not decide what to draw"
                          + (f" ({ctx.get('_llm_error')})" if ctx.get("_llm_error") else "")}
@@ -326,7 +378,9 @@ def _node(text, context, ctx, nv):
                               levels=levels, title=spec.get("title"),
                               note=spec.get("note"),
                               width=_clamp(spec.get("width", 1000), 320, 2000),
-                              height=_clamp(spec.get("height", 560), 200, 1400))
+                              height=_clamp(spec.get("height", 560), 200, 1400),
+                              indicators=spec.get("indicators"),
+                              params=stated if stated and stated.get("symbol") else None)
         if spec.get("html"):
             return make_html(uid, spec["html"], title=spec.get("title"),
                              width=_clamp(spec.get("width", 760), 200, 2000))
@@ -364,7 +418,7 @@ def register(registry, module_id):
                   palette={"label": "Visual", "sub": "Draw a chart or a card from the findings",
                            "icon": "Image", "tone": "respond", "model": True,
                            "args": [{"name": "text", "type": "text", "required": True}],
-                           "api_keys": "symbol · timeframe · count · entry · sl · tp · title · width · height, or html",
+                           "api_keys": "symbol · timeframe · count · entry · sl · tp · title · width · height · indicators (or rsi=14, ema_1=20 with the Indicators module), or html",
                            "api_example": "symbol=XAUUSD&timeframe=H1&count=200",
                            "api_doc": [
                                {"key": "symbol", "values": ["XAUUSD", "EURUSD", "US30"],
@@ -376,6 +430,9 @@ def register(registry, module_id):
                                {"key": "tp", "values": ["2440.00"]},
                                {"key": "title", "values": ["Gold H1"]},
                                {"key": "note", "values": ["London open"], "note": "caption under the chart"},
+                               {"key": "indicators", "values": ["ema 20, 50, 200", "bb 20 2, rsi 14, macd"],
+                                "note": "drawn on the chart where the Indicators module is installed; "
+                                        "rsi=14, ema_1=20 keys work too"},
                                {"key": "width", "values": ["760", "1000", "1400"], "note": "px, 320-2000"},
                                {"key": "height", "values": ["420", "560", "800"], "note": "px, 200-1400"},
                                {"key": "html", "values": ["<div>…</div>"],
@@ -395,4 +452,12 @@ def register(registry, module_id):
         "write a placeholder like ${chart_url}, and do not describe a picture instead of showing "
         "it. To put one on Telegram, pass the returned id to send_telegram as image_id.",
         module=module_id)
+    if registry.get("indicators") is not None:
+        registry.system_note(
+            "create_chart also DRAWS TECHNICAL INDICATORS on the chart: indicators='ema 20, 50, "
+            "200, bollinger 20 2, rsi 14, macd' puts lines, bands and the Ichimoku cloud on the "
+            "price and RSI, MACD, Stochastic, ATR and the like in strips below it. The live "
+            "show_chart cannot draw indicators, so a chart WITH indicators is create_chart, in "
+            "the app too.",
+            module=module_id)
     registry.provider("visuals", sys.modules[__name__], module=module_id)
