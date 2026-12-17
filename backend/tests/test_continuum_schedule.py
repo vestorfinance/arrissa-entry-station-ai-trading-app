@@ -107,6 +107,11 @@ class Cleaning(unittest.TestCase):
         self.assertEqual(sched.status_words(s, st), "Off duty until Fri 18 Dec 08:00")
 
 
+def desk(s):
+    """One account's Continuum, as the engine passes it around."""
+    return {"id": "c1", "user_id": "u", "enabled": True, "settings": s, "state": {}}
+
+
 class ShiftEnds(unittest.TestCase):
     """At the end of its time the owner's choice is carried out on its running goals, in code."""
 
@@ -115,7 +120,7 @@ class ShiftEnds(unittest.TestCase):
         self.ct = ct
         self.logs, self.stops = [], []
         self._orig = (ct.log, ct._stop_goal, ct._tell)
-        ct.log = lambda uid, kind, note, detail=None: self.logs.append((kind, note))
+        ct.log = lambda cid, kind, note, detail=None: self.logs.append((cid, kind, note))
         ct._stop_goal = lambda uid, gid, close=False: self.stops.append((gid, close))
         ct._tell = lambda *a, **k: None
 
@@ -126,8 +131,9 @@ class ShiftEnds(unittest.TestCase):
         s = {**weekly((WEEKDAYS, "08:00", "11:00")), "schedule_end": end}
         win = sched.now_state(s, utc(2026, 12, 17, 10))
         running = [{"id": "g1", "title": "Gold scalp"}]
-        self.ct._shift("u", s, win, True, running)
-        return self.logs[-1][1]
+        self.ct._shift(desk(s), win, True, running)
+        self.assertEqual(self.logs[-1][0], "c1")          # into this account's own record
+        return self.logs[-1][2]
 
     def test_finish_stop_close(self):
         note = self.run_end("finish")
@@ -142,10 +148,10 @@ class ShiftEnds(unittest.TestCase):
 
     def test_start_and_first_look_are_said_once_and_touch_nothing(self):
         s = weekly((WEEKDAYS, "08:00", "11:00"))
-        self.ct._shift("u", s, sched.now_state(s, utc(2026, 12, 17, 7)), False, [])
-        self.assertIn("working time began", self.logs[-1][1])
-        self.ct._shift("u", s, sched.now_state(s, utc(2026, 12, 17, 10)), None, [{"id": "g", "title": "x"}])
-        self.assertIn("Off duty", self.logs[-1][1])
+        self.ct._shift(desk(s), sched.now_state(s, utc(2026, 12, 17, 7)), False, [])
+        self.assertIn("working time began", self.logs[-1][2])
+        self.ct._shift(desk(s), sched.now_state(s, utc(2026, 12, 17, 10)), None, [{"id": "g", "title": "x"}])
+        self.assertIn("Off duty", self.logs[-1][2])
         self.assertEqual(self.stops, [])
 
 

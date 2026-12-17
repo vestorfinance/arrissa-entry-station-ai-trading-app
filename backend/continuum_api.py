@@ -1,5 +1,12 @@
-"""The Continuum Transfunctioner's page: switch, settings, what it is doing and what it was asked."""
-from fastapi import APIRouter, Body, Depends, HTTPException
+"""The Continuum Transfunctioner's page: switch, settings, what it is doing and what it was asked.
+
+One Continuum per account ("desk"), each with its own mandate. Every route takes `?desk=<id>`; without
+it, the user's first desk, which is what pages opened before there could be several still send."""
+import json
+import threading
+import time
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 import continuum as ct
 import continuum_schedule as sched
@@ -32,20 +39,38 @@ def _status(row) -> dict:
     return {"key": "on", "words": "Running"}
 
 
-def _view(user_id) -> dict:
+def _desk(user_id, desk=None) -> dict:
+    row = ct.desk_of(user_id, desk)
+    if not row:
+        raise HTTPException(404, "That Continuum is not one of yours.")
+    return row
+
+
+def _accounts(user_id) -> list:
     import autopilot_api as api
-    row = ct.get(user_id)
-    with db.connect() as conn:
-        log = [{"kind": r["kind"], "note": r["note"], "detail": r["detail"], "at": r["created_at"]} for r in conn.execute(
-            "SELECT kind, note, detail, created_at FROM continuum_log WHERE user_id = %s ORDER BY created_at DESC LIMIT 80",
-            (user_id,)).fetchall()]
     try:
         # Unknown counts as real money, as in Autopilot: the cost of being wrong runs one way.
-        accounts = [{"account": str(a.get("account")),
-                     "real": a["real"] if isinstance(a.get("real"), bool) else "demo" not in str(a.get("type") or "").lower()}
-                    for a in api._user_accounts(user_id)]
+        return [{"account": str(a.get("account")),
+                 "real": a["real"] if isinstance(a.get("real"), bool) else "demo" not in str(a.get("type") or "").lower()}
+                for a in api._user_accounts(user_id)]
     except Exception:
-        accounts = []
+        return []
+
+
+def _view(user_id, desk=None) -> dict:
+    """One desk in full, with the list of all of them for the switcher."""
+    import autopilot_api as api
+    every = ct.desks(user_id)
+    row = next((r for r in every if r["id"] == str(desk)), None) if desk else every[0]
+    if not row:
+        raise HTTPException(404, "That Continuum is not one of yours.")
+    with db.connect() as conn:
+        log = [{"kind": r["kind"], "note": r["note"], "detail": r["detail"], "at": r["created_at"]} for r in conn.execute(
+            "SELECT kind, note, detail, created_at FROM continuum_log WHERE continuum_id = %s "
+            "ORDER BY created_at DESC LIMIT 80", (row["id"],)).fetchall()]
+    used = {str(r["settings"]["account"]): r["id"] for r in every if r["settings"]["account"]}
+    accounts = [{**a, "desk": used.get(a["account"])} for a in _accounts(user_id)]
+    real = {a["account"]: a["real"] for a in accounts}
     try:
         tg = api._telegram_status(user_id)
     except Exception:
@@ -53,7 +78,7 @@ def _view(user_id) -> dict:
     st = row["state"]
     start, eq = st.get("start_equity"), st.get("equity")
     win = sched.now_state(row["settings"])
-    return {"enabled": row["enabled"], "settings": row["settings"], "status": _status(row),
+    return {"id": row["id"], "enabled": row["enabled"], "settings": row["settings"], "status": _status(row),
             "progress": {"objective": st.get("objective"), "start_equity": start, "equity": eq,
                          "since_on": round(eq - start, 2) if start and eq else None,
                          "peak": st.get("peak_equity"), "day_start": st.get("day_start_equity"),
@@ -64,7 +89,9 @@ def _view(user_id) -> dict:
                              "words": sched.describe(row["settings"]),
                              "now": sched.status_words(row["settings"], win)},
             "goals": [{k: g[k] for k in ("id", "title", "status", "mode", "outcome", "realised", "doing")}
-                      | {"created_at": g["created_at"], "ends": g["ends"]} for g in ct._goals(user_id)],
+                      | {"created_at": g["created_at"], "ends": g["ends"]} for g in ct._goals(row["id"])],
+            "desks": [{"id": r["id"], "account": r["settings"]["account"], "real": real.get(str(r["settings"]["account"])),
+                       "enabled": r["enabled"], "status": _status(r)} for r in every],
             "log": log, "accounts": accounts, "telegram": tg, "defaults": ct.DEFAULTS}
 
 
@@ -125,93 +152,137 @@ def _clean(body: dict, current: dict) -> dict:
 
 
 @router.get("")
-def read(user: dict = Depends(current_user)):
+def read(desk: str | None = Query(None), user: dict = Depends(current_user)):
+    return _view(user["id"], desk)
+
+
+@router.post("/desks")
+def add(body: dict = Body(...), user: dict = Depends(current_user)):
+    """One more account, with its own mandate, starting from the defaults and switched off."""
+    account = str((body or {}).get("account") or "").strip()
+    if account not in {a["account"] for a in _accounts(user["id"])}:
+        raise HTTPException(422, "That account is not one of yours.")
+    try:
+        row = ct.add_desk(user["id"], account)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    ct.log(row["id"], "switch", f"You added account {account}, with its own mandate. It is off until you switch it on.")
+    return _view(user["id"], row["id"])
+
+
+@router.delete("/desks/{cid}")
+def remove(cid: str, user: dict = Depends(current_user)):
+    """Only when off and none of its goals are running: nothing it started is left without it."""
+    row = _desk(user["id"], cid)
+    if len(ct.desks(user["id"])) < 2:
+        raise HTTPException(409, "This is your only Continuum. Change its account under Its mandate instead.")
+    if row["enabled"]:
+        raise HTTPException(409, "Switch it off first.")
+    running = [g["title"] for g in ct._goals(row["id"]) if g["status"] in ct.RUNNING]
+    if running:
+        raise HTTPException(409, f"Its goals are still running ({', '.join(running[:3])}). Stop them or let them end first.")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM continuum_log WHERE continuum_id = %s", (row["id"],))
+        conn.execute("DELETE FROM continuum WHERE id = %s AND user_id = %s AND NOT enabled", (row["id"], user["id"]))
+        conn.commit()
     return _view(user["id"])
 
 
 @router.put("/settings")
-def settings(body: dict = Body(...), user: dict = Depends(current_user)):
-    import autopilot_api as api
-    row = ct.get(user["id"])
+def settings(body: dict = Body(...), desk: str | None = Query(None), user: dict = Depends(current_user)):
+    row = _desk(user["id"], desk)
+    cid = row["id"]
     new = _clean(body or {}, row["settings"])
-    if new["account"] and new["account"] not in [str(a.get("account")) for a in api._user_accounts(user["id"])]:
-        raise HTTPException(422, "That account is not one of yours.")
+    old_acct, acct = str(row["settings"]["account"] or ""), str(new["account"] or "")
+    if acct != old_acct:
+        if acct and acct not in {a["account"] for a in _accounts(user["id"])}:
+            raise HTTPException(422, "That account is not one of yours.")
+        if acct and any(str(r["settings"]["account"]) == acct for r in ct.desks(user["id"]) if r["id"] != cid):
+            raise HTTPException(409, f"Account {acct} already has its own Continuum. Pick it at the top of the page.")
+        if row["enabled"]:
+            raise HTTPException(409, "Switch it off before moving it to another account, or add the other account "
+                                     "as its own Continuum.")
+        running = [g["title"] for g in ct._goals(cid) if g["status"] in ct.RUNNING]
+        if running:
+            raise HTTPException(409, f"Its goals on account {old_acct} are still running. Stop them or let them end "
+                                     "first, or add the other account as its own Continuum.")
     with db.connect() as conn:
-        conn.execute("UPDATE continuum SET settings = %s::jsonb, updated_at = now() WHERE user_id = %s",
-                     (__import__("json").dumps(new), user["id"]))
+        conn.execute("UPDATE continuum SET settings = %s::jsonb, updated_at = now() WHERE id = %s",
+                     (json.dumps(new), cid))
         conn.commit()
     changed = [k for k in new if new[k] != row["settings"].get(k)]
     if changed:
         rest = [k for k in changed if k not in sched.KEYS]
         if rest:
-            ct.log(user["id"], "note", "You changed its settings: " + ", ".join(k.replace("_", " ") for k in rest))
+            ct.log(cid, "note", "You changed its settings: " + ", ".join(k.replace("_", " ") for k in rest))
         if any(k in sched.KEYS and k != "schedule_tz" for k in changed):
-            ct.log(user["id"], "hours", f"You set when it works: {sched.describe(new)}. At the end of its time, "
-                                        f"{sched.AT_END_WORDS[new['schedule_end']]}.")
+            ct.log(cid, "hours", f"You set when it works: {sched.describe(new)}. At the end of its time, "
+                                 f"{sched.AT_END_WORDS[new['schedule_end']]}.")
         if row["enabled"]:
-            ct.save_state(user["id"], {"next_decision_at": 0})        # it looks again under the new settings
-    return _view(user["id"])
+            ct.save_state(cid, {"next_decision_at": 0})        # it looks again under the new settings
+    return _view(user["id"], cid)
 
 
 @router.post("/on")
-def switch_on(user: dict = Depends(current_user)):
-    """The owner's press: the mandate for every goal it creates while on."""
-    row = ct.get(user["id"])
-    if not row["settings"]["account"]:
+def switch_on(desk: str | None = Query(None), user: dict = Depends(current_user)):
+    """The owner's press: the mandate for every goal it creates while on, on this account only."""
+    row = _desk(user["id"], desk)
+    cid, s = row["id"], row["settings"]
+    if not s["account"]:
         raise HTTPException(422, "Choose the account it runs first.")
-    if sched.now_state(row["settings"])["over"]:
+    if sched.now_state(s)["over"]:
         raise HTTPException(422, "Its stretch has already ended. Set a new one under When it works first.")
     with db.connect() as conn:
-        conn.execute("UPDATE continuum SET enabled = TRUE, state = %s::jsonb, updated_at = now() WHERE user_id = %s",
-                     (__import__("json").dumps({"switched_on_at": __import__("time").time(), "next_decision_at": 0,
-                                                "objective": None if row["settings"]["objective_mode"] == "own"
-                                                else row["state"].get("objective")}), user["id"]))
+        conn.execute("UPDATE continuum SET enabled = TRUE, state = %s::jsonb, updated_at = now() WHERE id = %s",
+                     (json.dumps({"switched_on_at": time.time(), "next_decision_at": 0,
+                                  "objective": None if s["objective_mode"] == "own" else row["state"].get("objective")}),
+                      cid))
         conn.commit()
-    s = row["settings"]
-    ct.log(user["id"], "switch", f"You switched it on: account {s['account']}, goals of {s['target_pct']:g}% target and "
-                                 f"{s['max_loss_pct']:g}% most lost, {s['style']}, {s['period']} each, up to {s['max_goals']} at once"
-                                 + ("." if s.get("schedule_mode", "always") == "always"
-                                    else f", working {sched.describe(s)}."))
-    import threading
-    threading.Thread(target=ct.cycle, args=(user["id"], True), daemon=True).start()
-    return _view(user["id"])
+    ct.log(cid, "switch", f"You switched it on: account {s['account']}, goals of {s['target_pct']:g}% target and "
+                          f"{s['max_loss_pct']:g}% most lost, {s['style']}, {s['period']} each, up to {s['max_goals']} at once"
+                          + ("." if s.get("schedule_mode", "always") == "always"
+                             else f", working {sched.describe(s)}."))
+    threading.Thread(target=ct.cycle, args=(cid, True), daemon=True).start()
+    return _view(user["id"], cid)
 
 
 @router.post("/off")
-def switch_off(body: dict = Body(default={}), user: dict = Depends(current_user)):
+def switch_off(body: dict = Body(default={}), desk: str | None = Query(None), user: dict = Depends(current_user)):
+    row = _desk(user["id"], desk)
+    cid = row["id"]
     with db.connect() as conn:
-        conn.execute("UPDATE continuum SET enabled = FALSE, updated_at = now() WHERE user_id = %s", (user["id"],))
+        conn.execute("UPDATE continuum SET enabled = FALSE, updated_at = now() WHERE id = %s", (cid,))
         conn.commit()
     stopped = []
     if (body or {}).get("stop_goals"):
-        for g in ct._goals(user["id"]):
+        for g in ct._goals(cid):
             if g["status"] in ct.RUNNING:
                 try:
                     ct._stop_goal(user["id"], g["id"], close=bool(body.get("close_positions")))
                     stopped.append(g["title"])
                 except Exception:
                     pass
-    ct.log(user["id"], "switch", "You switched it off." + (f" Stopped: {', '.join(stopped)}." if stopped
-                                                            else " Its running goals carry on under their own limits."))
-    return _view(user["id"])
+    ct.log(cid, "switch", "You switched it off." + (f" Stopped: {', '.join(stopped)}." if stopped
+                                                     else " Its running goals carry on under their own limits."))
+    return _view(user["id"], cid)
 
 
 @router.post("/resume")
-def resume(user: dict = Depends(current_user)):
-    row = ct.get(user["id"])
+def resume(desk: str | None = Query(None), user: dict = Depends(current_user)):
+    row = _desk(user["id"], desk)
+    cid = row["id"]
     if not row["state"].get("suspended"):
-        return _view(user["id"])
-    ct.save_state(user["id"], {"suspended": None, "suspended_at": None, "peak_equity": row["state"].get("equity"),
-                               "next_decision_at": 0})
-    ct.log(user["id"], "switch", "You resumed it. Its peak starts again from today's equity.")
-    return _view(user["id"])
+        return _view(user["id"], cid)
+    ct.save_state(cid, {"suspended": None, "suspended_at": None, "peak_equity": row["state"].get("equity"),
+                        "next_decision_at": 0})
+    ct.log(cid, "switch", "You resumed it. Its peak starts again from today's equity.")
+    return _view(user["id"], cid)
 
 
 @router.post("/check")
-def check_now(user: dict = Depends(current_user)):
-    row = ct.get(user["id"])
+def check_now(desk: str | None = Query(None), user: dict = Depends(current_user)):
+    row = _desk(user["id"], desk)
     if not row["enabled"]:
         raise HTTPException(409, "It is off.")
-    import threading
-    threading.Thread(target=ct.cycle, args=(user["id"], True), daemon=True).start()
-    return _view(user["id"])
+    threading.Thread(target=ct.cycle, args=(row["id"], True), daemon=True).start()
+    return _view(user["id"], row["id"])

@@ -774,13 +774,17 @@ export const telegramLinkStart = () => req('/v1/telegram/link', { method: 'POST'
 // How many goals are working now, for the counter in the menu.
 export const goalsRunning = () => goalsRunningNow.get()
 export const peekGoalsRunning = () => goalsRunningNow.peek()
-// The Continuum Transfunctioner: the CEO of Autopilot. Its mandate, switch and record.
-export const getContinuum = () => req('/continuum')
-export const saveContinuum = (settings) => req('/continuum/settings', { method: 'PUT', body: JSON.stringify(settings) })
-export const continuumOn = () => req('/continuum/on', { method: 'POST' })
-export const continuumOff = (body) => req('/continuum/off', { method: 'POST', body: JSON.stringify(body || {}) })
-export const continuumResume = () => req('/continuum/resume', { method: 'POST' })
-export const continuumCheck = () => req('/continuum/check', { method: 'POST' })
+// The Continuum Transfunctioner: the CEO of Autopilot. One per account, each with its own mandate,
+// switch and record; `desk` is its id (none: the first).
+const ctDesk = (desk) => (desk ? `?desk=${encodeURIComponent(desk)}` : '')
+export const getContinuum = (desk) => req('/continuum' + ctDesk(desk))
+export const saveContinuum = (settings, desk) => req('/continuum/settings' + ctDesk(desk), { method: 'PUT', body: JSON.stringify(settings) })
+export const continuumOn = (desk) => req('/continuum/on' + ctDesk(desk), { method: 'POST' })
+export const continuumOff = (body, desk) => req('/continuum/off' + ctDesk(desk), { method: 'POST', body: JSON.stringify(body || {}) })
+export const continuumResume = (desk) => req('/continuum/resume' + ctDesk(desk), { method: 'POST' })
+export const continuumCheck = (desk) => req('/continuum/check' + ctDesk(desk), { method: 'POST' })
+export const addContinuum = (account) => req('/continuum/desks', { method: 'POST', body: JSON.stringify({ account }) })
+export const removeContinuum = (desk) => req(`/continuum/desks/${encodeURIComponent(desk)}`, { method: 'DELETE' })
 export const goalJournal = (id, limit = 80, before) =>
   req(`/goals/${id}/journal?limit=${limit}` + (before ? `&before=${encodeURIComponent(before)}` : ''))
 export const goalLessons = (id, all = false) => req(`/goals/${id}/lessons?all=${all ? 'true' : 'false'}`)

@@ -1,7 +1,9 @@
 """The Continuum Transfunctioner: the CEO of Autopilot.
 
-Autopilot pursues one goal. This keeps the account working as a going concern: it sets the objective,
+Autopilot pursues one goal. This keeps an account working as a going concern: it sets the objective,
 hands goals to Autopilot, watches them, ends them, learns from them and sets the next, without stopping.
+One per account (a "desk", a row of `continuum`), each with its own mandate, switch, limits, record and
+goals; a user may run as many as they have accounts. Everything below is per desk.
 A challenge layer asks it designed questions about running the whole account, on a schedule and whenever
 it looks stagnant, so it cannot settle into doing nothing. See CONTINUUM_TRANSFUNCTIONER_PLAN.md.
 
@@ -66,7 +68,7 @@ QUESTIONS = (
 )
 
 _lock = threading.Lock()
-_running_users: set = set()
+_running_desks: set = set()
 
 
 # ── storage ───────────────────────────────────────────────────────────────────
@@ -74,41 +76,87 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def get(user_id) -> dict:
+def _row(r) -> dict:
+    return {"id": str(r["id"]), "user_id": str(r["user_id"]), "enabled": r["enabled"],
+            "settings": {**DEFAULTS, **(r["settings"] or {})}, "state": dict(r["state"] or {}),
+            "created_at": r["created_at"]}
+
+
+def get(cid) -> dict | None:
+    """One desk, by its id."""
     with db.connect() as conn:
-        r = conn.execute("SELECT * FROM continuum WHERE user_id = %s", (user_id,)).fetchone()
-        if not r:
-            conn.execute("INSERT INTO continuum (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (user_id,))
+        r = conn.execute("SELECT * FROM continuum WHERE id = %s", (str(cid),)).fetchone()
+    return _row(r) if r else None
+
+
+def desks(user_id) -> list:
+    """The user's desks, oldest first. With none, a blank one is made, so the page always has one to set."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM continuum WHERE user_id = %s ORDER BY created_at, id",
+                            (str(user_id),)).fetchall()
+        if not rows:                    # two first page loads at once make one, not two
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (str(user_id),))
+            conn.execute("INSERT INTO continuum (user_id) SELECT %s WHERE NOT EXISTS "
+                         "(SELECT 1 FROM continuum WHERE user_id = %s)", (str(user_id), str(user_id)))
             conn.commit()
-            r = conn.execute("SELECT * FROM continuum WHERE user_id = %s", (user_id,)).fetchone()
-    return {"user_id": str(r["user_id"]), "enabled": r["enabled"],
-            "settings": {**DEFAULTS, **(r["settings"] or {})}, "state": dict(r["state"] or {})}
+            rows = conn.execute("SELECT * FROM continuum WHERE user_id = %s ORDER BY created_at, id",
+                                (str(user_id),)).fetchall()
+    return [_row(r) for r in rows]
 
 
-def save_state(user_id, patch: dict):
+def desk_of(user_id, cid=None, account=None) -> dict | None:
+    """The user's desk by id or by account; with neither, their first. None when it is not theirs."""
+    rows = desks(user_id)
+    if cid:
+        return next((r for r in rows if r["id"] == str(cid)), None)
+    if account not in (None, ""):
+        return next((r for r in rows if str(r["settings"]["account"]) == str(account).strip()), None)
+    return rows[0]
+
+
+def add_desk(user_id, account, settings=None) -> dict:
+    """A new desk for one more account, on the defaults (or the settings given). Raises ValueError in
+    plain words when the account already has one."""
+    account = str(account or "").strip()
+    if not account:
+        raise ValueError("Choose the account it runs.")
+    if any(str(r["settings"]["account"]) == account for r in desks(user_id)):
+        raise ValueError(f"Account {account} already has its own Continuum.")
+    with db.connect() as conn:
+        r = conn.execute("INSERT INTO continuum (user_id, settings) VALUES (%s, %s::jsonb) RETURNING *",
+                         (str(user_id), json.dumps({**(settings or {}), "account": account}))).fetchone()
+        conn.commit()
+    return _row(r)
+
+
+def save_state(cid, patch: dict):
     with db.connect() as conn:
         conn.execute("UPDATE continuum SET state = COALESCE(state, '{}'::jsonb) || %s::jsonb, updated_at = now() "
-                     "WHERE user_id = %s", (json.dumps(patch, default=str), user_id))
+                     "WHERE id = %s", (json.dumps(patch, default=str), str(cid)))
         conn.commit()
 
 
-def log(user_id, kind, note, detail=None):
+def log(cid, kind, note, detail=None):
+    """Into the desk's own record; the user is taken from the desk."""
     note = str(note or "").replace(" — ", ", ").replace("—", ", ")[:600]
     with db.connect() as conn:
-        conn.execute("INSERT INTO continuum_log (user_id, kind, note, detail) VALUES (%s, %s, %s, %s)",
-                     (user_id, kind, note, json.dumps(detail or {}, default=str)))
+        conn.execute("INSERT INTO continuum_log (user_id, continuum_id, kind, note, detail) "
+                     "SELECT user_id, id, %s, %s, %s FROM continuum WHERE id = %s",
+                     (kind, note, json.dumps(detail or {}, default=str), str(cid)))
         conn.commit()
 
 
 def _tell(user_id, settings, text):
-    """Key moments go to Telegram too when the owner chose it. Never in the way of anything."""
+    """Key moments go to Telegram too when the owner chose it, named by the account, since one user may
+    run several. Never in the way of anything."""
     if settings.get("updates") != "telegram":
         return
     try:
         import registry
         ch = registry.get("telegram:goals")
         if ch:
-            ch.send(user_id, f"*Continuum*\n{text}")
+            acct = settings.get("account")
+            ch.send(user_id, f"*Continuum{' on ' + str(acct) if acct else ''}*\n{text}")
     except Exception:
         pass
 
@@ -125,15 +173,16 @@ def _equity(user_id, account):
         return None
 
 
-def _goals(user_id) -> list:
+def _goals(cid) -> list:
+    """This desk's own goals, never the owner's or another desk's."""
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT g.id, g.title, g.status, g.mode, g.outcome, g.outcome_note, g.created_at, g.updated_at, "
             "g.horizon_end, g.view->>'doing' AS doing, g.plan->'hard'->'target_money' AS target, "
             "(SELECT COALESCE(SUM(realised), 0) FROM goal_positions p WHERE p.goal_id = g.id "
             " AND p.realised IS NOT NULL) AS realised "
-            "FROM goals g WHERE g.user_id = %s AND g.origin = 'continuum' ORDER BY g.created_at DESC LIMIT 30",
-            (user_id,)).fetchall()
+            "FROM goals g WHERE g.continuum_id = %s AND g.origin = 'continuum' ORDER BY g.created_at DESC LIMIT 30",
+            (str(cid),)).fetchall()
     return [{"id": str(r["id"]), "title": r["title"], "status": r["status"], "mode": r["mode"],
              "outcome": r["outcome"], "outcome_note": r["outcome_note"], "realised": float(r["realised"] or 0),
              "target": float(r["target"]) if r["target"] is not None else None, "doing": r["doing"],
@@ -168,7 +217,7 @@ def _health(g) -> dict:
 
 
 # ── the owner's limits ───────────────────────────────────────────────────────
-def _governance(user_id, row, equity) -> dict:
+def _governance(row, equity) -> dict:
     """Peak, today's start, and the limits. Returns what is allowed now."""
     st, s = row["state"], row["settings"]
     out = {"may_start": True, "why_not": None}
@@ -185,40 +234,42 @@ def _governance(user_id, row, equity) -> dict:
         patch.update(day=today, day_start_equity=equity)
     day_start = float(patch.get("day_start_equity") or st.get("day_start_equity") or equity)
     patch["equity"] = equity
-    save_state(user_id, patch)
+    cid, user_id = row["id"], row["user_id"]
+    save_state(cid, patch)
     st.update(patch)
 
     dd = (peak - equity) / peak * 100 if peak else 0
     day_loss = (day_start - equity) / day_start * 100 if day_start else 0
     out.update(drawdown_pct=round(dd, 2), day_loss_pct=round(day_loss, 2), peak=peak, day_start=day_start)
     if dd >= float(s["drawdown_pct"]):
-        _suspend(user_id, row, f"the account is {dd:.1f}% below its peak of {peak:,.2f}, past the "
+        _suspend(row, f"the account is {dd:.1f}% below its peak of {peak:,.2f}, past the "
                                 f"{s['drawdown_pct']}% limit")
         return {**out, "may_start": False, "why_not": "suspended at the drawdown limit"}
     if day_loss >= float(s["daily_loss_pct"]):
         if st.get("paused_day") != today:
-            save_state(user_id, {"paused_day": today})
-            log(user_id, "limit", f"Down {day_loss:.1f}% today, past the {s['daily_loss_pct']}% daily limit. "
+            save_state(cid, {"paused_day": today})
+            log(cid, "limit", f"Down {day_loss:.1f}% today, past the {s['daily_loss_pct']}% daily limit. "
                                   "No new goals until tomorrow (UTC); running goals keep their own limits.")
             _tell(user_id, s, f"Down {day_loss:.1f}% today. No new goals until tomorrow.")
         return {**out, "may_start": False, "why_not": "the daily loss limit is reached; new goals wait for tomorrow"}
     return out
 
 
-def _suspend(user_id, row, why):
+def _suspend(row, why):
     """Capital preservation: stop its goals, close their positions, and wait for the owner."""
     if row["state"].get("suspended"):
         return
-    save_state(user_id, {"suspended": why, "suspended_at": _now().isoformat()})
+    cid, user_id = row["id"], row["user_id"]
+    save_state(cid, {"suspended": why, "suspended_at": _now().isoformat()})
     stopped = []
-    for g in _goals(user_id):
+    for g in _goals(cid):
         if g["status"] in RUNNING:
             try:
                 _stop_goal(user_id, g["id"], close=True)
                 stopped.append(g["title"])
             except Exception:
                 pass
-    log(user_id, "suspend", f"Suspended: {why}. Stopped its goals and closed their positions"
+    log(cid, "suspend", f"Suspended: {why}. Stopped its goals and closed their positions"
                             + (f" ({', '.join(stopped)})" if stopped else "") + ". Resume it when you are ready.",
         {"stopped": stopped})
     _tell(user_id, row["settings"], f"Suspended: {why}. Its goals are stopped. Resume it from its page.")
@@ -231,11 +282,12 @@ def _user(user_id):
     return {"id": str(r["id"]), "email": r["email"]}
 
 
-def _make_goal(user_id, s, focus, objective, title) -> dict:
+def _make_goal(row, focus, objective, title) -> dict:
     """A goal on the owner's parameters, through Autopilot's own intake, then started through its own
     approval when the owner chose that. Never replaces or touches the owner's own goals."""
     import autopilot_api as api
     from fastapi import HTTPException
+    cid, user_id, s = row["id"], row["user_id"], row["settings"]
     user = _user(user_id)
     target, loss = f"{float(s['target_pct']):g}%", f"{float(s['max_loss_pct']):g}%"
     constraints = "nothing" if str(focus or "all").strip().lower() in ("", "all", "anything") else str(focus)
@@ -272,7 +324,7 @@ def _make_goal(user_id, s, focus, objective, title) -> dict:
             conn.commit()
         raise RuntimeError(getattr(e, "detail", None) or str(e))
     with db.connect() as conn:
-        conn.execute("UPDATE goals SET origin = 'continuum' WHERE id = %s", (gid,))
+        conn.execute("UPDATE goals SET origin = 'continuum', continuum_id = %s WHERE id = %s", (cid, gid))
         g = conn.execute("SELECT plan_hash, status FROM goals WHERE id = %s", (gid,)).fetchone()
         conn.commit()
     started = False
@@ -281,7 +333,7 @@ def _make_goal(user_id, s, focus, objective, title) -> dict:
             api.approve(gid, body={"hash": g["plan_hash"], "mode": s["goal_mode"]}, user=user)
             started = True
         except HTTPException as e:
-            log(user_id, "error", f"Set up a goal but could not start it: {e.detail}", {"goal_id": gid})
+            log(cid, "error", f"Set up a goal but could not start it: {e.detail}", {"goal_id": gid})
     return {"goal_id": gid, "started": started}
 
 
@@ -292,6 +344,8 @@ def _stop_goal(user_id, goal_id, close=False):
 
 # ── the decision ─────────────────────────────────────────────────────────────
 SYSTEM = """You are the Continuum Transfunctioner: the CEO of an Autopilot that trades one goal at a time for a client. Your job is to keep the client's account working as a going concern: decide the account's objective, hand Autopilot the next goal, watch the goals running, end one when it is no longer worth running, learn from the results and set the next. You never trade yourself; Autopilot does.
+
+You run one account, `account.number`, on its own mandate. The client may run other accounts, each with its own Continuum; they are not yours, and nothing here is about them.
 
 The client fixed each goal's target, loss limit, style, period and how many run at once. You cannot change those. You decide when the next goal starts, what it concentrates on (within what the client allows), the words of its objective, when to end a goal early, and when to look again.
 
@@ -352,7 +406,7 @@ def _questions(row, ctx) -> list:
         i = int(st.get("question_i") or 0)
         for k in range(2):
             asked.append(QUESTIONS[(i + k) % len(QUESTIONS)][1])
-        save_state(row["user_id"], {"question_i": (i + 2) % len(QUESTIONS), "questions_at": time.time()})
+        save_state(row["id"], {"question_i": (i + 2) % len(QUESTIONS), "questions_at": time.time()})
     return list(dict.fromkeys(asked))[:4]
 
 
@@ -400,9 +454,9 @@ def _board(row, ctx) -> dict:
         events = []
     with db.connect() as conn:
         recent = [{"kind": r["kind"], "note": r["note"], "at": str(r["created_at"])[:16]} for r in conn.execute(
-            "SELECT kind, note, created_at FROM continuum_log WHERE user_id = %s AND kind IN "
+            "SELECT kind, note, created_at FROM continuum_log WHERE continuum_id = %s AND kind IN "
             "('decision', 'goal', 'stop', 'answer', 'objective') ORDER BY created_at DESC LIMIT 10",
-            (row["user_id"],)).fetchall()]
+            (row["id"],)).fetchall()]
     return {
         "client_set": {k: s[k] for k in ("target_pct", "max_loss_pct", "style", "period", "max_goals",
                                           "instruments", "goal_mode", "daily_loss_pct", "drawdown_pct")},
@@ -410,7 +464,7 @@ def _board(row, ctx) -> dict:
         "clients_objectives": [o.strip() for o in str(s["objectives"]).splitlines() if o.strip()]
         if s["objective_mode"] == "user" else None,
         "current_objective": st.get("objective"),
-        "account": {"equity": ctx["equity"], "start_equity_when_switched_on": st.get("start_equity"),
+        "account": {"number": s["account"], "equity": ctx["equity"], "start_equity_when_switched_on": st.get("start_equity"),
                     "peak": ctx["gov"].get("peak"), "today_start": ctx["gov"].get("day_start"),
                     "below_peak_pct": ctx["gov"].get("drawdown_pct"), "today_pct": -ctx["gov"].get("day_loss_pct", 0)},
         "may_start_a_goal": ctx["gov"]["may_start"] and ctx["room"] > 0,
@@ -458,14 +512,14 @@ def _decide(row, ctx) -> dict:
 
 
 def _act(row, ctx, out):
-    uid, s = row["user_id"], row["settings"]
+    uid, cid, s = row["user_id"], row["id"], row["settings"]
     for qa in (out.get("answers") or [])[:6]:
         if isinstance(qa, dict) and qa.get("a"):
-            log(uid, "answer", str(qa.get("a"))[:600], {"q": str(qa.get("q") or "")[:300]})
+            log(cid, "answer", str(qa.get("a"))[:600], {"q": str(qa.get("q") or "")[:300]})
     if out.get("objective") and (s["objective_mode"] == "own" or not row["state"].get("objective")):
         if str(out["objective"]).strip() != str(row["state"].get("objective") or "").strip():
-            save_state(uid, {"objective": str(out["objective"])[:300]})
-            log(uid, "objective", str(out["objective"])[:300])
+            save_state(cid, {"objective": str(out["objective"])[:300]})
+            log(cid, "objective", str(out["objective"])[:300])
     room = ctx["room"] if ctx["gov"]["may_start"] else 0
     created = 0
     waited = False
@@ -477,69 +531,70 @@ def _act(row, ctx, out):
         if kind == "create_goal":
             # Counted again from the database right before starting: the client's "up to N at once"
             # holds whatever else started a goal since this decision began.
-            running_now = sum(1 for g in _goals(uid) if g["status"] in RUNNING)
+            running_now = sum(1 for g in _goals(cid) if g["status"] in RUNNING)
             if created >= room or running_now >= int(s["max_goals"]):
-                log(uid, "note", f"Wanted another goal but there is no room: {ctx['gov'].get('why_not') or 'the goals it may run are running'}.")
+                log(cid, "note", f"Wanted another goal but there is no room: {ctx['gov'].get('why_not') or 'the goals it may run are running'}.")
                 continue
             try:
-                r = _make_goal(uid, s, a.get("focus"), a.get("objective"), a.get("title"))
+                r = _make_goal(row, a.get("focus"), a.get("objective"), a.get("title"))
                 created += 1
                 verb = "Started" if r["started"] else "Set up (waiting for your Accept and activate)"
-                log(uid, "goal", f"{verb}: {a.get('title') or a.get('objective')}. {a.get('why') or ''}".strip(),
+                log(cid, "goal", f"{verb}: {a.get('title') or a.get('objective')}. {a.get('why') or ''}".strip(),
                     {"goal_id": r["goal_id"], "focus": a.get("focus")})
                 _tell(uid, s, f"{verb} a goal: {a.get('title') or a.get('objective')}")
             except Exception as e:
-                log(uid, "error", f"Could not set up a goal: {str(e)[:300]}")
+                log(cid, "error", f"Could not set up a goal: {str(e)[:300]}")
         elif kind == "stop_goal":
             gid = str(a.get("goal_id") or "")
             if gid not in mine:
-                log(uid, "note", "Asked to stop a goal that is not one of its own running goals, so nothing was stopped.")
+                log(cid, "note", "Asked to stop a goal that is not one of its own running goals, so nothing was stopped.")
                 continue
             try:
                 _stop_goal(uid, gid, close=bool(a.get("close_positions")))
-                log(uid, "stop", f"Stopped a goal{' and closed its positions' if a.get('close_positions') else ''}: {a.get('why') or ''}",
+                log(cid, "stop", f"Stopped a goal{' and closed its positions' if a.get('close_positions') else ''}: {a.get('why') or ''}",
                     {"goal_id": gid})
                 mine.discard(gid)
                 if ctx["gov"]["may_start"]:
                     room += 1          # ending a dead goal and starting the next is one decision
             except Exception as e:
-                log(uid, "error", f"Could not stop the goal: {str(e)[:200]}")
+                log(cid, "error", f"Could not stop the goal: {str(e)[:200]}")
         elif kind == "wait":
             waited = True
     if out.get("note"):
-        log(uid, "decision", str(out["note"])[:400], {"actions": out.get("actions")})
+        log(cid, "decision", str(out["note"])[:400], {"actions": out.get("actions")})
     # Idle with room, or a goal of its own that cannot trade, and still waiting: counted, and reported
     # when it becomes a habit. Waiting on a stalled goal is the same trap as waiting with none.
     stalled = [g for g in ctx.get("stalled") or [] if g["id"] in mine]
     empty = room > 0 and not ctx["running"]
     idle_wait = waited and not created and (empty or bool(stalled))
     n = int(row["state"].get("idle_waits") or 0) + 1 if idle_wait else 0
-    save_state(uid, {"idle_waits": n})
+    save_state(cid, {"idle_waits": n})
     if idle_wait and n == STUCK_AFTER:
         what = ("with nothing running and room for a goal" if empty else
                 f"while \"{stalled[0]['title']}\" {stalled[0]['health']['stalled']}")
-        log(uid, "stuck", f"It has waited {n} times in a row {what}. It is being asked why every time it looks.")
+        log(cid, "stuck", f"It has waited {n} times in a row {what}. It is being asked why every time it looks.")
         _tell(uid, s, f"It has waited {n} times in a row {what}. Have a look at its answers.")
     mins = float(out.get("next_check_minutes") or 30)
     cap = IDLE_DECIDE_MAX_S if ((empty or stalled) and not created) else DECIDE_MAX_S
     wait_s = max(DECIDE_MIN_S, min(mins * 60, cap))
-    save_state(uid, {"next_decision_at": time.time() + wait_s, "last_decision_at": time.time()})
+    save_state(cid, {"next_decision_at": time.time() + wait_s, "last_decision_at": time.time()})
 
 
 # ── its working time ─────────────────────────────────────────────────────────
-def _shift(user_id, s, win, was, running) -> None:
+def _shift(row, win, was, running) -> None:
     """Said once when its working time starts or ends; at the end, the owner's choice for the goals
     still running is carried out here, in code."""
+    cid, user_id, s = row["id"], row["user_id"], row["settings"]
     if win["inside"]:
         if was is False:
-            log(user_id, "hours", f"Its working time began; it works until {sched.at(win['ends_at'], s)}. "
+            log(cid, "hours", f"Its working time began; it works until {sched.at(win['ends_at'], s)}. "
                                   "It looks at the account now.")
             _tell(user_id, s, f"Working time began, until {sched.at(win['ends_at'], s)}.")
         return
     back = ("Its stretch is over: set a new one to run it again." if win["over"]
             else f"Back at {sched.at(win['next_at'], s)}.")
     if was is not True:                      # switched on, or first looked, outside its time
-        log(user_id, "hours", f"Off duty: it works {sched.describe(s)}. {back}")
+        log(cid, "hours", f"Off duty: it works {sched.describe(s)}. {back}")
         return
     end = s.get("schedule_end") or "finish"
     stopped = []
@@ -549,7 +604,7 @@ def _shift(user_id, s, win, was, running) -> None:
                 _stop_goal(user_id, g["id"], close=end == "close")
                 stopped.append(g["title"])
             except Exception as e:
-                log(user_id, "error", f"Its working time ended but it could not stop {g['title']}: {str(e)[:200]}")
+                log(cid, "error", f"Its working time ended but it could not stop {g['title']}: {str(e)[:200]}")
     if stopped:
         what = (f"Stopped {', '.join(stopped)}" + (" and closed their positions" if end == "close" else
                                                     "; their positions stay open with their stops") + ".")
@@ -557,47 +612,50 @@ def _shift(user_id, s, win, was, running) -> None:
         what = f"{len(running)} of its goals carry on to their own end, under their own limits."
     else:
         what = "Nothing of its was running."
-    log(user_id, "hours", f"Its working time ended. No new goals until then. {what} {back}",
+    log(cid, "hours", f"Its working time ended. No new goals until then. {what} {back}",
         {"stopped": stopped})
     _tell(user_id, s, f"Working time ended. {what} {back}")
 
 
 # ── the cycle ────────────────────────────────────────────────────────────────
-def cycle(user_id, force=False) -> dict:
-    """Bookkeeping always; a decision only when something needs deciding. Never raises.
+def cycle(cid, force=False) -> dict:
+    """One desk: bookkeeping always; a decision only when something needs deciding. Never raises.
 
-    One at a time per user. The id is made a string first: the API passes the users row's UUID and
-    the loop a string, so the two never matched and switching on ran two decisions at once (each
-    started a goal; with room for 2 each could have started 2)."""
-    user_id = str(user_id)
+    One at a time per desk; desks on other accounts run side by side. The id is made a string first:
+    the API once passed a UUID and the loop a string, so the two never matched and switching on ran
+    two decisions at once (each started a goal; with room for 2 each could have started 2)."""
+    cid = str(cid)
     with _lock:
-        if user_id in _running_users:
+        if cid in _running_desks:
             return {"busy": True}
-        _running_users.add(user_id)
+        _running_desks.add(cid)
     try:
-        return _cycle(user_id, force)
+        return _cycle(cid, force)
     except Exception as e:
         try:
-            row = get(user_id)
-            if row["state"].get("last_error") != str(e)[:160]:
-                log(user_id, "error", f"Its check failed: {str(e)[:300]}")
-                save_state(user_id, {"last_error": str(e)[:160]})
-            save_state(user_id, {"next_decision_at": time.time() + DECIDE_MIN_S})
+            row = get(cid)
+            if row and row["state"].get("last_error") != str(e)[:160]:
+                log(cid, "error", f"Its check failed: {str(e)[:300]}")
+                save_state(cid, {"last_error": str(e)[:160]})
+            save_state(cid, {"next_decision_at": time.time() + DECIDE_MIN_S})
         except Exception:
             pass
         return {"error": str(e)}
     finally:
         with _lock:
-            _running_users.discard(user_id)
+            _running_desks.discard(cid)
 
 
-def _cycle(user_id, force):
+def _cycle(cid, force):
     import market_hours
-    row = get(user_id)
+    row = get(cid)
+    if not row:
+        return {"gone": True}
+    user_id = row["user_id"]
     s, st = row["settings"], row["state"]
     if not row["enabled"]:
         return {"off": True}
-    save_state(user_id, {"last_book_at": time.time()})
+    save_state(cid, {"last_book_at": time.time()})
     if st.get("suspended"):
         return {"suspended": st["suspended"]}
     if not s["account"]:
@@ -606,33 +664,33 @@ def _cycle(user_id, force):
         return {"waiting": "for your objectives"}
 
     equity = _equity(user_id, s["account"])
-    gov = _governance(user_id, row, equity)
-    row = get(user_id)
+    gov = _governance(row, equity)
+    row = get(cid)
     if row["state"].get("suspended"):
         return {"suspended": row["state"]["suspended"]}
-    goals = _goals(user_id)
+    goals = _goals(cid)
     running = [g for g in goals if g["status"] in RUNNING]
     finished = [g for g in goals if g["status"] in FINISHED]
     seen = float(row["state"].get("finished_seen_at") or 0)
     just = [g for g in finished if g["updated_at"].timestamp() > seen]
     if just:
-        save_state(user_id, {"finished_seen_at": max(g["updated_at"].timestamp() for g in just)})
+        save_state(cid, {"finished_seen_at": max(g["updated_at"].timestamp() for g in just)})
         for g in just:
-            log(user_id, "result", f"{g['title']} ended {g['outcome'] or g['status']}: {g['realised']:+,.2f}",
+            log(cid, "result", f"{g['title']} ended {g['outcome'] or g['status']}: {g['realised']:+,.2f}",
                 {"goal_id": g["id"]})
     # Outside its working time: the books above are kept (results, limits), nothing is decided.
     win = sched.now_state(s)
     was = row["state"].get("in_window")
     entering = win["inside"] and was is False
     if win["inside"] != was:
-        save_state(user_id, {"in_window": win["inside"]})
-        _shift(user_id, s, win, was, running)
+        save_state(cid, {"in_window": win["inside"]})
+        _shift(row, win, was, running)
     if not win["inside"]:
         wake = win["next_at"].timestamp() if win.get("next_at") else time.time() + DECIDE_MAX_S
-        save_state(user_id, {"next_decision_at": wake, "idle_since": None, "idle_waits": 0})
+        save_state(cid, {"next_decision_at": wake, "idle_since": None, "idle_waits": 0})
         return {"off_duty": True, "until": win["next_at"].isoformat() if win.get("next_at") else None}
     if entering:                              # idle time counts from the start of its shift
-        save_state(user_id, {"idle_since": None})
+        save_state(cid, {"idle_since": None})
         row["state"]["idle_since"] = None
     for g in running:
         try:
@@ -643,17 +701,17 @@ def _cycle(user_id, force):
     seen_stalls = set(row["state"].get("stalled_seen") or [])
     new_stall = [g["id"] for g in stalled if g["id"] not in seen_stalls]
     if {g["id"] for g in stalled} != seen_stalls:
-        save_state(user_id, {"stalled_seen": [g["id"] for g in stalled]})
+        save_state(cid, {"stalled_seen": [g["id"] for g in stalled]})
     room = max(0, int(s["max_goals"]) - len(running))
     idle_since = row["state"].get("idle_since")
     if running:
         if idle_since:
-            save_state(user_id, {"idle_since": None})
+            save_state(cid, {"idle_since": None})
         idle_min = None
     else:
         if not idle_since:
             idle_since = time.time()
-            save_state(user_id, {"idle_since": idle_since})
+            save_state(cid, {"idle_since": idle_since})
         idle_min = round((time.time() - float(idle_since)) / 60)
     try:
         fx_open = market_hours.fx_open()
@@ -673,12 +731,12 @@ def _cycle(user_id, force):
             b = billing.get_state(user_id)
             if not b.get("active") or float(b.get("credits") or 0) <= 0:
                 if not row["state"].get("no_credits"):
-                    log(user_id, "limit", "Out of credits: it stopped deciding. Its goals keep their own limits.")
-                    save_state(user_id, {"no_credits": True})
-                save_state(user_id, {"next_decision_at": time.time() + DECIDE_MAX_S})
+                    log(cid, "limit", "Out of credits: it stopped deciding. Its goals keep their own limits.")
+                    save_state(cid, {"no_credits": True})
+                save_state(cid, {"next_decision_at": time.time() + DECIDE_MAX_S})
                 return {"no_credits": True}
             if row["state"].get("no_credits"):
-                save_state(user_id, {"no_credits": False})
+                save_state(cid, {"no_credits": False})
     except Exception:
         pass
     ctx = {"equity": equity, "gov": gov, "running": running, "finished": finished, "just_finished": bool(just),
@@ -686,10 +744,10 @@ def _cycle(user_id, force):
            "fx_open": fx_open, "crypto_allowed": crypto_allowed, "window": win}
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
-        log(user_id, "question", q)
+        log(cid, "question", q)
     out = _decide(row, ctx)
-    _act(get(user_id), ctx, out)
-    save_state(user_id, {"last_error": None})
+    _act(get(cid), ctx, out)
+    save_state(cid, {"last_error": None})
     return {"decided": True, "actions": out.get("actions")}
 
 
@@ -701,12 +759,12 @@ def _loop():
     while True:
         try:
             with db.connect() as conn:
-                rows = conn.execute("SELECT user_id, state FROM continuum WHERE enabled").fetchall()
+                rows = conn.execute("SELECT id, state FROM continuum WHERE enabled").fetchall()
             for r in rows:
                 st = r["state"] or {}
                 if time.time() - float(st.get("last_book_at") or 0) >= BOOK_EVERY_S \
                         or time.time() >= float(st.get("next_decision_at") or 0):
-                    threading.Thread(target=cycle, args=(str(r["user_id"]),), daemon=True,
+                    threading.Thread(target=cycle, args=(str(r["id"]),), daemon=True,
                                      name="continuum-cycle").start()
         except Exception as e:
             print(f"[continuum] loop error: {str(e)[:160]}", flush=True)

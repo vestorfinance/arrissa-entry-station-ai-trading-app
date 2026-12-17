@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal, Clock, Plus, X } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal, Clock, Plus, X, Check, Trash2 } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Dropdown from '../components/Dropdown.jsx'
 import { confirmDialog, choiceDialog } from '../components/AppDialog.jsx'
@@ -9,6 +9,7 @@ import * as api from '../services/api.js'
 // The Continuum Transfunctioner: the CEO of Autopilot. It sets the account's objective, hands goals to
 // Autopilot, watches them, ends them and sets the next, so the account keeps working. The owner fixes
 // each goal's parameters and the safety limits; switching it on is their press for every goal it makes.
+// One per account, each with its own mandate, switch, limits and record: the chips at the top pick which.
 const STYLES = [{ value: 'scalp', label: 'Scalping' }, { value: 'intraday', label: 'Intraday' },
                 { value: 'swing', label: 'Swing' }, { value: 'position', label: 'Position' }]
 const KIND = { decision: 'Decided', goal: 'Goal', stop: 'Stopped', result: 'Result', objective: 'Objective',
@@ -34,16 +35,28 @@ export default function Continuum() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState('')
   const [saved, setSaved] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const desk = useRef(params.get('desk') || '')
   const timer = useRef(null)
 
-  // With no account chosen yet, the first one is filled in for the owner to save or change.
-  const load = () => api.getContinuum().then((r) => {
-    setD(r)
-    setF((x) => x || (!r.settings.account && r.accounts?.length ? { ...r.settings, account: r.accounts[0].account } : r.settings))
-  }).catch((e) => setErr(e.message))
+  // With no account chosen yet, the first free one is filled in for the owner to save or change.
+  const fill = (r) => {
+    if (r.settings.account || !r.accounts?.length) return r.settings
+    return { ...r.settings, account: (r.accounts.find((a) => !a.desk) || {}).account || '' }
+  }
+  // A whole account's view: its settings replace the form, since each account has its own.
+  const show = (r) => {
+    desk.current = r.id
+    setD(r); setF(fill(r)); setSaved(false)
+    if (params.get('desk') !== r.id) setParams({ desk: r.id }, { replace: true })
+    return r
+  }
+  const load = (id) => api.getContinuum(id).then(show)
+    .catch((e) => (id ? api.getContinuum().then(show) : Promise.reject(e))).catch((e) => setErr(e.message))
   useEffect(() => {
-    load()
-    timer.current = setInterval(() => api.getContinuum().then(setD).catch(() => {}), 20000)
+    load(desk.current)
+    // A late answer for the account just left is dropped, never drawn over the one now shown.
+    timer.current = setInterval(() => api.getContinuum(desk.current).then((r) => { if (r.id === desk.current) setD(r) }).catch(() => {}), 20000)
     return () => clearInterval(timer.current)
   }, [])
 
@@ -54,7 +67,34 @@ export default function Continuum() {
   const set = (k) => (v) => { setF((x) => ({ ...x, [k]: v?.target ? v.target.value : v })); setSaved(false) }
   const dirty = d && f && JSON.stringify(f) !== JSON.stringify(d.settings)
   const withZone = (x) => (x.schedule_mode === 'always' ? x : { ...x, schedule_tz: TZ })
-  const save = async () => { const r = await run('save', () => api.saveContinuum(withZone(f))); if (r) { setF(r.settings); setSaved(true) } }
+  const save = async () => { const r = await run('save', () => api.saveContinuum(withZone(f), d.id)); if (r) { setF(r.settings); setSaved(true) } }
+  const leaveUnsaved = async () => !dirty || confirmDialog({ title: 'Leave without saving?',
+    message: `Your changes to the settings for ${d.settings.account || 'this account'} are not saved.`, confirm: 'Leave' })
+  const pick = async (id) => {
+    if (id === d?.id || busy || !(await leaveUnsaved())) return
+    setErr(''); desk.current = id
+    setBusy('pick'); await load(id); setBusy('')
+  }
+  const free = (d?.accounts || []).filter((a) => !a.desk)
+  const addDesk = async () => {
+    if (!free.length) { setErr('Every account you have already has its own Continuum.'); return }
+    if (!(await leaveUnsaved())) return
+    const message = 'It gets its own mandate, limits, working time and record, and starts switched off.'
+    const account = free.length === 1
+      ? (await confirmDialog({ title: `Run the Continuum on ${free[0].account} too?`, message, confirm: 'Add it' })) && free[0].account
+      : await choiceDialog({ title: 'Which account should it run too?', message,
+          choices: free.map((a) => ({ value: a.account, label: `${a.account} · ${a.real ? 'Real' : 'Demo'}` })) })
+    if (!account) return
+    const r = await run('add', () => api.addContinuum(account))
+    if (r) show(r)
+  }
+  const removeDesk = async () => {
+    const ok = await confirmDialog({ title: `Remove the Continuum on ${d.settings.account}?`,
+      message: 'Its mandate and its record go. The goals it set stay on the Goals page.', confirm: 'Remove', danger: true })
+    if (!ok) return
+    const r = await run('remove', () => api.removeContinuum(d.id))
+    if (r) show(r)
+  }
   const times = f?.schedule_windows || []
   const setTimes = (rows) => { setF((x) => ({ ...x, schedule_windows: rows })); setSaved(false) }
   const editTime = (i, patch) => setTimes(times.map((w, k) => (k === i ? { ...w, ...patch } : w)))
@@ -64,11 +104,11 @@ export default function Continuum() {
   const acct = d?.accounts?.find((a) => a.account === (f?.account || d?.settings.account))
   const switchOn = async () => {
     if (!(f || d.settings).account) { setErr('Choose the account it runs first, under Its mandate.'); return }
-    if (dirty) { const r = await run('save', () => api.saveContinuum(withZone(f))); if (!r) return; setF(r.settings) }
+    if (dirty) { const r = await run('save', () => api.saveContinuum(withZone(f), d.id)); if (!r) return; setF(r.settings) }
     const s = f || d.settings
     const real = acct?.real && s.goal_mode === 'live'
     const ok = await confirmDialog({
-      title: 'Switch the Continuum on?',
+      title: `Switch the Continuum on for ${s.account}?`,
       message: `It will ${s.start_goals === 'auto' ? 'set up and start' : 'set up'} Autopilot goals on account ${s.account} `
         + `(${real ? 'real money' : acct?.real ? 'real account, on paper' : 'demo'}) on its own, one after another: each aims for `
         + `${s.target_pct}% and can lose at most ${s.max_loss_pct}%, ${STYLES.find((x) => x.value === s.style)?.label.toLowerCase()}, `
@@ -80,15 +120,15 @@ export default function Continuum() {
         + (s.start_goals === 'ask' ? ' Each goal waits for your Accept and activate.' : ' Switching it on is your yes to every goal it starts.'),
       confirm: 'Switch it on', danger: !!real,
     })
-    if (ok) run('on', () => api.continuumOn())
+    if (ok) run('on', () => api.continuumOn(d.id))
   }
   const switchOff = async () => {
     const running = (d.goals || []).filter((g) => RUNNING.includes(g.status)).length
     const choice = running
-      ? await choiceDialog({ title: 'Switch the Continuum off?', message: `${running} of its goals ${running === 1 ? 'is' : 'are'} still running.`,
+      ? await choiceDialog({ title: `Switch the Continuum on ${d.settings.account} off?`, message: `${running} of its goals ${running === 1 ? 'is' : 'are'} still running.`,
           choices: [{ value: 'leave', label: 'Leave them running', ghost: true }, { value: 'stop', label: 'Stop them too', danger: true }] })
-      : (await confirmDialog({ title: 'Switch the Continuum off?', message: 'It stops setting goals.', confirm: 'Switch it off' })) && 'leave'
-    if (choice) run('off', () => api.continuumOff({ stop_goals: choice === 'stop' }))
+      : (await confirmDialog({ title: `Switch the Continuum on ${d.settings.account} off?`, message: 'It stops setting goals on this account. Any others carry on.', confirm: 'Switch it off' })) && 'leave'
+    if (choice) run('off', () => api.continuumOff({ stop_goals: choice === 'stop' }, d.id))
   }
 
   const st = d?.status
@@ -111,11 +151,30 @@ export default function Continuum() {
           </div>
           <div className="ct-hero-actions">
             {d && !d.enabled && <button className="btn btn--primary" disabled={!!busy} onClick={switchOn}><Power size={15} /> Switch on</button>}
-            {d?.enabled && st?.key === 'suspended' && <button className="btn btn--primary" disabled={!!busy} onClick={() => run('resume', api.continuumResume)}><Play size={15} /> Resume</button>}
-            {d?.enabled && st?.key !== 'suspended' && <button className="btn btn--ghost" disabled={!!busy} onClick={() => run('check', api.continuumCheck)}><RefreshCw size={14} className={busy === 'check' ? 'rk-spin' : ''} /> Check now</button>}
+            {d?.enabled && st?.key === 'suspended' && <button className="btn btn--primary" disabled={!!busy} onClick={() => run('resume', () => api.continuumResume(d.id))}><Play size={15} /> Resume</button>}
+            {d?.enabled && st?.key !== 'suspended' && <button className="btn btn--ghost" disabled={!!busy} onClick={() => run('check', () => api.continuumCheck(d.id))}><RefreshCw size={14} className={busy === 'check' ? 'rk-spin' : ''} /> Check now</button>}
             {d?.enabled && <button className="btn btn--ghost" disabled={!!busy} onClick={switchOff}><Power size={15} /> Switch off</button>}
           </div>
         </header>
+        {d?.desks?.some((x) => x.account) && (
+          <div className="ct-desks" role="tablist" aria-label="The accounts it runs">
+            {d.desks.map((x) => {
+              const on = x.id === d.id
+              return (
+                <button key={x.id} type="button" role="tab" aria-selected={on} title={x.status.words}
+                        className={'acct-chip ct-desk' + (on ? ' acct-chip--on' : '')} onClick={() => pick(x.id)}>
+                  {on && <Check size={12} strokeWidth={2.5} />}
+                  <span className={'ct-dot ct-dot--' + x.status.key} aria-hidden="true" />
+                  {x.account || 'No account yet'}
+                  {x.account && x.real != null && <span className="acct-chip-tag">{x.real ? 'Real' : 'Demo'}</span>}
+                </button>
+              )
+            })}
+            {d.desks.every((x) => x.account) && free.length > 0 && (
+              <button type="button" className="acct-chip ct-desk-add" disabled={!!busy} onClick={addDesk}><Plus size={13} /> Add an account</button>
+            )}
+          </div>
+        )}
         {err && <div className="alert alert--danger">{err}</div>}
 
         {d?.enabled && (
@@ -215,11 +274,13 @@ export default function Continuum() {
           <section className="card ct-card">
             <div className="card-head"><SlidersHorizontal size={18} strokeWidth={1.75} /><div><h2 className="card-title">Its mandate</h2>
               <p className="card-sub">What every goal it creates must use, and the limits it works inside. It decides when goals start, what they
-                focus on and when to end them. Changes apply on its next check.</p></div></div>
+                focus on and when to end them. Changes apply on its next check. Each account it runs has its own.</p></div></div>
             <div className="card-body">
               <div className="ct-grid">
-                <Field label="Account it runs"><Dropdown value={f.account} onChange={set('account')} placeholder="Choose an account"
-                  options={(d.accounts || []).map((a) => ({ value: a.account, label: `${a.account} · ${a.real ? 'Real' : 'Demo'}` }))} /></Field>
+                <Field label={d.enabled ? 'Account it runs (switch it off to change)' : 'Account it runs'}>
+                  <Dropdown value={f.account} onChange={set('account')} placeholder="Choose an account" disabled={d.enabled}
+                    options={(d.accounts || []).filter((a) => !a.desk || a.desk === d.id)
+                      .map((a) => ({ value: a.account, label: `${a.account} · ${a.real ? 'Real' : 'Demo'}` }))} /></Field>
                 <Field label="Who sets the objectives"><Dropdown value={f.objective_mode} onChange={set('objective_mode')}
                   options={[{ value: 'own', label: 'It finds its own' }, { value: 'user', label: 'It waits for mine' }]} /></Field>
                 {f.objective_mode === 'user' && (
@@ -249,6 +310,11 @@ export default function Continuum() {
               <div className="ct-save">
                 <button className="btn btn--primary btn--sm" disabled={!dirty || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save mandate'}</button>
                 {saved && !dirty && <span className="muted">Saved</span>}
+                {d.desks?.length > 1 && !d.enabled && (
+                  <button type="button" className="btn btn--ghost btn--sm ct-remove" disabled={!!busy} onClick={removeDesk}>
+                    <Trash2 size={14} /> Remove this account
+                  </button>
+                )}
               </div>
             </div>
           </section>

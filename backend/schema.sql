@@ -818,23 +818,50 @@ CREATE TABLE IF NOT EXISTS proxy_routes (
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- The Continuum Transfunctioner (continuum.py): one row per user, and what it did and was asked.
+-- The Continuum Transfunctioner (continuum.py): one row per account it runs, each with its own
+-- mandate, switch, limits and record, and what each did and was asked.
 CREATE TABLE IF NOT EXISTS continuum (
-    user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     enabled     BOOLEAN NOT NULL DEFAULT FALSE,
     settings    JSONB NOT NULL DEFAULT '{}',
     state       JSONB NOT NULL DEFAULT '{}',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Before 1.4.186 there was one row per user, keyed by the user. Its row keeps everything and gets an id.
+ALTER TABLE continuum ADD COLUMN IF NOT EXISTS id UUID NOT NULL DEFAULT gen_random_uuid();
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+             WHERE i.indrelid = 'continuum'::regclass AND i.indisprimary AND a.attname = 'user_id') THEN
+    ALTER TABLE continuum DROP CONSTRAINT continuum_pkey;
+    ALTER TABLE continuum ADD PRIMARY KEY (id);
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_continuum_user ON continuum(user_id, created_at);
+-- One Continuum per account: two running one account would fight over it.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_continuum_account ON continuum (user_id, (settings->>'account'))
+  WHERE COALESCE(settings->>'account', '') <> '';
 CREATE TABLE IF NOT EXISTS continuum_log (
     id          BIGSERIAL PRIMARY KEY,
     user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    kind        TEXT NOT NULL,          -- decision|goal|stop|result|question|answer|objective|limit|suspend|stuck|note|error|switch
+    continuum_id UUID,
+    kind        TEXT NOT NULL,          -- decision|goal|stop|result|question|answer|objective|limit|suspend|stuck|note|error|switch|hours
     note        TEXT NOT NULL,
     detail      JSONB NOT NULL DEFAULT '{}',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_continuum_log ON continuum_log(user_id, created_at DESC);
--- Which goals the Continuum made: it manages only those, never the owner's own.
+ALTER TABLE continuum_log ADD COLUMN IF NOT EXISTS continuum_id UUID;
+CREATE INDEX IF NOT EXISTS idx_continuum_log_desk ON continuum_log(continuum_id, created_at DESC);
+-- Which goals the Continuum made: it manages only those, never the owner's own; and which of them made it.
 ALTER TABLE goals ADD COLUMN IF NOT EXISTS origin TEXT;
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS continuum_id UUID;
+-- Rows from before 1.4.186 belong to the user's only Continuum. Nothing new is ever left without one.
+UPDATE continuum_log l SET continuum_id = c.id FROM continuum c
+ WHERE l.continuum_id IS NULL AND c.user_id = l.user_id
+   AND (SELECT count(*) FROM continuum c2 WHERE c2.user_id = l.user_id) = 1;
+UPDATE goals g SET continuum_id = c.id FROM continuum c
+ WHERE g.origin = 'continuum' AND g.continuum_id IS NULL AND c.user_id = g.user_id
+   AND (SELECT count(*) FROM continuum c2 WHERE c2.user_id = g.user_id) = 1;

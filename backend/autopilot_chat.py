@@ -128,18 +128,21 @@ TOOLS = [
          "title": {"type": "string"}},
          "required": ["objective", "target", "max_loss", "horizon"]}},
     {"name": "continuum",
-     "description": "The Continuum Transfunctioner, the CEO of Autopilot. When the user has switched it on, it "
-                    "keeps an account working: it sets the objective (its own, or the user's), creates Autopilot "
-                    "goals on the user's mandate, watches them, ends them and starts the next, and is asked "
-                    "questions about running the account so it never sits idle. action: status (the default: on "
-                    "or off, its mandate, objective, results since switched on, its goals, its latest decisions "
-                    "and its answers to the questions), check_now (make it decide now), switch_off (stop_goals="
-                    "true also stops the goals it set, close_positions=true closes their positions). Switching it "
-                    "on, resuming it after a suspension and changing its mandate or when it works (all the "
-                    "time, set times each week, or one stretch) are the user's own, on the "
-                    "Continuum page (/continuum): you cannot do them.",
+     "description": "The Continuum Transfunctioner, the CEO of Autopilot. One per account, each with its own "
+                    "mandate; the user may run it on several accounts at once. Switched on, it keeps that account "
+                    "working: it sets the objective (its own, or the user's), creates Autopilot goals on the "
+                    "mandate, watches them, ends them and starts the next, and is asked questions about running "
+                    "the account so it never sits idle. action: status (the default: on or off, its mandate, "
+                    "objective, results since switched on, its goals, its latest decisions and its answers to the "
+                    "questions; without account, every account's), check_now (make it decide now), switch_off "
+                    "(stop_goals=true also stops the goals it set, close_positions=true closes their positions). "
+                    "account: which account's Continuum; needed for check_now and switch_off when more than one "
+                    "is on. Switching it on, adding an account, resuming it after a suspension and changing its "
+                    "mandate or when it works (all the time, set times each week, or one stretch) are the user's "
+                    "own, on the Continuum page (/continuum): you cannot do them.",
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["status", "check_now", "switch_off"]},
+         "account": {"type": "string", "description": "The account number its Continuum runs."},
          "stop_goals": {"type": "boolean"}, "close_positions": {"type": "boolean"}}}},
 ]
 NAMES = {t["name"] for t in TOOLS}
@@ -430,28 +433,54 @@ CT_SHOWN = ("switch", "objective", "decision", "goal", "stop", "result", "limit"
 
 
 def _continuum(user_id, args) -> dict:
-    """The Continuum as the assistant reads it: the page's own view, without costs or model names.
-    Switching it off only ever reduces risk, so the assistant may; switching on is the user's press."""
+    """The Continuum as the assistant reads it: the page's own view, without costs or model names. One per
+    account. Switching it off only ever reduces risk, so the assistant may; switching on is the user's press."""
+    import continuum as ct
+    act = args.get("action") or "status"
+    every = ct.desks(user_id)
+    named = str(args.get("account") or "").strip()
+    if named:
+        rows = [r for r in every if str(r["settings"]["account"]) == named]
+        if not rows:
+            have = [str(r["settings"]["account"]) for r in every if r["settings"]["account"]]
+            raise _Err(f"There is no Continuum on account {named}."
+                       + (f" It is set up on {', '.join(have)}." if have else "")
+                       + " The user adds an account on the Continuum page (/continuum).")
+    elif act == "status":
+        rows = every
+    else:
+        on = [r for r in every if r["enabled"]]
+        if len(on) > 1:
+            raise _Err("The Continuum is on for accounts " + ", ".join(str(r["settings"]["account"]) for r in on)
+                       + ". Ask the user which account, then pass it as account.")
+        rows = on or every[:1]
+    if len(rows) == 1:
+        return _continuum_one(user_id, rows[0], act, args)
+    return {"accounts": [_continuum_one(user_id, r, act, args, brief=True) for r in rows],
+            "note": "One Continuum per account, each on its own mandate."}
+
+
+def _continuum_one(user_id, row, act, args, brief=False) -> dict:
     import threading
     import continuum as ct
     import continuum_api as cta
-    act = args.get("action") or "status"
-    row = ct.get(user_id)
+    cid = row["id"]
     if act == "check_now":
         if not row["enabled"]:
-            raise _Err("The Continuum is off. Only the user can switch it on, on the Continuum page (/continuum).")
-        threading.Thread(target=ct.cycle, args=(user_id, True), daemon=True).start()
-        v = cta._view(user_id)
+            raise _Err(f"The Continuum on account {row['settings']['account']} is off. Only the user can switch it "
+                       "on, on the Continuum page (/continuum).")
+        threading.Thread(target=ct.cycle, args=(cid, True), daemon=True).start()
+        v = cta._view(user_id, cid)
         v["note"] = "It is deciding now. What it decides shows on the Continuum page and in this tool within a minute or two."
     elif act == "switch_off":
         if not row["enabled"]:
-            raise _Err("The Continuum is already off.")
+            raise _Err(f"The Continuum on account {row['settings']['account']} is already off.")
         v = cta.switch_off(body={"stop_goals": bool(args.get("stop_goals")),
-                                 "close_positions": bool(args.get("close_positions"))}, user=_user(user_id))
+                                 "close_positions": bool(args.get("close_positions"))}, desk=cid, user=_user(user_id))
         v["note"] = ("Switched off. " + ("The goals it set are stopped." if args.get("stop_goals")
                                          else "The goals it set carry on under their own limits until they end."))
     else:
-        v = cta._view(user_id)
+        v = cta._view(user_id, cid)
     s, p = v["settings"], v["progress"]
     when = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%H:%M UTC") if t else None  # noqa: E731
     out = {"on": v["enabled"], "status": v["status"]["words"], "page": "/continuum",
@@ -468,11 +497,11 @@ def _continuum(user_id, args) -> dict:
            "objective": p.get("objective"), "since_switched_on": p.get("since_on"), "equity": p.get("equity"),
            "peak": p.get("peak"), "next_check": when(p.get("next_decision_at")), "suspended": p.get("suspended"),
            "its_goals": [{"title": g["title"], "status": g["status"], "profit": g.get("realised"),
-                          "page": f"/goals/{g['id']}"} for g in (v.get("goals") or [])[:6]],
+                          "page": f"/goals/{g['id']}"} for g in (v.get("goals") or [])[:3 if brief else 6]],
            "latest": [{"kind": l["kind"], "said": l["note"], "at": l["at"].astimezone(timezone.utc).strftime("%a %H:%M UTC")}
-                      for l in v["log"] if l["kind"] in CT_SHOWN][:10],
+                      for l in v["log"] if l["kind"] in CT_SHOWN][:4 if brief else 10],
            "its_answers": [{"asked": (l.get("detail") or {}).get("q"), "answered": l["note"]}
-                           for l in v["log"] if l["kind"] == "answer"][:4]}
+                           for l in v["log"] if l["kind"] == "answer"][:2 if brief else 4]}
     if v.get("note"):
         out["note"] = v["note"]
     if not v["enabled"]:
@@ -849,23 +878,25 @@ def _start(user_id, args) -> dict:
 
 # ── the system prompt ─────────────────────────────────────────────────────────
 def _continuum_line(user_id) -> str:
-    """One line when the Continuum is on, from the database only: nothing when it is off."""
+    """One line per account whose Continuum is on, from the database only: nothing when none is."""
     try:
-        import continuum_api as cta
-        with db.connect() as conn:
-            r = conn.execute("SELECT enabled, settings, state FROM continuum WHERE user_id = %s", (user_id,)).fetchone()
-        if not r or not r["enabled"]:
-            return ""
         import continuum as ct
-        row = {"enabled": True, "settings": {**ct.DEFAULTS, **(r["settings"] or {})}, "state": dict(r["state"] or {})}
-        st, s = cta._status(row)["words"], row["settings"]
-        obj = row["state"].get("objective")
-        return (f"\nThe Continuum Transfunctioner is ON for account {s.get('account')} ({st}): goals of "
-                f"{s.get('target_pct'):g}% target and {s.get('max_loss_pct'):g}% most loss, {s.get('style')}, "
-                f"{s.get('period')} each, up to {s.get('max_goals')} at once"
-                + (f"; it works {__import__('continuum_schedule').describe(s)}"
-                   if s.get("schedule_mode", "always") != "always" else "")
-                + (f"; its objective: {str(obj)[:160]}" if obj else "") + ".")
+        import continuum_api as cta
+        import continuum_schedule as sched
+        with db.connect() as conn:
+            rows = conn.execute("SELECT * FROM continuum WHERE user_id = %s AND enabled ORDER BY created_at",
+                                (user_id,)).fetchall()
+        out = ""
+        for r in rows:
+            row = ct._row(r)
+            st, s = cta._status(row)["words"], row["settings"]
+            obj = row["state"].get("objective")
+            out += (f"\nThe Continuum Transfunctioner is ON for account {s.get('account')} ({st}): goals of "
+                    f"{s.get('target_pct'):g}% target and {s.get('max_loss_pct'):g}% most loss, {s.get('style')}, "
+                    f"{s.get('period')} each, up to {s.get('max_goals')} at once"
+                    + (f"; it works {sched.describe(s)}" if s.get("schedule_mode", "always") != "always" else "")
+                    + (f"; its objective: {str(obj)[:160]}" if obj else "") + ".")
+        return out
     except Exception:
         return ""
 
@@ -961,7 +992,8 @@ def prompt_block(user_id) -> str:
         "it look again now, use autopilot_control look_now."
         "\n- THE CONTINUUM TRANSFUNCTIONER (page /continuum) is the CEO of Autopilot. Switched on by the user, it "
         "keeps an account working: it sets the objective, creates goals on the user's mandate, watches and ends them "
-        "and starts the next, without stopping. Read it with the continuum tool. Before stopping or changing a goal "
+        "and starts the next, without stopping. It runs one per account, each on its own mandate, so a user may "
+        "run several accounts at once. Read it with the continuum tool. Before stopping or changing a goal "
         "set by the Continuum, say the Continuum runs it and will set another while it is on. When the user wants "
         "the account run continuously ('keep trading for me', 'run my account non-stop'), tell them about it: only "
         "they can switch it on, on its page. You may check it now or switch it off when they ask."
