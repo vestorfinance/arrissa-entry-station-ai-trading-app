@@ -2,6 +2,16 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.193",
+      "items": [
+        {
+          "title": "Every AI model has its price",
+          "text": "Autopilot now knows the published price of the newest OpenAI, Anthropic, Google and xAI models. Model time on a goal is right, the analysts move to a cheaper model when yours costs more, and the red no-price line under each turn is gone."
+        }
+      ],
+      "date": "2026-12-17T09:50:06Z"
+    },
+    {
       "version": "1.4.192",
       "items": [
         {

@@ -210,8 +210,18 @@ LLM_PRICING = {
 
 
 def price_for(model):
+    """USD per million tokens. The rates set here win (the house model is billed by
+    them); any other model takes its published price from model_prices; a model
+    neither knows has none, and None is returned rather than a guess."""
     m = (model or "").lower()
-    return next((p for k, p in LLM_PRICING.items() if k in m), None)
+    hit = next((p for k, p in LLM_PRICING.items() if k in m), None)
+    if hit or not m:
+        return hit
+    try:
+        import model_prices
+        return model_prices.lookup(m)
+    except Exception:
+        return None
 
 
 def cost_of(usage, model):

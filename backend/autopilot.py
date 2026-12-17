@@ -2240,14 +2240,25 @@ def _journal_tail(goal_id, n=10):
 def _charge(goal_id, cost, usage=None, model=None, credits=None):
     """Advance the goal's spend, and say so if a model has no price: the bill would be
     zero and a credit budget could never bind. No price is invented, because that is a
-    wrong bill; the gap is shown so somebody adds the real rate."""
+    wrong bill; the gap is shown so somebody adds the real rate.
+
+    Said only where there IS a credit budget (the hosted edition), and once per goal and
+    model. On Community there are no credits, and a red line on every turn read to a
+    client as the model failing while it worked perfectly well."""
     if not cost and usage and (usage.get("in") or usage.get("out")) and model:
         try:
             import billing
-            if billing.price_for(model) is None:
-                journal(goal_id, "error", "This model has no price set, so this turn was costed at "
-                                          "zero and does not count against the credit budget.",
-                        {"model": model, "usage": usage})
+            import edition
+            if edition.metered() and billing.price_for(model) is None:
+                with db.connect() as conn:
+                    said = conn.execute(
+                        "SELECT 1 FROM goal_journal WHERE goal_id = %s AND kind = 'error' "
+                        "AND note LIKE 'This model has no price set%%' AND detail->>'model' = %s LIMIT 1",
+                        (goal_id, model)).fetchone()
+                if not said:
+                    journal(goal_id, "error", "This model has no price set, so its turns are costed at "
+                                              "zero and do not count against the credit budget.",
+                            {"model": model, "usage": usage})
         except Exception:
             pass
     if not cost:

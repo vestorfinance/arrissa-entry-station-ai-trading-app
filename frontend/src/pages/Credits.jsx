@@ -85,6 +85,7 @@ const DATA = [
   ['Calendars', 'Nager.Date, Canada Holidays'],
   ['Brokers and platforms', 'Exness, TradeLocker, MetaQuotes MetaTrader 5, Telegram'],
   ['Open standards', 'Model Context Protocol'],
+  ['AI model prices', 'OpenRouter\'s public model list'],
 ]
 
 const MARKS = [
