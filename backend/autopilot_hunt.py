@@ -10,6 +10,7 @@ job, with everything else the platform knows in front of it.
 
 It is plain arithmetic and costs nothing, so it can run every minute or two all session.
 """
+import re
 from datetime import datetime, timezone
 
 import market_hours
@@ -27,20 +28,79 @@ DEFAULT_UNIVERSE = ("XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", 
 MAX_SYMBOLS = 14
 BARS = 120
 
+# More of each class, screened only when the plan allows that class by name ("indices").
+CLASS_EXTRAS = {
+    "fx": ("NZDUSD", "USDCHF", "EURJPY", "GBPJPY", "EURGBP", "AUDJPY", "EURAUD"),
+    "metals": ("XPTUSD",),
+    "indices": ("UK100", "JP225", "AUS200", "FR40", "HK50", "STOXX50"),
+    "energy": ("UKOIL", "XNGUSD"),
+    "crypto": ("SOLUSD", "XRPUSD", "LTCUSD"),
+}
+
+# One instrument, the names brokers give it. The plans and the default screen speak
+# Exness's names (US30, USTEC, DE30, USOIL). A broker calling the Dow DJ30, the Nasdaq
+# NAS100 or oil WTI had them dropped from the screen without a word, which left a goal on
+# "everything" watching only currency pairs. First name first: a broker that has it is
+# given it, and the others are only tried when it does not.
+ALSO_CALLED = (
+    ("XAUUSD", "GOLD"),
+    ("XAGUSD", "SILVER"),
+    ("XPTUSD", "PLATINUM"),
+    ("US500", "SPX500", "SP500", "USA500", "US500CASH", "SPX"),
+    ("USTEC", "NAS100", "US100", "USTECH", "NDX100", "NQ100", "USA100", "NASDAQ", "NDX"),
+    ("US30", "WS30", "DJ30", "DJI30", "USA30", "DOW30", "DJIA"),
+    ("DE30", "DE40", "GER40", "GER30", "DAX40", "DAX"),
+    ("UK100", "FTSE100", "UK100CASH", "FTSE"),
+    ("JP225", "JPN225", "NIKKEI225", "NI225", "JAP225"),
+    ("FR40", "FRA40", "CAC40"),
+    ("AUS200", "AU200", "ASX200"),
+    ("STOXX50", "EU50", "EUSTX50", "STOXX50E"),
+    ("USOIL", "WTI", "XTIUSD", "USOUSD", "WTIUSD", "CRUDE"),
+    ("UKOIL", "BRENT", "XBRUSD", "UKOUSD"),
+    ("XNGUSD", "NGAS", "NATGAS"),
+    ("BTCUSD", "BTCUSDT", "BITCOIN"),
+    ("ETHUSD", "ETHUSDT", "ETHEREUM"),
+)
+_FAMILY = {n: fam for fam in ALSO_CALLED for n in fam}
+
 # What a word in the plan means, for instruments the user ruled in or out by class.
 CLASS_PREFIXES = {
     "crypto": ("BTC", "ETH", "XRP", "SOL", "ADA", "DOGE", "LTC", "BNB", "DOT", "AVAX",
-               "LINK", "MATIC", "TRX", "SHIB"),
-    "metals": ("XAU", "XAG", "XPT", "XPD", "XCU"),
+               "LINK", "MATIC", "TRX", "SHIB", "BITCOIN", "ETHEREUM"),
+    "metals": ("XAU", "XAG", "XPT", "XPD", "XCU", "GOLD", "SILVER", "PLATINUM"),
     "indices": ("US30", "US500", "USTEC", "NAS", "SPX", "DE30", "DE40", "GER", "UK100",
-                "JP225", "STOXX", "HK50", "AUS200", "FR40"),
-    "energy": ("USOIL", "UKOIL", "XTI", "XBR", "XNG", "WTI", "BRENT"),
+                "JP225", "STOXX", "HK50", "AUS200", "FR40", "US100", "WS30", "DJ30", "DJI",
+                "USA30", "USA500", "USA100", "SP500", "NDX", "NQ100", "DAX", "DOW30", "FTSE",
+                "JPN225", "NIKKEI", "NI225", "FRA40", "CAC40", "AU200", "ASX200", "EU50",
+                "EUSTX50"),
+    "energy": ("USOIL", "UKOIL", "XTI", "XBR", "XNG", "WTI", "BRENT", "USOUSD", "UKOUSD",
+               "NGAS", "NATGAS", "CRUDE"),
     "fx": ("EUR", "GBP", "USD", "AUD", "NZD", "CAD", "CHF", "JPY"),
 }
+CLASS_WORDS = {"fx": "Currencies", "metals": "Metals", "indices": "Indices", "energy": "Energy",
+               "crypto": "Crypto"}
+
+
+def core(symbol) -> str:
+    """The name without a broker's decoration: 'US30.cash' -> 'US30CASH', '[DJI30]' -> 'DJI30',
+    '#US30' -> 'US30'. Suffixes stay; matching allows for them."""
+    return re.sub(r"[^A-Z0-9]", "", str(symbol or "").upper())
+
+
+def _names_for(name) -> tuple:
+    n = core(name)
+    return _FAMILY.get(n) or (n,)
+
+
+def _same(sym_core, name) -> bool:
+    """Is this broker symbol (its core) the instrument `name`? Exactly, or with a short
+    broker suffix: XAUUSDM, US30CASH, GER40I."""
+    return sym_core == name or (sym_core.startswith(name) and len(sym_core) - len(name) <= 5
+                                and not (name[-1:].isdigit() and sym_core[len(name):len(name) + 1].isdigit()))
 
 
 def in_class(symbol, cls) -> bool:
-    s = str(symbol or "").upper()
+    s = core(symbol)
     if cls == "fx":
         # Six letters of two currencies. A prefix alone would call USTEC a currency.
         codes = CLASS_PREFIXES["fx"]
@@ -48,41 +108,121 @@ def in_class(symbol, cls) -> bool:
     return any(s.startswith(p) for p in CLASS_PREFIXES.get(cls, ()))
 
 
+def class_of(symbol) -> str | None:
+    for c in ("metals", "energy", "crypto", "indices", "fx"):
+        if in_class(symbol, c):
+            return c
+    return None
+
+
+def _named(s, names) -> bool:
+    """Does the symbol fall under any of these plan names, under whatever name the broker uses?"""
+    raw, c = str(s or "").upper(), core(s)
+    for a in names:
+        a = str(a).upper()
+        if raw.startswith(a) or a in raw:
+            return True
+        if any(_same(c, n) for n in _names_for(a)):
+            return True
+    return False
+
+
 def allowed(symbol, hard) -> bool:
     """Does the plan let this goal trade this? One answer, used by the screens and by
-    the guard alike, so the agent is never shown what it may not touch."""
+    the guard alike, so the agent is never shown what it may not touch. A plan that says
+    US30 means the Dow on a broker that calls it DJ30, for an allow and a ban alike."""
     s = str(symbol or "").upper()
-    deny = [str(d).upper() for d in (hard.get("instruments_deny") or [])]
-    if any(s.startswith(d) or d in s for d in deny):
+    if _named(s, hard.get("instruments_deny") or []):
         return False
     if any(in_class(s, c) for c in (hard.get("deny_classes") or [])):
         return False
     allow = [str(a).upper() for a in (hard.get("instruments_allow") or [])]
     classes = hard.get("allow_classes") or []
     if allow or classes:
-        return (any(s.startswith(a) or a in s for a in allow)
-                or any(in_class(s, c) for c in classes))
+        return _named(s, allow) or any(in_class(s, c) for c in classes)
     return True
+
+
+def resolve(t, name, instruments=None):
+    """This broker's symbol for `name`, or None when it has no such instrument. A name with
+    known aliases is tried under each of them in turn; any other goes through the chat's
+    resolver (which also reads words like 'gold')."""
+    import agent
+    rows = instruments if instruments is not None else (t.instruments() or [])
+    fam = _FAMILY.get(core(name))
+    if fam:
+        cores = [(core(i.get("symbol")), str(i.get("symbol"))) for i in rows]
+        for n in fam:
+            hits = [sym for c, sym in cores if _same(c, n)]
+            if hits:
+                hits.sort(key=lambda sym: (core(sym) != n, len(sym)))
+                return hits[0]
+        return None
+    try:
+        r = agent._resolve_symbol(t, name)
+    except Exception:
+        return None
+    have = {str(i.get("symbol")).upper() for i in rows}
+    return r if str(r).upper() in have else None
+
+
+def universe_report(goal, t) -> dict:
+    """What this goal watches, as this broker names it, and what it left out and why.
+    The client sees this: "why only currency pairs?" deserves an answer on the page."""
+    plan = goal.get("plan") or {}
+    hard, soft = plan.get("hard") or {}, plan.get("soft") or {}
+    names = list(hard.get("instruments_allow") or []) + list(soft.get("watch_instruments") or [])
+    classes = [c for c in (hard.get("allow_classes") or []) if c in CLASS_EXTRAS]
+    if not names or classes:
+        names = names + list(DEFAULT_UNIVERSE)
+        for c in classes:
+            names += list(CLASS_EXTRAS[c])
+    rows = t.instruments() or []
+    watching, left, seen = [], [], set()
+    for n in names:
+        key = _FAMILY.get(core(n), (core(n),))[0]
+        if key in seen:
+            continue
+        seen.add(key)
+        r = resolve(t, n, rows)
+        if not r:
+            left.append({"name": n, "why": "this broker does not offer it under any name we know"})
+            continue
+        if r in watching:
+            continue
+        if not allowed(r, hard):
+            left.append({"name": r, "why": "outside what this goal may trade"})
+            continue
+        watching.append(r)
+    for r in watching[MAX_SYMBOLS:]:
+        left.append({"name": r, "why": f"it keeps {MAX_SYMBOLS} instruments on its screen at once"})
+    watching = watching[:MAX_SYMBOLS]
+    return {"watching": [{"symbol": r, "class": class_of(r)} for r in watching], "left_out": left}
 
 
 def universe(goal, t) -> list:
     """What this goal is allowed to look at, as this broker names it."""
-    import agent
-    plan = goal.get("plan") or {}
-    hard, soft = plan.get("hard") or {}, plan.get("soft") or {}
-    names = list(hard.get("instruments_allow") or []) + list(soft.get("watch_instruments") or [])
-    if not names or hard.get("allow_classes"):
-        names = names + list(DEFAULT_UNIVERSE)
-    have = {str(i.get("symbol")).upper(): i for i in t.instruments()}
-    out = []
-    for n in names:
-        try:
-            r = agent._resolve_symbol(t, n)
-        except Exception:
+    return [w["symbol"] for w in universe_report(goal, t)["watching"]]
+
+
+def offer(t, hard=None) -> dict:
+    """What this account can trade, class by class, inside `hard`'s limits: the screen's
+    instruments and the extras of every class. Continuum is shown this so it stops reaching
+    for currency pairs by habit, and can say what the broker does not have."""
+    hard = hard or {}
+    rows = t.instruments() or []
+    out, missing = {}, []
+    for n in list(DEFAULT_UNIVERSE) + [x for c in CLASS_EXTRAS.values() for x in c]:
+        r = resolve(t, n, rows)
+        if not r:
+            missing.append(n)
             continue
-        if str(r).upper() in have and r not in out and allowed(r, hard):
-            out.append(r)
-    return out[:MAX_SYMBOLS]
+        if not allowed(r, hard):
+            continue
+        c = class_of(r) or "other"
+        if r not in out.setdefault(c, []):
+            out[c].append(r)
+    return {"by_class": out, "not_on_this_broker": missing}
 
 
 # ── indicators, on plain lists ────────────────────────────────────────────────
@@ -180,7 +320,8 @@ def scan(goal, t) -> dict:
     etf, btf = STYLE_TF.get(style, STYLE_TF["intraday"])
     board, moves, failed, idle = [], [], 0, []
     tf = TF_NAME.get(etf, str(etf))
-    for sym in universe(goal, t):
+    report = universe_report(goal, t)
+    for sym in [w["symbol"] for w in report["watching"]]:
         try:
             cat = next((i.get("category") for i in t.instruments()
                         if str(i.get("symbol")).upper() == str(sym).upper()), None)
@@ -220,7 +361,7 @@ def scan(goal, t) -> dict:
         for what in row["moves"]:
             moves.append({"symbol": sym, "what": what, "bar_time": read["bar_time"]})
     return {"board": board, "moves": moves, "failed": failed, "style": style, "not_trading": idle,
-            "at": datetime.now(timezone.utc).isoformat(),
+            "universe": report, "at": datetime.now(timezone.utc).isoformat(),
             "tf": tf, "htf": TF_NAME.get(btf, str(btf))}
 
 

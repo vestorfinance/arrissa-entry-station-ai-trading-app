@@ -762,6 +762,21 @@ def goal_accounts(user: dict = Depends(current_user)):
     return {"accounts": out}
 
 
+def _unpriced(p) -> dict:
+    """An open position as the goal's own ledger has it, for when the broker cannot be read."""
+    it = p["intent"] or {}
+
+    def num(v):
+        try:
+            return float(v) if v not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    return {"id": str(p["position_id"]), "symbol": it.get("symbol"), "side": it.get("side"),
+            "volume": it.get("volume"), "profit": None, "entry": None, "price": None,
+            "sl": num(it.get("last_sl")) or num(it.get("sl")), "tp": num(it.get("last_tp")) or num(it.get("tp")),
+            "unpriced": True}
+
+
 @router.get("/{goal_id}")
 def get_goal(goal_id: str, user: dict = Depends(current_user)):
     g = _own(goal_id, user["id"])
@@ -796,10 +811,18 @@ def get_goal(goal_id: str, user: dict = Depends(current_user)):
         sources = brief.sources_now(g)
     except Exception:
         sources = view.get("sources") or []
+    open_rows = autopilot._manage(g, pl)
+    if not pl.get("ok"):
+        # The broker could not be read this time. An empty list here said "nothing open"
+        # while trades were open; its own record says what it holds, without live prices.
+        open_rows = [_unpriced(p) for p in pos
+                     if p["closed_at"] is None and (p["intent"] or {}).get("kind") != "pending"]
     return {
         "goal": _ser(g, {"pl": guard._slim_pl(pl), "why": autopilot.why_idle(g)}),
         "desk": {"clock": clk, "pace": autopilot.pace(g, pl, clk), "risk_room": room,
-                 "open": autopilot._manage(g, pl), "working": pl.get("working") or [],
+                 "open": open_rows, "read_error": None if pl.get("ok") else (pl.get("error") or "could not read the account"),
+                 "universe": view.get("universe"), "not_trading": view.get("not_trading") or [],
+                 "working": pl.get("working") or [],
                  "board": view.get("board") or [], "tf": view.get("tf"), "htf": view.get("htf"),
                  "reads": autopilot._my_reads(g), "analysis_runs": autopilot._analysis_runs(g),
                  "sources": sources, "last_glance": view.get("last_glance"),

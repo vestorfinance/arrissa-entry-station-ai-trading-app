@@ -2,6 +2,27 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.195",
+      "items": [
+        {
+          "title": "Every Autopilot trade on the Trades page",
+          "text": "Open trades now show on the Trades page with their running profit, beside the closed ones. A trade that closed while the broker was slow to report it, or after its goal had stopped, now gets its result, so Won, Lost and Net add up.",
+          "link": "/goals"
+        },
+        {
+          "title": "Indices, metals and oil on any MT5 broker",
+          "text": "Autopilot and Continuum now find the Dow, Nasdaq, S&P 500, DAX, gold and oil under your broker's own names, such as DJ30, NAS100, GER40, GOLD or WTI. Each goal's Market page shows what it watches and why anything is left out.",
+          "link": "/goals"
+        },
+        {
+          "title": "Choose what Continuum trades",
+          "text": "Pick Everything, Currencies, Metals, Indices, Energy or Crypto in Continuum's mandate, and every goal it starts keeps to it. The page shows what your account can trade within it, and what each goal trades.",
+          "link": "/continuum"
+        }
+      ],
+      "date": "2026-12-17T15:51:46Z"
+    },
+    {
       "version": "1.4.194",
       "items": [
         {

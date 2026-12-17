@@ -30,6 +30,26 @@ const AT_END = [{ value: 'finish', label: 'Let its running goals finish' },
 const NEW_TIME = { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '08:00', to: '12:00' }
 // What each account in the row is doing, in a word: the running ones have to read as running.
 const STATE_WORD = { on: 'Running', resting: 'Off duty', paused: 'Paused', waiting: 'Waiting', suspended: 'Suspended', off: 'Off' }
+// "What it may trade" stays words (the server reads them), and these chips write the class
+// words into it, so the common choices are a press and the next goal is held to them.
+const KINDS = [['forex', 'Currencies'], ['metals', 'Metals'], ['indices', 'Indices'], ['energy', 'Energy'], ['crypto', 'Crypto']]
+const KIND_WORDS = { forex: ['forex', 'fx', 'currencies', 'pairs'], metals: ['metals', 'metal'], indices: ['indices', 'index'],
+                     energy: ['energy'], crypto: ['crypto', 'cryptos', 'coins'] }
+const CLASS_LABEL = { fx: 'Currencies', metals: 'Metals', indices: 'Indices', energy: 'Energy', crypto: 'Crypto', other: 'Other' }
+const EVERYTHING = /^(all|everything|anything|any)$/i
+const partsOf = (text) => String(text || '').split(',').map((x) => x.trim()).filter(Boolean)
+const kindOn = (text, k) => partsOf(text).some((p) => KIND_WORDS[k].includes(p.toLowerCase()))
+const everythingOn = (text) => !KINDS.some(([k]) => kindOn(text, k))
+  && !partsOf(text).some((p) => !EVERYTHING.test(p) && !/^(no|not|never|avoid|except)\b/i.test(p))
+const toggleKind = (text, k) => {
+  const on = kindOn(text, k)
+  let parts = partsOf(text).filter((p) => !EVERYTHING.test(p))
+  parts = on ? parts.filter((p) => !KIND_WORDS[k].includes(p.toLowerCase())) : [...parts, k]
+  const allow = parts.filter((p) => !/^(no|not|never|avoid|except)\b/i.test(p))
+  return (allow.length ? parts : ['all', ...parts]).join(', ')
+}
+// Everything keeps the bans ("no crypto") and drops every other choice.
+const setEverything = (text) => ['all', ...partsOf(text).filter((p) => /^(no|not|never|avoid|except)\b/i.test(p))].join(', ')
 const stretchText = (v) => (v ? new Date(v).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 
 export default function Continuum() {
@@ -218,12 +238,24 @@ export default function Continuum() {
                 {(d.goals || []).slice(0, 8).map((g) => (
                   <Link key={g.id} to={`/goals/${g.id}`} className="ct-goal">
                     <span className={'pill ' + (RUNNING.includes(g.status) ? 'pill--ok' : 'pill--muted')}>{g.status}</span>
-                    <strong>{g.title}</strong>
+                    <span className="ct-goal-name"><strong>{g.title}</strong>{g.trades && <small className="muted">Trades {g.trades}</small>}</span>
                     <span className={g.realised > 0 ? 'pnl-up' : g.realised < 0 ? 'pnl-down' : 'muted'}>{money(g.realised)}</span>
                   </Link>
                 ))}
                 {!(d.goals || []).length && <p className="muted">No goals yet. It sets one up on its next check.</p>}
               </div>
+              {d.instruments?.by_class && (
+                <div className="ct-offer">
+                  <span className="ct-offer-title">What it can trade on {d.settings.account}, inside your mandate</span>
+                  {Object.entries(d.instruments.by_class).map(([cls, syms]) => (
+                    <p key={cls}><strong>{CLASS_LABEL[cls] || cls}:</strong> {syms.join(', ')}</p>
+                  ))}
+                  {!Object.keys(d.instruments.by_class).length && <p>Nothing this account offers fits the mandate. Widen What it may trade.</p>}
+                  {(d.instruments.not_on_this_broker || []).length > 0 && (
+                    <p className="muted">Not offered by this broker: {d.instruments.not_on_this_broker.join(', ')}</p>
+                  )}
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -318,7 +350,19 @@ export default function Continuum() {
                 <Field label="Trading style"><Dropdown value={f.style} onChange={set('style')} options={STYLES} /></Field>
                 <Field label="Each goal runs for"><input className="input" value={f.period} onChange={set('period')} placeholder="4 hours, today, 3 days" /></Field>
                 <Field label="Goals at once"><input className="input" value={f.max_goals} inputMode="numeric" onChange={set('max_goals')} /></Field>
-                <Field label="What it may trade"><input className="input" value={f.instruments} onChange={set('instruments')} placeholder="all, or gold, EURUSD, no crypto" /></Field>
+                {/* Not a <label>: a click on its text would press the first chip inside it. */}
+                <div className="ct-field ct-field--wide"><span>What it may trade</span>
+                  <div className="ct-kinds">
+                    <button type="button" className={'pill pill-opt' + (everythingOn(f.instruments) ? ' pill-opt--on' : '')}
+                            onClick={() => set('instruments')(setEverything(f.instruments))}>Everything</button>
+                    {KINDS.map(([k, label]) => (
+                      <button key={k} type="button" className={'pill pill-opt' + (kindOn(f.instruments, k) ? ' pill-opt--on' : '')}
+                              onClick={() => set('instruments')(toggleKind(f.instruments, k))}>{label}</button>
+                    ))}
+                  </div>
+                  <input className="input" value={f.instruments} onChange={set('instruments')} placeholder="all, or gold, EURUSD, no crypto" />
+                  <p className="muted ct-kinds-note">Every goal it starts is held to this. Pick groups above, or name instruments and bans in words.</p>
+                </div>
                 <Field label="Trades inside each goal"><Dropdown value={f.approval_mode} onChange={set('approval_mode')}
                   options={[{ value: 'full autonomy', label: 'Full autonomy' }, { value: 'approve each trade', label: 'Approve each trade' }]} /></Field>
                 <Field label="Goals trade"><Dropdown value={f.goal_mode} onChange={set('goal_mode')}

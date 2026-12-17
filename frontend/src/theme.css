@@ -8207,6 +8207,27 @@ button.subnav-item.nav-item--active:hover,
   font-size: 12px; color: var(--text-secondary);
 }
 
+/* trades: open rows first, and a figure the broker has not given yet */
+.goal-open-word { color: var(--text-primary); font-weight: 600; }
+.goal-wait { font-size: 12.5px; }
+.goal-page .goal-note + .card { margin-top: 0; }
+
+/* market: what it watches and what it left out */
+.goal-universe { display: flex; flex-direction: column; gap: 10px; }
+.goal-universe-row { display: flex; gap: 12px; align-items: flex-start; }
+.goal-universe-label { flex: 0 0 96px; font-size: 12.5px; color: var(--text-secondary); padding-top: 5px; }
+.goal-universe-syms { display: flex; flex-wrap: wrap; gap: 6px; }
+.goal-universe-sym { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600;
+  background: var(--surface-2); border-radius: 999px; padding: 4px 10px; }
+.goal-universe-sym.is-shut { font-weight: 400; color: var(--text-secondary); }
+.goal-universe-out { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+.goal-universe-out strong { color: var(--text-primary); font-weight: 600; }
+.goal-read-note { margin-bottom: 4px; }
+@media (max-width: 640px) {
+  .goal-universe-row { flex-direction: column; gap: 6px; }
+  .goal-universe-label { flex: none; padding-top: 0; }
+}
+
 /* lessons */
 .goal-note { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); background: var(--surface-2); border-radius: 12px; padding: 10px 14px; }
 .goal-lessons li { display: flex; flex-direction: column; gap: 8px; }
@@ -9055,6 +9076,15 @@ a.auth-topbrand:hover { opacity: 0.8; }
 }
 .ct-goal:hover { background: var(--bg-hover, var(--bg-tertiary)); filter: brightness(1.08); }
 .ct-goal strong { flex: 1; min-width: 0; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-goal-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ct-goal-name strong { flex: none; }
+.ct-goal-name small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.ct-kinds-note { margin: 6px 0 0; font-size: 12px; }
+.ct-offer { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; }
+.ct-offer p { margin: 0; color: var(--text-secondary); }
+.ct-offer p strong { color: var(--text-primary); font-weight: 600; }
+.ct-offer-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
 .ct-qa { padding: 10px 0; }
 .ct-qa + .ct-qa { box-shadow: 0 -1px 0 var(--bg-tertiary); }
 .ct-q { font-weight: 600; font-size: 14px; margin: 0 0 4px; }

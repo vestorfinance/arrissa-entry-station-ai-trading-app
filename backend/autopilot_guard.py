@@ -200,7 +200,36 @@ def _settle_paper(goal, t) -> dict:
             "closed_now": s["closed_now"]}
 
 
-def _settle_live(goal, t) -> dict:
+FIGURE_GIVE_UP_DAYS = 14
+_figure_tried: dict = {}
+
+
+def _figure_due(goal_id, pid, closed_at) -> bool:
+    """Is it time to ask the broker again for what a closed trade came to? At once, then on
+    every pass for two minutes, every 30 seconds to two hours, then every ten minutes for two
+    weeks. It used to stop asking after two hours, so a broker slow to show a close (an MT5
+    server on a clock two hours ahead of UTC was exactly that late) left the trade at a dash
+    on the Trades page for good, and out of Won, Lost and Net."""
+    if closed_at is None:
+        return True
+    age = (datetime.now(timezone.utc) - closed_at).total_seconds()
+    if age > FIGURE_GIVE_UP_DAYS * 86400:
+        return False
+    gap = 0 if age < 120 else 30 if age < 7200 else 600
+    key = (str(goal_id), str(pid))
+    last = _figure_tried.get(key)
+    if last is not None and time.monotonic() - last < gap:
+        return False
+    if len(_figure_tried) > 5000:
+        _figure_tried.clear()
+    _figure_tried[key] = time.monotonic()
+    return True
+
+
+def _settle_live(goal, t, sweep=False) -> dict:
+    """`sweep` is the catch-up for a goal that is no longer running: it records what its
+    trades came to and nothing else. It adopts nothing (a stopped goal must not take on the
+    user's own trades) and sends no notices."""
     goal_id = goal["id"]
     hard = (goal.get("plan") or {}).get("hard") or {}
     live = t.positions() or []
@@ -219,7 +248,7 @@ def _settle_live(goal, t) -> dict:
     prefix = tag_prefix(goal_id)
     adopted = False
     for pid, p in by_id.items():
-        if pid in known:
+        if sweep or pid in known:
             continue
         if str(p.get("comment") or "").startswith(prefix):
             _adopt(goal, p, baseline=False)
@@ -262,7 +291,7 @@ def _settle_live(goal, t) -> dict:
                         "WHERE goal_id = %s AND position_id = %s",
                         (json.dumps({**intent, "kind": "market"}, default=str), goal_id, pid))
                     conn.commit()
-                if intent.get("kind") == "pending":
+                if intent.get("kind") == "pending" and not sweep:
                     _order_filled(goal, pid, intent)
             continue
         if pid in order_ids:
@@ -271,13 +300,13 @@ def _settle_live(goal, t) -> dict:
             continue
         if r["realised"] is not None:
             continue
-        # A figure the broker has still not given after two hours is not coming.
-        if r["closed_at"] is not None and (datetime.now(timezone.utc) - r["closed_at"]
-                                           > timedelta(hours=2)):
+        # Not asked on every pass once it has waited a while, but never given up on early.
+        if not _figure_due(goal_id, pid, r["closed_at"]):
             unsettled += 1
             continue
         got = _closed_figure(t, r)
         if got:
+            _figure_tried.pop((str(goal_id), pid), None)
             got = {**got, "closed_by": _how_it_closed(goal_id, pid, intent, got)}
             closed_now.append({"position_id": pid, "profit": got.get("profit"),
                                "closed_by": got.get("closed_by"),
@@ -358,18 +387,71 @@ def _closed_figure(t, row):
             got = fn(pid, since_ms)
             if got:
                 return got
-        except Exception:
-            pass
+        except Exception as e:
+            # Said in the log: a lookup that fails in silence looks exactly like a broker
+            # that has not settled yet, and a trade sat at a dash with nothing to go on.
+            print(f"[autopilot] closed result for {pid}: {e!r}"[:300], flush=True)
     try:
-        rows = t.closed_trades(since_ms or 0, int(time.time() * 1000) + 60000, limit=200)
+        # A day either side: some brokers stamp history in their own server time.
+        rows = t.closed_trades(max(0, (since_ms or 0) - 86400000), int(time.time() * 1000) + 86400000,
+                               limit=200)
         for x in (rows.get("trades") if isinstance(rows, dict) else rows) or []:
             if str(x.get("position_id")) == pid:
                 why = str(x.get("close_reason") or x.get("reason") or "")
                 return {"profit": x.get("profit"),
                         "closed_by": {"stop_loss": "sl", "take_profit": "tp"}.get(why, "other")}
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[autopilot] closed trades for {pid}: {e!r}"[:300], flush=True)
     return None
+
+
+CATCH_UP_S = 300
+_caught_up_at = 0.0
+_catch_up_failed: dict = {}
+
+
+def catch_up(force=False) -> dict:
+    """What the trades of goals no longer running came to.
+
+    The fast pass and the looks only settle a RUNNING goal with something open. So a goal
+    stopped with its trades left on the account, a goal Continuum ended the same way, and a
+    goal that finished while the broker had not yet given its last figure were never asked
+    again: their trades sat as open, or closed at a dash, on the Trades page for good, out
+    of Won, Lost and Net, and out of the day's loss that Continuum counts.
+
+    Every five minutes, on the money loop. Results only: nothing is adopted, nothing closed,
+    no notices. An open trade is followed for 30 days after its goal ended, a missing figure
+    for two weeks after the close."""
+    global _caught_up_at
+    if not force and time.monotonic() - _caught_up_at < CATCH_UP_S:
+        return {}
+    _caught_up_at = time.monotonic()
+    import user_session
+    with db.connect() as conn:
+        goals = conn.execute(
+            "SELECT g.* FROM goals g WHERE g.status NOT IN ('live', 'thinking') AND EXISTS ("
+            "  SELECT 1 FROM goal_positions p WHERE p.goal_id = g.id "
+            "  AND p.position_id NOT LIKE 'pending:%%' AND p.broker <> 'paper' AND ("
+            "    (p.closed_at IS NULL AND g.updated_at > now() - interval '30 days') OR "
+            "    (p.closed_at IS NOT NULL AND p.realised IS NULL "
+            "     AND p.closed_at > now() - make_interval(days => %s))))",
+            (FIGURE_GIVE_UP_DAYS,)).fetchall()
+    out = {"goals": len(goals), "settled": 0, "failed": 0}
+    for g in goals:
+        gid = str(g["id"])
+        last = _catch_up_failed.get(gid)
+        if last is not None and time.monotonic() - last < 3600:
+            continue            # an account that could not be read is tried again hourly
+        try:
+            with user_session.as_user(g["user_id"]):
+                s = _settle_live(g, _trader(g), sweep=True)
+            out["settled"] += len(s.get("closed_now") or [])
+            _catch_up_failed.pop(gid, None)
+        except Exception as e:
+            _catch_up_failed[gid] = time.monotonic()
+            out["failed"] += 1
+            print(f"[autopilot] catch-up for goal {gid}: {e!r}"[:300], flush=True)
+    return out
 
 
 def realised_today(goal_id, on_paper=False) -> float:

@@ -179,6 +179,7 @@ def _goals(cid) -> list:
         rows = conn.execute(
             "SELECT g.id, g.title, g.status, g.mode, g.outcome, g.outcome_note, g.created_at, g.updated_at, "
             "g.horizon_end, g.view->>'doing' AS doing, g.plan->'hard'->'target_money' AS target, "
+            "g.plan->'hard' AS hard, "
             "(SELECT COALESCE(SUM(realised), 0) FROM goal_positions p WHERE p.goal_id = g.id "
             " AND p.realised IS NOT NULL) AS realised "
             "FROM goals g WHERE g.continuum_id = %s AND g.origin = 'continuum' ORDER BY g.created_at DESC LIMIT 30",
@@ -186,6 +187,7 @@ def _goals(cid) -> list:
     return [{"id": str(r["id"]), "title": r["title"], "status": r["status"], "mode": r["mode"],
              "outcome": r["outcome"], "outcome_note": r["outcome_note"], "realised": float(r["realised"] or 0),
              "target": float(r["target"]) if r["target"] is not None else None, "doing": r["doing"],
+             "trades": trades_words(r["hard"]),
              "created_at": r["created_at"], "updated_at": r["updated_at"], "ends": r["horizon_end"]} for r in rows]
 
 
@@ -290,7 +292,7 @@ def _make_goal(row, focus, objective, title) -> dict:
     cid, user_id, s = row["id"], row["user_id"], row["settings"]
     user = _user(user_id)
     target, loss = f"{float(s['target_pct']):g}%", f"{float(s['max_loss_pct']):g}%"
-    constraints = "nothing" if str(focus or "all").strip().lower() in ("", "all", "anything") else str(focus)
+    constraints = goal_constraints(s.get("instruments"), focus)
     words = str(objective or "").strip() or f"make {target}"
     if target not in words:
         words = f"{words} (target {target})"
@@ -334,7 +336,79 @@ def _make_goal(row, focus, objective, title) -> dict:
             started = True
         except HTTPException as e:
             log(cid, "error", f"Set up a goal but could not start it: {e.detail}", {"goal_id": gid})
-    return {"goal_id": gid, "started": started}
+    return {"goal_id": gid, "started": started, "constraints": constraints}
+
+
+_CLASS_WORD = {"fx": "forex", "metals": "metals", "indices": "indices", "energy": "energy", "crypto": "crypto"}
+
+
+def mandate_limits(instruments) -> dict:
+    """The client's "What it may trade" as plan limits."""
+    import autopilot_plan as planner
+    m = planner.parse_constraints(planner.everything_read(str(instruments or "all")))
+    return {"instruments_allow": m["allow"], "instruments_deny": m["deny"],
+            "allow_classes": m["allow_classes"], "deny_classes": m["deny_classes"]}
+
+
+def goal_constraints(mandate, focus) -> str:
+    """What a goal it starts may trade: the focus it chose, inside the client's mandate.
+
+    The mandate's "What it may trade" used to reach the model only as advice: a goal got the
+    model's focus and nothing else, so "all" on a mandate saying "no crypto" could trade
+    crypto. Now a focus outside the mandate gives way to the mandate, and every ban in the
+    mandate goes into every goal."""
+    import autopilot_hunt as hunt
+    import autopilot_plan as planner
+    m = planner.parse_constraints(planner.everything_read(str(mandate or "all")))
+    f = planner.parse_constraints(planner.everything_read(str(focus or "all")))
+    allow, classes = list(f["allow"]), list(f["allow_classes"])
+    if m["allow"] or m["allow_classes"]:
+        mh = {"instruments_allow": m["allow"], "allow_classes": m["allow_classes"]}
+        allow = [a for a in allow if hunt.allowed(a, mh)]
+        classes = [c for c in classes if c in m["allow_classes"]]
+        if not (allow or classes):
+            allow, classes = list(m["allow"]), list(m["allow_classes"])
+    deny = sorted(set(m["deny"]) | set(f["deny"]))
+    deny_c = sorted(set(m["deny_classes"]) | set(f["deny_classes"]))
+    parts = allow + [_CLASS_WORD[c] for c in classes if c in _CLASS_WORD]
+    parts += [f"no {x}" for x in deny + [_CLASS_WORD.get(c, c) for c in deny_c]]
+    if f.get("trade_the_news") is False or m.get("trade_the_news") is False:
+        parts.append("no news trading")
+    return ", ".join(parts) or "nothing"
+
+
+def trades_words(hard) -> str:
+    """What a goal may trade, in a few words, for the Continuum page."""
+    import autopilot_hunt as hunt
+    hard = hard or {}
+    allow = list(hard.get("instruments_allow") or [])
+    classes = [hunt.CLASS_WORDS.get(c, c) for c in hard.get("allow_classes") or []]
+    words = ", ".join(allow + classes) if (allow or classes) else "Everything it is allowed"
+    bans = list(hard.get("instruments_deny") or []) + [hunt.CLASS_WORDS.get(c, c).lower()
+                                                       for c in hard.get("deny_classes") or []]
+    return words + (f", not {', '.join(bans)}" if bans else "")
+
+
+INSTRUMENTS_EVERY_S = 3600
+
+
+def instruments(row) -> dict:
+    """What its account can trade inside the mandate, class by class, read at most hourly.
+    The model is shown it, so "all" stops meaning "currency pairs" by habit, and so is the
+    client, on the Continuum page."""
+    s, st = row["settings"], row["state"]
+    seen = st.get("instruments_seen") or {}
+    if (seen.get("account") == str(s["account"]) and seen.get("mandate") == s.get("instruments")
+            and time.time() - float(seen.get("at") or 0) < INSTRUMENTS_EVERY_S):
+        return seen
+    import autopilot_hunt as hunt
+    import trading_api
+    import user_session
+    with user_session.as_user(row["user_id"]):
+        o = hunt.offer(trading_api.trader(account=str(s["account"])), mandate_limits(s.get("instruments")))
+    out = {"at": time.time(), "account": str(s["account"]), "mandate": s.get("instruments"), **o}
+    save_state(row["id"], {"instruments_seen": out})
+    return out
 
 
 def _stop_goal(user_id, goal_id, close=False):
@@ -354,6 +428,8 @@ Do not go slack. Room for another goal while markets are open is a decision to m
 The client may limit when you work (`working_time`); you are only asked inside it. `when_it_ends` says what happens to the goals running when it ends. With little time left, weigh whether a new goal can do its work before then: a goal stopped half-way is risk with no time to pay for it.
 
 Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, weekends included. Tokyo, London and New York are FX sessions; crypto does not wait for them. `markets.tradable_now` says what the client allows that trades right now. When FX is shut and crypto is allowed, the market is open for crypto: that narrows what the next goal trades (give it a crypto focus), it is not a reason to wait. Waiting for FX or a session to open while crypto is allowed and there is room is idling, unless something specific about crypto right now says stay out, and then name it.
+
+`markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Choose each goal's focus from the evidence across all of them; currency pairs are not the default, and a goal given 'all' screens every class it may trade. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` why this focus and not the others.
 
 Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision.
 
@@ -476,7 +552,9 @@ def _board(row, ctx) -> dict:
                            for g in ctx["finished"][:8]],
         "idle_minutes": ctx["idle_min"],
         "markets": {"fx_open": hours.get("fx_open"), "crypto_open": True,
-                    "tradable_now": _tradable_now(ctx), "note": hours.get("note"), "sessions": sessions},
+                    "tradable_now": _tradable_now(ctx), "note": hours.get("note"), "sessions": sessions,
+                    "instruments": {"on_this_account_by_class": (ctx.get("instruments") or {}).get("by_class"),
+                                    "not_on_this_broker": (ctx.get("instruments") or {}).get("not_on_this_broker")}},
         "high_impact_next_6h": events,
         "your_recent_decisions": recent,
         "questions": ctx["questions"],
@@ -539,8 +617,10 @@ def _act(row, ctx, out):
                 r = _make_goal(row, a.get("focus"), a.get("objective"), a.get("title"))
                 created += 1
                 verb = "Started" if r["started"] else "Set up (waiting for your Accept and activate)"
-                log(cid, "goal", f"{verb}: {a.get('title') or a.get('objective')}. {a.get('why') or ''}".strip(),
-                    {"goal_id": r["goal_id"], "focus": a.get("focus")})
+                on = r.get("constraints")
+                on = "everything this account offers that the mandate allows" if on in (None, "", "nothing") else on
+                log(cid, "goal", f"{verb}: {a.get('title') or a.get('objective')}. Trades {on}. {a.get('why') or ''}".strip(),
+                    {"goal_id": r["goal_id"], "focus": a.get("focus"), "constraints": r.get("constraints")})
                 _tell(uid, s, f"{verb} a goal: {a.get('title') or a.get('objective')}")
             except Exception as e:
                 log(cid, "error", f"Could not set up a goal: {str(e)[:300]}")
@@ -742,6 +822,11 @@ def _cycle(cid, force):
     ctx = {"equity": equity, "gov": gov, "running": running, "finished": finished, "just_finished": bool(just),
            "room": room, "idle_min": idle_min, "market_open": market_open, "stalled": stalled,
            "fx_open": fx_open, "crypto_allowed": crypto_allowed, "window": win}
+    try:
+        ctx["instruments"] = instruments(row)
+    except Exception as e:
+        ctx["instruments"] = {}
+        print(f"[continuum] could not list the instruments on {s['account']}: {e!r}"[:300], flush=True)
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
         log(cid, "question", q)

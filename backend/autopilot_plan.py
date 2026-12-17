@@ -85,7 +85,11 @@ _NAMES = {"GOLD": "XAUUSD", "SILVER": "XAGUSD", "BITCOIN": "BTCUSD", "BTC": "BTC
           "ETHER": "ETHUSD", "ETHEREUM": "ETHUSD", "ETH": "ETHUSD", "NASDAQ": "USTEC",
           "NAS100": "USTEC", "SP500": "US500", "SPX": "US500", "DOW": "US30", "DAX": "DE30",
           "OIL": "USOIL", "WTI": "USOIL", "BRENT": "UKOIL", "EURO": "EURUSD", "CABLE": "GBPUSD",
-          "YEN": "USDJPY"}
+          "YEN": "USDJPY",
+          # Other brokers' names for the same instruments, so a limit typed in them is kept.
+          "US100": "USTEC", "SPX500": "US500", "WS30": "US30", "DJ30": "US30", "GER40": "DE40",
+          "GER30": "DE30", "FTSE": "UK100", "NIKKEI": "JP225", "CAC": "FR40", "XTIUSD": "USOIL",
+          "XBRUSD": "UKOIL"}
 _CLASSES = {"CRYPTO": "crypto", "CRYPTOS": "crypto", "COINS": "crypto", "METALS": "metals",
             "METAL": "metals", "INDICES": "indices", "INDEX": "indices", "ENERGY": "energy",
             "FX": "fx", "FOREX": "fx", "CURRENCIES": "fx", "PAIRS": "fx"}
@@ -96,7 +100,8 @@ _ONLY = ("ONLY", "JUST", "SOLELY", "STRICTLY")
 
 _CCY = {"USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "ZAR"}
 _BASES = _CCY | {"XAU", "XAG", "XPT", "XPD", "BTC", "ETH", "XRP", "SOL", "ADA", "LTC", "BNB", "DOG"}
-_INDEX_NAMES = {"US30", "US500", "USTEC", "DE30", "DE40", "UK100", "JP225", "USOIL", "UKOIL", "STOXX50"}
+_INDEX_NAMES = {"US30", "US500", "USTEC", "DE30", "DE40", "UK100", "JP225", "USOIL", "UKOIL", "STOXX50",
+                "FR40", "AUS200", "HK50", "XNGUSD"}
 
 
 def _is_symbol(w) -> bool:

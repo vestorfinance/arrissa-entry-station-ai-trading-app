@@ -557,8 +557,15 @@ class MetaTraderTrader(TraderBase):
         """
         pid = int(position_id)
         now_s = int(time.time())
-        from_s = int((since_ms or 0) / 1000) or (now_s - 90 * 86400)
-        return self._run(lambda c: c.position_result(pid, from_s, now_s + 60), timeout=45)
+        # Deal times are the broker's SERVER clock, not UTC. Exness keeps its servers on
+        # UTC; most other brokers run theirs at GMT+2 or +3, a few behind UTC. Asked for
+        # exactly "opened until now", a trade that closed a moment ago on a GMT+2 server
+        # sat two hours past the end of the window, and the goal stopped asking before it
+        # came into view: the trade showed as closed with no result. The position id makes
+        # the match exact, so a day either side costs nothing and covers every server clock.
+        pad = 86400
+        from_s = (int((since_ms or 0) / 1000) or (now_s - 90 * 86400)) - pad
+        return self._run(lambda c: c.position_result(pid, from_s, now_s + pad), timeout=45)
 
     def quote_age(self, symbol) -> float | None:
         """Seconds since the last tick for this symbol, or None if unknown.

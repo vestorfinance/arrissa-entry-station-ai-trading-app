@@ -89,7 +89,9 @@ def _view(user_id, desk=None) -> dict:
                              "ends_at": win["ends_at"], "next_at": win["next_at"],
                              "words": sched.describe(row["settings"]),
                              "now": sched.status_words(row["settings"], win)},
-            "goals": [{k: g[k] for k in ("id", "title", "status", "mode", "outcome", "realised", "doing")}
+            "instruments": {k: (st.get("instruments_seen") or {}).get(k) for k in ("by_class", "not_on_this_broker", "at")}
+            if st.get("instruments_seen") else None,
+            "goals": [{k: g[k] for k in ("id", "title", "status", "mode", "outcome", "realised", "doing", "trades")}
                       | {"created_at": g["created_at"], "ends": g["ends"]} for g in ct._goals(row["id"])],
             "desks": [{"id": r["id"], "account": r["settings"]["account"], "real": real.get(str(r["settings"]["account"])),
                        "enabled": r["enabled"], "status": _status(r)} for r in every],

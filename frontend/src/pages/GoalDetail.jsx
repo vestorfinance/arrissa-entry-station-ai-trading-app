@@ -41,7 +41,7 @@ const PAGES = [
   { key: 'watches', label: 'Watches', Icon: Radar,
     sub: 'Levels that can wake it, checked every five seconds. A level can only wake it, never place a trade.' },
   { key: 'trades', label: 'Trades', Icon: History,
-    sub: 'Every trade it has closed, and any order still resting.' },
+    sub: 'Every trade it has taken: open now, closed, and any order still resting.' },
 ]
 
 const KIND = {
@@ -129,7 +129,7 @@ export default function GoalDetail() {
     positions: (g.desk?.open || []).length + (g.desk?.working || []).length,
     market: Object.keys(g.desk?.reads || {}).length,
     watches: (g.watches || []).filter((w) => w.enabled).length,
-    trades: (g.positions || []).filter((p) => p.closed_at).length,
+    trades: (g.positions || []).filter((p) => p.closed_at || p.intent?.kind !== 'pending').length,
   }
 
   const controls = <Controls g={g} id={id} live={live} busy={busy} act={act} setAsk={setAsk} setErr={setErr} />
@@ -602,16 +602,25 @@ function track(o) {
 function Positions({ d }) {
   const open = d.open || []
   const working = d.working || []
+  // The broker could not be read this time. Saying "Nothing open" then was wrong whenever
+  // something was: what follows is its own record of what it holds, without live prices.
+  const readNote = d.read_error && (
+    <div className="alert alert--warn goal-read-note">
+      Could not read the account just now ({d.read_error}).
+      {open.length ? ' These are the trades it holds by its own record, without live prices until the next read.' : ' Its record shows nothing open.'}
+    </div>
+  )
   if (!open.length && !working.length) {
-    return <Empty Icon={Layers} title="Nothing open"
+    return readNote || <Empty Icon={Layers} title="Nothing open"
                   text="When it takes a trade, the position shows here with its stop, its target and its running profit." />
   }
   const floating = open.reduce((s, o) => s + (Number(o.profit) || 0), 0)
   return (
     <>
+      {readNote}
       <div className="goal-kpis goal-kpis--bare">
         <Kpi label={d.paper ? 'Open on paper' : 'Open on your account'} value={open.length} />
-        <Kpi label="Running profit" value={money(floating)} tone={floating} />
+        <Kpi label="Running profit" value={d.read_error ? '-' : money(floating)} tone={d.read_error ? 0 : floating} />
         <Kpi label="Resting orders" value={working.length} />
       </div>
       <div className="goal-positions">
@@ -631,7 +640,7 @@ function Positions({ d }) {
                     <strong>{o.symbol}</strong>
                     <span className={'pill ' + (buy ? 'pill--up' : 'pill--down')}>{buy ? 'Buy' : 'Sell'} {o.volume}</span>
                   </div>
-                  <span className="goal-pos-meta">{o.age_hours != null ? `Open ${o.age_hours}h` : 'Just opened'}</span>
+                  <span className="goal-pos-meta">{o.unpriced ? 'From its record' : o.age_hours != null ? `Open ${o.age_hours}h` : 'Just opened'}</span>
                 </div>
                 <div className="goal-pos-pl">
                   <strong className={toneOf(o.profit)}>{money(o.profit)}</strong>
@@ -661,7 +670,7 @@ function Positions({ d }) {
                     </div>
                   </>
                 ) : (
-                  <p className="goal-track-none">{o.tp ? 'No stop to measure from' : 'No target set'}</p>
+                  <p className="goal-track-none">{o.unpriced ? 'No live price this read' : o.tp ? 'No stop to measure from' : 'No target set'}</p>
                 )}
               </div>
               <dl className="goal-pos-levels">
@@ -698,6 +707,46 @@ function Positions({ d }) {
 }
 
 // ── market ────────────────────────────────────────────────────────────────────
+const CLASS_WORD = { fx: 'Currencies', metals: 'Metals', indices: 'Indices', energy: 'Energy', crypto: 'Crypto' }
+
+// What it watches and what it left out, with the reason for each. "Why only currency
+// pairs?" was a fair question with no answer anywhere on the page.
+function Universe({ d }) {
+  const u = d.universe
+  if (!u) return null
+  const watching = u.watching || []
+  const shut = new Set(d.not_trading || [])
+  const groups = {}
+  for (const w of watching) (groups[w.class || 'other'] ||= []).push(w.symbol)
+  const why = {}
+  for (const x of u.left_out || []) (why[x.why] ||= []).push(x.name)
+  return (
+    <Card title="What it watches, and why"
+          sub="Every instrument it may trade, as your broker names it. Which one it trades is its call, from its reads below.">
+      <div className="goal-universe">
+        {Object.entries(groups).map(([cls, syms]) => (
+          <div className="goal-universe-row" key={cls}>
+            <span className="goal-universe-label">{CLASS_WORD[cls] || 'Other'}</span>
+            <span className="goal-universe-syms">
+              {syms.map((s) => (
+                <span key={s} className={'goal-universe-sym' + (shut.has(s) ? ' is-shut' : '')}
+                      title={shut.has(s) ? 'Its market is shut right now' : undefined}>
+                  <InstrumentFlag symbol={s} size="sm" /> {s}{shut.has(s) ? ' (shut now)' : ''}
+                </span>
+              ))}
+            </span>
+          </div>
+        ))}
+        {Object.entries(why).map(([reason, names]) => (
+          <p className="goal-universe-out" key={reason}>
+            <strong>Left out, {reason}:</strong> {names.join(', ')}
+          </p>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
 function Market({ d }) {
   const reads = Object.entries(d.reads || {}).sort((a, b) => a[1].minutes_old - b[1].minutes_old)
   const board = d.board || []
@@ -730,6 +779,8 @@ function Market({ d }) {
           </div>
         )}
       </Card>
+
+      <Universe d={d} />
 
       <Card title={`On screen${d.tf ? ` (${d.tf})` : ''}`}
             sub={d.scanned_at ? `Scanned ${when(d.scanned_at)}` : 'What it scans, every pass.'}>
@@ -1069,39 +1120,69 @@ function Watching({ id, g, onChange }) {
 const CLOSED_BY = { sl: 'Stop', tp: 'Target', agent: 'Closed by the goal', other: 'Closed', cancelled: 'Cancelled', expired: 'Expired' }
 
 function Trades({ g }) {
-  const rows = (g.positions || []).filter((p) => p.closed_at || p.intent?.kind === 'pending')
+  // Open trades are listed too. With only closed ones here, a goal holding three trades
+  // showed this page empty, and it looked as though nothing was running.
+  const live = Object.fromEntries((g.desk?.open || []).map((o) => [String(o.id), o]))
+  const all = g.positions || []
+  const pending = (p) => p.intent?.kind === 'pending'
+  const opened = all.filter((p) => !p.closed_at && !pending(p))
+  const resting = all.filter((p) => !p.closed_at && pending(p))
+  const ended = all.filter((p) => p.closed_at)
+  const rows = [...opened, ...resting, ...ended]
   if (!rows.length) {
-    return <Empty Icon={History} title="No closed trades yet"
-                  text={(g.desk?.open || []).length ? 'What is open is under Positions.' : 'Its trades show here once they close.'} />
+    return <Empty Icon={History} title="No trades yet"
+                  text="Each trade it takes shows here the moment it opens, with its running profit, and stays with its result once it closes." />
   }
   // A trade is something that filled. An order cancelled or expired before it did is listed, but
   // it is not a trade, and counting it made the record say 5 lost on a goal that had lost once.
   const never = (p) => p.closed_by === 'cancelled' || p.closed_by === 'expired'
-  const closed = rows.filter((p) => p.closed_at && p.realised != null && !never(p))
-  const unfilled = rows.filter((p) => p.closed_at && never(p)).length
+  const filled = ended.filter((p) => !never(p))
+  const closed = filled.filter((p) => p.realised != null)
+  const waiting = filled.length - closed.length
+  const unfilled = ended.filter(never).length
   const net = closed.reduce((s, p) => s + Number(p.realised), 0)
   const wins = closed.filter((p) => Number(p.realised) > 0).length
   const losses = closed.filter((p) => Number(p.realised) < 0).length
+  const running = opened.reduce((s, p) => s + (Number(live[String(p.position_id)]?.profit) || 0), 0)
   const dt = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   return (
     <>
       <div className="goal-kpis goal-kpis--bare">
-        <Kpi label="Trades" value={closed.length} />
+        {opened.length > 0 && <Kpi label="Open now" value={opened.length} />}
+        {opened.length > 0 && <Kpi label="Running profit" value={money(running)} tone={running} />}
+        <Kpi label="Closed" value={filled.length} />
         <Kpi label="Won" value={wins} />
         <Kpi label="Lost" value={losses} />
         <Kpi label="Net" value={money(net)} tone={net} />
         {unfilled > 0 && <Kpi label="Orders not filled" value={unfilled} />}
       </div>
+      {waiting > 0 && (
+        <p className="goal-note">
+          {waiting === 1 ? 'One closed trade is' : `${waiting} closed trades are`} waiting for the broker to give
+          what {waiting === 1 ? 'it' : 'they'} came to. It keeps asking, and {waiting === 1 ? 'it is' : 'they are'} counted
+          in Won, Lost and Net as soon as the figure arrives.
+        </p>
+      )}
       <Card>
         <div className="goal-table goal-table--trades">
           <div className="goal-table-head">
             <span>Instrument</span><span>Side</span><span className="goal-hide-sm">Opened</span>
-            <span>How it ended</span><span className="goal-right">Result</span>
+            <span>Status</span><span className="goal-right">Result</span>
           </div>
           {rows.map((p) => {
             const it = p.intent || {}
+            const now = live[String(p.position_id)]
+            const isOpen = !p.closed_at && !pending(p)
+            let status = p.closed_at ? (CLOSED_BY[p.closed_by] || 'Closed') : isOpen ? 'Open now' : 'Resting order'
+            if (p.paper) status += ' · paper'
+            let result = <span className="muted">-</span>
+            if (p.closed_at && p.realised != null) result = money(p.realised)
+            else if (p.closed_at && !never(p)) result = <span className="muted goal-wait">Waiting for the broker</span>
+            else if (isOpen && now?.profit != null) result = money(now.profit)
+            else if (isOpen) result = <span className="muted">Priced on Positions</span>
+            const tone = p.closed_at ? toneOf(p.realised) : isOpen ? toneOf(now?.profit) : ''
             return (
-              <div className="goal-table-row" key={p.position_id}>
+              <div className={'goal-table-row' + (isOpen ? ' goal-row--open' : '')} key={p.position_id}>
                 <strong>{it.symbol && <InstrumentFlag symbol={it.symbol} size="sm" />} {it.symbol || '-'}</strong>
                 <span>
                   <span className={'pill ' + (it.side === 'buy' ? 'pill--up' : it.side === 'sell' ? 'pill--down' : '')}>
@@ -1109,13 +1190,8 @@ function Trades({ g }) {
                   </span>
                 </span>
                 <span className="muted goal-hide-sm">{dt(p.opened_at)}</span>
-                <span className="muted">
-                  {p.closed_at ? (CLOSED_BY[p.closed_by] || 'Closed') : 'Resting order'}
-                  {p.paper ? ' · paper' : ''}
-                </span>
-                <span className={'goal-num goal-right ' + toneOf(p.realised)}>
-                  {p.closed_at ? money(p.realised) : '-'}
-                </span>
+                <span className={isOpen ? 'goal-open-word' : 'muted'}>{status}</span>
+                <span className={'goal-num goal-right ' + tone}>{result}</span>
               </div>
             )
           })}

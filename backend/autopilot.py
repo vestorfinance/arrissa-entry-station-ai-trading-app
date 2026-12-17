@@ -943,7 +943,7 @@ def tier0(goal) -> dict:
             try:
                 scan = hunt.scan(goal, t)
                 _save_view(gid, {"board": scan["board"], "scanned_at": scan["at"], "scan_failed": scan["failed"],
-                                 "not_trading": scan.get("not_trading") or [],
+                                 "not_trading": scan.get("not_trading") or [], "universe": scan.get("universe"),
                                  "tf": scan["tf"], "htf": scan["htf"], "setups": None, "blocked_setups": None})
                 view.update(board=scan["board"], tf=scan["tf"], htf=scan["htf"])
                 held = {d["symbol"] for d in rows}
@@ -1607,6 +1607,8 @@ def _desk_full(goal, verdict=None) -> dict:
         # what deserves a place on the screen, and should know what is not trading yet.
         "screen": {"trading_now": [b.get("symbol") for b in view.get("board") or []],
                    "not_trading_now": view.get("not_trading") or [],
+                   "left_out": [f"{x.get('name')}: {x.get('why')}"
+                                for x in ((view.get("universe") or {}).get("left_out") or [])[:12]],
                    "can_trade": _can_trade_words(plan.get("hard") or {}),
                    "to_change_it": "update_plan with soft.watch_instruments lists what your screen scans, up to "
                                    f"{hunt.MAX_SYMBOLS} at once; any instrument the broker offers that the client "
