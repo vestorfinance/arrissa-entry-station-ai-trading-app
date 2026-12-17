@@ -135,7 +135,8 @@ TOOLS = [
                     "or off, its mandate, objective, results since switched on, its goals, its latest decisions "
                     "and its answers to the questions), check_now (make it decide now), switch_off (stop_goals="
                     "true also stops the goals it set, close_positions=true closes their positions). Switching it "
-                    "on, resuming it after a suspension and changing its mandate are the user's own, on the "
+                    "on, resuming it after a suspension and changing its mandate or when it works (all the "
+                    "time, set times each week, or one stretch) are the user's own, on the "
                     "Continuum page (/continuum): you cannot do them.",
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["status", "check_now", "switch_off"]},
@@ -424,7 +425,8 @@ def execute(name, args, user_id) -> dict:
     return {"error": f"unknown tool {name}"}
 
 
-CT_SHOWN = ("switch", "objective", "decision", "goal", "stop", "result", "limit", "suspend", "stuck", "error")
+CT_SHOWN = ("switch", "objective", "decision", "goal", "stop", "result", "limit", "suspend", "stuck", "error",
+            "hours")
 
 
 def _continuum(user_id, args) -> dict:
@@ -461,7 +463,8 @@ def _continuum(user_id, args) -> dict:
                                      "approval": s.get("approval_mode")},
                        "goals_at_once": s.get("max_goals"),
                        "goals_start": "by themselves" if s.get("start_goals") == "auto" else "when the user accepts each",
-                       "daily_loss_limit": f"{s.get('daily_loss_pct'):g}%", "stops_everything_at": f"{s.get('drawdown_pct'):g}% below its peak"},
+                       "daily_loss_limit": f"{s.get('daily_loss_pct'):g}%", "stops_everything_at": f"{s.get('drawdown_pct'):g}% below its peak",
+                       "works": (v.get("working_time") or {}).get("words") or "all the time"},
            "objective": p.get("objective"), "since_switched_on": p.get("since_on"), "equity": p.get("equity"),
            "peak": p.get("peak"), "next_check": when(p.get("next_decision_at")), "suspended": p.get("suspended"),
            "its_goals": [{"title": g["title"], "status": g["status"], "profit": g.get("realised"),
@@ -860,6 +863,8 @@ def _continuum_line(user_id) -> str:
         return (f"\nThe Continuum Transfunctioner is ON for account {s.get('account')} ({st}): goals of "
                 f"{s.get('target_pct'):g}% target and {s.get('max_loss_pct'):g}% most loss, {s.get('style')}, "
                 f"{s.get('period')} each, up to {s.get('max_goals')} at once"
+                + (f"; it works {__import__('continuum_schedule').describe(s)}"
+                   if s.get("schedule_mode", "always") != "always" else "")
                 + (f"; its objective: {str(obj)[:160]}" if obj else "") + ".")
     except Exception:
         return ""

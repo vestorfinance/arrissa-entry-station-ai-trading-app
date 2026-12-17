@@ -3885,7 +3885,10 @@ a.dv-card-title:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   .mod-install { flex-wrap: wrap; }
   .mod-install-text { flex-basis: 100%; order: 2; }
-  .mod-install-actions { order: 3; margin-left: auto; }
+  /* Four buttons never fit one phone-width line: they wrap, and each row's
+     buttons share it evenly instead of running off the card's edge. */
+  .mod-install-actions { order: 3; flex: 1 1 100%; flex-wrap: wrap; display: flex; }
+  .mod-install-actions .btn { flex: 1 1 auto; justify-content: center; }
   .mod-licence { padding-left: 20px; }
 }
 
@@ -9041,6 +9044,17 @@ a.auth-topbrand:hover { opacity: 0.8; }
 .ct-q { font-weight: 600; font-size: 14px; margin: 0 0 4px; }
 .ct-a { font-size: 14px; line-height: 1.5; margin: 0 0 4px; color: var(--text-primary); }
 .ct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+/* When it works: one row per time, its days as pills and its from and to beside them. */
+.ct-status--resting { color: var(--text-secondary); background: var(--surface-2); }
+.ct-hours { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.ct-hours-row { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.ct-hours-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.ct-hours-span { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ct-hours-time { width: 118px; }
+.ct-hours-note { font-size: 12px; }
+.ct-hours-add { align-self: flex-start; }
+.ct-hours-now { margin: 12px 0 0; font-size: 13px; }
 .ct-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ct-field > span { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
 .ct-field--wide { grid-column: 1 / -1; }

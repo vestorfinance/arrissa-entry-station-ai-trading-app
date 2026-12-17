@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 import continuum as ct
+import continuum_schedule as sched
 import db
 from deps import current_user
 
@@ -23,6 +24,11 @@ def _status(row) -> dict:
     import datetime as _d
     if st.get("paused_day") == _d.datetime.now(_d.timezone.utc).strftime("%Y-%m-%d"):
         return {"key": "paused", "words": "Daily loss limit reached: new goals wait for tomorrow"}
+    win = sched.now_state(s)
+    if not win["inside"]:
+        return {"key": "resting", "words": sched.status_words(s, win)}
+    if win["mode"] != "always":
+        return {"key": "on", "words": f"Running until {sched.at(win['ends_at'], s)}"}
     return {"key": "on", "words": "Running"}
 
 
@@ -46,12 +52,17 @@ def _view(user_id) -> dict:
         tg = None
     st = row["state"]
     start, eq = st.get("start_equity"), st.get("equity")
+    win = sched.now_state(row["settings"])
     return {"enabled": row["enabled"], "settings": row["settings"], "status": _status(row),
             "progress": {"objective": st.get("objective"), "start_equity": start, "equity": eq,
                          "since_on": round(eq - start, 2) if start and eq else None,
                          "peak": st.get("peak_equity"), "day_start": st.get("day_start_equity"),
                          "next_decision_at": st.get("next_decision_at"), "idle_since": st.get("idle_since"),
                          "suspended": st.get("suspended")},
+            "working_time": {"mode": win["mode"], "inside": win["inside"], "over": win["over"],
+                             "ends_at": win["ends_at"], "next_at": win["next_at"],
+                             "words": sched.describe(row["settings"]),
+                             "now": sched.status_words(row["settings"], win)},
             "goals": [{k: g[k] for k in ("id", "title", "status", "mode", "outcome", "realised", "doing")}
                       | {"created_at": g["created_at"], "ends": g["ends"]} for g in ct._goals(user_id)],
             "log": log, "accounts": accounts, "telegram": tg, "defaults": ct.DEFAULTS}
@@ -106,6 +117,10 @@ def _clean(body: dict, current: dict) -> dict:
         out["objectives"] = str(body["objectives"] or "")[:2000]
     if "account" in body:
         out["account"] = str(body["account"] or "").strip()
+    try:
+        out.update(sched.clean(body, out))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     return out
 
 
@@ -127,7 +142,12 @@ def settings(body: dict = Body(...), user: dict = Depends(current_user)):
         conn.commit()
     changed = [k for k in new if new[k] != row["settings"].get(k)]
     if changed:
-        ct.log(user["id"], "note", "You changed its settings: " + ", ".join(k.replace("_", " ") for k in changed))
+        rest = [k for k in changed if k not in sched.KEYS]
+        if rest:
+            ct.log(user["id"], "note", "You changed its settings: " + ", ".join(k.replace("_", " ") for k in rest))
+        if any(k in sched.KEYS and k != "schedule_tz" for k in changed):
+            ct.log(user["id"], "hours", f"You set when it works: {sched.describe(new)}. At the end of its time, "
+                                        f"{sched.AT_END_WORDS[new['schedule_end']]}.")
         if row["enabled"]:
             ct.save_state(user["id"], {"next_decision_at": 0})        # it looks again under the new settings
     return _view(user["id"])
@@ -139,6 +159,8 @@ def switch_on(user: dict = Depends(current_user)):
     row = ct.get(user["id"])
     if not row["settings"]["account"]:
         raise HTTPException(422, "Choose the account it runs first.")
+    if sched.now_state(row["settings"])["over"]:
+        raise HTTPException(422, "Its stretch has already ended. Set a new one under When it works first.")
     with db.connect() as conn:
         conn.execute("UPDATE continuum SET enabled = TRUE, state = %s::jsonb, updated_at = now() WHERE user_id = %s",
                      (__import__("json").dumps({"switched_on_at": __import__("time").time(), "next_decision_at": 0,
@@ -147,7 +169,9 @@ def switch_on(user: dict = Depends(current_user)):
         conn.commit()
     s = row["settings"]
     ct.log(user["id"], "switch", f"You switched it on: account {s['account']}, goals of {s['target_pct']:g}% target and "
-                                 f"{s['max_loss_pct']:g}% most lost, {s['style']}, {s['period']} each, up to {s['max_goals']} at once.")
+                                 f"{s['max_loss_pct']:g}% most lost, {s['style']}, {s['period']} each, up to {s['max_goals']} at once"
+                                 + ("." if s.get("schedule_mode", "always") == "always"
+                                    else f", working {sched.describe(s)}."))
     import threading
     threading.Thread(target=ct.cycle, args=(user["id"], True), daemon=True).start()
     return _view(user["id"])

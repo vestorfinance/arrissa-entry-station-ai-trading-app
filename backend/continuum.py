@@ -17,6 +17,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
+import continuum_schedule as sched
 import db
 
 TICK_S = 30                     # how often the loop looks for a user with something due
@@ -47,6 +48,7 @@ DEFAULTS = {
     "daily_loss_pct": 4.0,
     "drawdown_pct": 10.0,
     "questions_every_h": 3.0,
+    **sched.DEFAULTS,                   # when it works: all the time, set weekly times, or one stretch
 }
 
 # ── the challenge layer: designed questions about running the whole account ───────────────────
@@ -295,6 +297,8 @@ The client fixed each goal's target, loss limit, style, period and how many run 
 
 Do not go slack. Room for another goal while markets are open is a decision to make now: start one, or say exactly what you are waiting for and when you will look again. Starting goals to look busy is also wrong: every goal risks the client's money. Weigh the record: what has worked, what has lost, the time of day, sessions, news, the drawdown and today's result.
 
+The client may limit when you work (`working_time`); you are only asked inside it. `when_it_ends` says what happens to the goals running when it ends. With little time left, weigh whether a new goal can do its work before then: a goal stopped half-way is risk with no time to pay for it.
+
 Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, weekends included. Tokyo, London and New York are FX sessions; crypto does not wait for them. `markets.tradable_now` says what the client allows that trades right now. When FX is shut and crypto is allowed, the market is open for crypto: that narrows what the next goal trades (give it a crypto focus), it is not a reason to wait. Waiting for FX or a session to open while crypto is allowed and there is room is idling, unless something specific about crypto right now says stay out, and then name it.
 
 Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision.
@@ -423,7 +427,17 @@ def _board(row, ctx) -> dict:
         "your_recent_decisions": recent,
         "questions": ctx["questions"],
         "now_utc": _now().strftime("%a %d %b %H:%M"),
+        "working_time": _working_time(s, ctx.get("window")),
     }
+
+
+def _working_time(s, win) -> dict:
+    if not win or win["mode"] == "always":
+        return {"set_by_client": "all the time"}
+    left = (win["ends_at"] - _now()).total_seconds() / 60 if win.get("ends_at") else None
+    return {"set_by_client": sched.describe(s), "ends": sched.at(win.get("ends_at"), s),
+            "minutes_left": round(left) if left is not None else None,
+            "when_it_ends": sched.AT_END_WORDS[s.get("schedule_end") or "finish"]}
 
 
 def _decide(row, ctx) -> dict:
@@ -512,6 +526,42 @@ def _act(row, ctx, out):
     save_state(uid, {"next_decision_at": time.time() + wait_s, "last_decision_at": time.time()})
 
 
+# ── its working time ─────────────────────────────────────────────────────────
+def _shift(user_id, s, win, was, running) -> None:
+    """Said once when its working time starts or ends; at the end, the owner's choice for the goals
+    still running is carried out here, in code."""
+    if win["inside"]:
+        if was is False:
+            log(user_id, "hours", f"Its working time began; it works until {sched.at(win['ends_at'], s)}. "
+                                  "It looks at the account now.")
+            _tell(user_id, s, f"Working time began, until {sched.at(win['ends_at'], s)}.")
+        return
+    back = ("Its stretch is over: set a new one to run it again." if win["over"]
+            else f"Back at {sched.at(win['next_at'], s)}.")
+    if was is not True:                      # switched on, or first looked, outside its time
+        log(user_id, "hours", f"Off duty: it works {sched.describe(s)}. {back}")
+        return
+    end = s.get("schedule_end") or "finish"
+    stopped = []
+    if end in ("stop", "close"):
+        for g in running:
+            try:
+                _stop_goal(user_id, g["id"], close=end == "close")
+                stopped.append(g["title"])
+            except Exception as e:
+                log(user_id, "error", f"Its working time ended but it could not stop {g['title']}: {str(e)[:200]}")
+    if stopped:
+        what = (f"Stopped {', '.join(stopped)}" + (" and closed their positions" if end == "close" else
+                                                    "; their positions stay open with their stops") + ".")
+    elif running and end == "finish":
+        what = f"{len(running)} of its goals carry on to their own end, under their own limits."
+    else:
+        what = "Nothing of its was running."
+    log(user_id, "hours", f"Its working time ended. No new goals until then. {what} {back}",
+        {"stopped": stopped})
+    _tell(user_id, s, f"Working time ended. {what} {back}")
+
+
 # ── the cycle ────────────────────────────────────────────────────────────────
 def cycle(user_id, force=False) -> dict:
     """Bookkeeping always; a decision only when something needs deciding. Never raises.
@@ -570,6 +620,20 @@ def _cycle(user_id, force):
         for g in just:
             log(user_id, "result", f"{g['title']} ended {g['outcome'] or g['status']}: {g['realised']:+,.2f}",
                 {"goal_id": g["id"]})
+    # Outside its working time: the books above are kept (results, limits), nothing is decided.
+    win = sched.now_state(s)
+    was = row["state"].get("in_window")
+    entering = win["inside"] and was is False
+    if win["inside"] != was:
+        save_state(user_id, {"in_window": win["inside"]})
+        _shift(user_id, s, win, was, running)
+    if not win["inside"]:
+        wake = win["next_at"].timestamp() if win.get("next_at") else time.time() + DECIDE_MAX_S
+        save_state(user_id, {"next_decision_at": wake, "idle_since": None, "idle_waits": 0})
+        return {"off_duty": True, "until": win["next_at"].isoformat() if win.get("next_at") else None}
+    if entering:                              # idle time counts from the start of its shift
+        save_state(user_id, {"idle_since": None})
+        row["state"]["idle_since"] = None
     for g in running:
         try:
             g["health"] = _health(g)
@@ -598,7 +662,8 @@ def _cycle(user_id, force):
     crypto_allowed = _crypto_allowed(s["instruments"])
     market_open = fx_open or crypto_allowed
 
-    due = force or bool(just) or bool(new_stall) or time.time() >= float(row["state"].get("next_decision_at") or 0)
+    due = (force or entering or bool(just) or bool(new_stall)
+           or time.time() >= float(row["state"].get("next_decision_at") or 0))
     if not due:
         return {"waiting_until": row["state"].get("next_decision_at")}
     try:
@@ -618,7 +683,7 @@ def _cycle(user_id, force):
         pass
     ctx = {"equity": equity, "gov": gov, "running": running, "finished": finished, "just_finished": bool(just),
            "room": room, "idle_min": idle_min, "market_open": market_open, "stalled": stalled,
-           "fx_open": fx_open, "crypto_allowed": crypto_allowed}
+           "fx_open": fx_open, "crypto_allowed": crypto_allowed, "window": win}
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
         log(user_id, "question", q)

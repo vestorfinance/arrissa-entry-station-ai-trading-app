@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal } from 'lucide-react'
+import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal, Clock, Plus, X } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Dropdown from '../components/Dropdown.jsx'
 import { confirmDialog, choiceDialog } from '../components/AppDialog.jsx'
@@ -12,10 +12,21 @@ import * as api from '../services/api.js'
 const STYLES = [{ value: 'scalp', label: 'Scalping' }, { value: 'intraday', label: 'Intraday' },
                 { value: 'swing', label: 'Swing' }, { value: 'position', label: 'Position' }]
 const KIND = { decision: 'Decided', goal: 'Goal', stop: 'Stopped', result: 'Result', objective: 'Objective',
-               limit: 'Limit', suspend: 'Suspended', stuck: 'Stalling', note: 'Note', error: 'Problem', switch: 'You' }
+               limit: 'Limit', suspend: 'Suspended', stuck: 'Stalling', note: 'Note', error: 'Problem', switch: 'You',
+               hours: 'Hours' }
 const RUNNING = ['draft', 'proposed', 'scheduled', 'live', 'thinking', 'needs_user', 'paused']
 const money = (n) => (n == null ? '-' : `${n >= 0 ? '+' : ''}${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`)
 const when = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+// When it works: the owner's own wall-clock times, in the zone this browser is in.
+const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } })()
+const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']]
+const SCHEDULE = [{ value: 'always', label: 'All the time' }, { value: 'weekly', label: 'At set times each week' },
+                  { value: 'stretch', label: 'One stretch, from and to' }]
+const AT_END = [{ value: 'finish', label: 'Let its running goals finish' },
+                { value: 'stop', label: 'Stop its goals, positions stay open with their stops' },
+                { value: 'close', label: 'Stop its goals and close their positions' }]
+const NEW_TIME = { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '08:00', to: '12:00' }
+const stretchText = (v) => (v ? new Date(v).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 
 export default function Continuum() {
   const [d, setD] = useState(null)
@@ -42,12 +53,18 @@ export default function Continuum() {
   }
   const set = (k) => (v) => { setF((x) => ({ ...x, [k]: v?.target ? v.target.value : v })); setSaved(false) }
   const dirty = d && f && JSON.stringify(f) !== JSON.stringify(d.settings)
-  const save = async () => { const r = await run('save', () => api.saveContinuum(f)); if (r) { setF(r.settings); setSaved(true) } }
+  const withZone = (x) => (x.schedule_mode === 'always' ? x : { ...x, schedule_tz: TZ })
+  const save = async () => { const r = await run('save', () => api.saveContinuum(withZone(f))); if (r) { setF(r.settings); setSaved(true) } }
+  const times = f?.schedule_windows || []
+  const setTimes = (rows) => { setF((x) => ({ ...x, schedule_windows: rows })); setSaved(false) }
+  const editTime = (i, patch) => setTimes(times.map((w, k) => (k === i ? { ...w, ...patch } : w)))
+  const toggleDay = (i, day) => editTime(i, { days: times[i].days.includes(day) ? times[i].days.filter((x) => x !== day)
+    : DAYS.map(([v]) => v).filter((v) => v === day || times[i].days.includes(v)) })
 
   const acct = d?.accounts?.find((a) => a.account === (f?.account || d?.settings.account))
   const switchOn = async () => {
     if (!(f || d.settings).account) { setErr('Choose the account it runs first, under Its mandate.'); return }
-    if (dirty) { const r = await run('save', () => api.saveContinuum(f)); if (!r) return; setF(r.settings) }
+    if (dirty) { const r = await run('save', () => api.saveContinuum(withZone(f))); if (!r) return; setF(r.settings) }
     const s = f || d.settings
     const real = acct?.real && s.goal_mode === 'live'
     const ok = await confirmDialog({
@@ -57,6 +74,9 @@ export default function Continuum() {
         + `${s.target_pct}% and can lose at most ${s.max_loss_pct}%, ${STYLES.find((x) => x.value === s.style)?.label.toLowerCase()}, `
         + `${s.period} each, up to ${s.max_goals} at once, ${s.goal_mode === 'live' ? 'trading the account' : 'on paper'}. `
         + `It stops new goals for the day after a ${s.daily_loss_pct}% loss, and stops everything at ${s.drawdown_pct}% below its peak.`
+        + (s.schedule_mode === 'weekly' ? ` It works only at the ${(s.schedule_windows || []).length === 1 ? 'time' : 'times'} you set each week, and is off duty in between.`
+          : s.schedule_mode === 'stretch' ? ` It works only from ${stretchText(s.schedule_from)} to ${stretchText(s.schedule_to)}.` : '')
+        + (s.schedule_mode !== 'always' ? ` When its time ends: ${AT_END.find((x) => x.value === s.schedule_end)?.label.toLowerCase()}.` : '')
         + (s.start_goals === 'ask' ? ' Each goal waits for your Accept and activate.' : ' Switching it on is your yes to every goal it starts.'),
       confirm: 'Switch it on', danger: !!real,
     })
@@ -107,7 +127,9 @@ export default function Continuum() {
                 <div><span>Since switched on</span><b className={p.since_on > 0 ? 'pnl-up' : p.since_on < 0 ? 'pnl-down' : ''}>{money(p.since_on)}</b></div>
                 <div><span>Today</span><b className={today > 0 ? 'pnl-up' : today < 0 ? 'pnl-down' : ''}>{money(today)}</b></div>
                 <div><span>Below its peak</span><b>{belowPeak == null ? '-' : `${belowPeak.toFixed(1)}%`}</b></div>
-                <div><span>Next check</span><b>{p.next_decision_at ? when(p.next_decision_at * 1000) : '-'}</b></div>
+                {d.working_time && !d.working_time.inside
+                  ? <div><span>Works again</span><b>{d.working_time.next_at ? when(d.working_time.next_at) : '-'}</b></div>
+                  : <div><span>Next check</span><b>{p.next_decision_at ? when(p.next_decision_at * 1000) : '-'}</b></div>}
               </div>
               <div className="ct-goals">
                 {(d.goals || []).slice(0, 8).map((g) => (
@@ -133,6 +155,61 @@ export default function Continuum() {
             )) : <p className="muted">No questions yet. It is asked its first ones when it is switched on.</p>}
           </div>
         </section>
+
+        {f && (
+          <section className="card ct-card">
+            <div className="card-head"><Clock size={18} strokeWidth={1.75} /><div><h2 className="card-title">When it works</h2>
+              <p className="card-sub">All the time, only at the times you set each week, or one stretch from and to. Outside its time it
+                starts no goals and makes no decisions; it still keeps watch on its limits. Times are your local time ({TZ}).</p></div></div>
+            <div className="card-body">
+              <div className="ct-grid">
+                <Field label="It works"><Dropdown value={f.schedule_mode || 'always'} onChange={(v) => {
+                  setF((x) => ({ ...x, schedule_mode: v, schedule_windows: v === 'weekly' && !(x.schedule_windows || []).length ? [NEW_TIME] : x.schedule_windows }))
+                  setSaved(false)
+                }} options={SCHEDULE} /></Field>
+                {f.schedule_mode && f.schedule_mode !== 'always' && (
+                  <Field label="When its time ends"><Dropdown value={f.schedule_end || 'finish'} onChange={set('schedule_end')} options={AT_END} /></Field>
+                )}
+                {f.schedule_mode === 'stretch' && (
+                  <>
+                    <Field label="From"><input className="input" type="datetime-local" value={f.schedule_from || ''} onChange={set('schedule_from')} /></Field>
+                    <Field label="To"><input className="input" type="datetime-local" value={f.schedule_to || ''} onChange={set('schedule_to')} /></Field>
+                  </>
+                )}
+              </div>
+              {f.schedule_mode === 'weekly' && (
+                <div className="ct-hours">
+                  {times.map((w, i) => (
+                    <div key={i} className="ct-hours-row">
+                      <div className="ct-hours-days">
+                        {DAYS.map(([v, label]) => (
+                          <button key={v} type="button" className={'pill pill-opt' + (w.days.includes(v) ? ' pill-opt--on' : '')}
+                                  onClick={() => toggleDay(i, v)}>{label}</button>
+                        ))}
+                      </div>
+                      <div className="ct-hours-span">
+                        <input className="input ct-hours-time" type="time" value={w.from} aria-label="From" onChange={(e) => editTime(i, { from: e.target.value })} />
+                        <span className="muted">to</span>
+                        <input className="input ct-hours-time" type="time" value={w.to} aria-label="To" onChange={(e) => editTime(i, { to: e.target.value })} />
+                        {w.to && w.from && w.to <= w.from && <span className="muted ct-hours-note">{w.to === w.from ? 'all day' : 'past midnight'}</span>}
+                        <button type="button" className="btn btn--ghost btn--sm ct-hours-remove" aria-label="Remove this time"
+                                onClick={() => setTimes(times.filter((_x, k) => k !== i))}><X size={14} /></button>
+                      </div>
+                    </div>
+                  ))}
+                  <button type="button" className="btn btn--ghost btn--sm ct-hours-add" onClick={() => setTimes([...times, { ...NEW_TIME }])}>
+                    <Plus size={14} /> Add a time
+                  </button>
+                </div>
+              )}
+              {d.working_time?.now && !dirty && <p className="muted ct-hours-now">{d.working_time.now}</p>}
+              <div className="ct-save">
+                <button className="btn btn--primary btn--sm" disabled={!dirty || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+                {saved && !dirty && <span className="muted">Saved</span>}
+              </div>
+            </div>
+          </section>
+        )}
 
         {f && (
           <section className="card ct-card">
