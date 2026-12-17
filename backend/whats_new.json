@@ -2,6 +2,16 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.197",
+      "items": [
+        {
+          "title": "Voice input hears you",
+          "text": "Recordings were being turned away as \"No speech detected\" while your microphone was working. They now go through, and if the microphone really is silent, the message names the one your browser is using so you can pick the right one."
+        }
+      ],
+      "date": "2026-12-17T16:36:30Z"
+    },
+    {
       "version": "1.4.196",
       "items": [
         {
