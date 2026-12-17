@@ -77,6 +77,12 @@ def set_licence_key(raw: str) -> bool:
                      "WHERE id = 1", (enc,))
         conn.commit()
     _cache.update(at=0.0, data=None, error=None)      # entitlements just changed
+    # A paid module refused for want of this key starts now, not at the next restart.
+    try:
+        import module_licence
+        module_licence.licence_changed()
+    except Exception:
+        pass
     return bool(enc)
 
 

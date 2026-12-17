@@ -155,6 +155,32 @@ def store_download(module_id: str, key: str = Query(""),
     return FileResponse(z, media_type="application/zip", filename=z.name)
 
 
+@router.get("/api/store/verify")
+def store_verify(key: str = Query(""), instance: str = Query(""),
+                 modules: str = Query("", description="comma-separated module ids")):
+    """May this installation run these modules? Asked by every installation when it
+    starts and when a paid module is installed by hand, so a module copied from
+    somewhere else does not run without a licence.
+
+    The same two rules as the download: the licence covers the module, and it is in use
+    on THIS installation. An unclaimed key is claimed by its first user, as a download
+    does. A key in use elsewhere is never moved from here: moving is the download's
+    and the claim's job, and an installation merely starting must not take a licence
+    away from the box that bought it."""
+    ids = [m.strip() for m in modules.split(",") if m.strip()][:50]
+    lic = store.licence(key) if key else None
+    here = bool(lic) and bool(instance)
+    if here:
+        here = store.bound_to(key, instance)
+        if here and not store.normalise_instance(store._binding_of(key)[0]):
+            here = bool(store.bind(key, instance).get("ok"))
+    out = {}
+    for mid in ids:
+        free = store._is_free(mid)
+        out[mid] = {"free": free, "covered": free or (here and store.owns(key, mid))}
+    return {"modules": out}
+
+
 # ── what an instance owns ──────────────────────────────────────────────────────
 #
 # The lookup that replaces pasting a key. An instance asks "what have I bought?"

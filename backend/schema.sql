@@ -867,3 +867,14 @@ UPDATE continuum_log l SET continuum_id = c.id FROM continuum c
 UPDATE goals g SET continuum_id = c.id FROM continuum c
  WHERE g.origin = 'continuum' AND g.continuum_id IS NULL AND c.user_id = g.user_id
    AND (SELECT count(*) FROM continuum c2 WHERE c2.user_id = g.user_id) = 1;
+
+-- What the module store last said about each paid module on this installation
+-- (module_licence.py). Refusals and the offline grace period are worked out from it.
+CREATE TABLE IF NOT EXISTS module_licence_checks (
+    module_id         TEXT PRIMARY KEY,
+    covered           BOOLEAN,
+    free              BOOLEAN NOT NULL DEFAULT false,
+    confirmed_at      TIMESTAMPTZ,
+    unconfirmed_since TIMESTAMPTZ,
+    checked_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);

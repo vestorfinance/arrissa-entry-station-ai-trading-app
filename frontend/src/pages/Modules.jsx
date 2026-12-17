@@ -535,7 +535,7 @@ function ModuleCard({ m, busy, act, buy, nameOf, billing }) {
   const Icon = moduleIcon(m.icon)
   const installed = m.installed
   const on = installed && m.enabled
-  const failed = ['failed', 'unmet', 'invalid'].includes(m.status)
+  const failed = ['failed', 'unmet', 'invalid', 'unlicensed', 'modified'].includes(m.status)
 
   return (
     <div className={'mod-card' + (on ? ' mod-card--on' : '') + (failed ? ' mod-card--bad' : '')}>

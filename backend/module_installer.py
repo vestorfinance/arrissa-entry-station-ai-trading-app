@@ -17,11 +17,16 @@ which is worse than not installed. The installer says "restart to finish" rather
 than pretending.
 
 SIGNING. A paid module carries `signature.txt`, the manifest's SHA-256 signed
-with the vendor's ed25519 key. That is the licence check and it needs no licence
-server: a module that has not been signed by the vendor does not install. The
-public key ships with core; the private one never leaves the vendor. When
-cryptography is unavailable the installer REFUSES a signed module rather than
-skipping the check, because a check that silently passes is not a check.
+with the vendor's ed25519 key: a module the vendor did not sign does not install.
+The manifest of a paid module also lists every file it ships with its SHA-256
+(`files`), so the signature covers the code, not only the description: a changed
+file is refused at install, and a changed .py file at every start. The public key
+ships with core; the private one never leaves the vendor. When cryptography is
+unavailable the installer REFUSES a signed module rather than skipping the check,
+because a check that silently passes is not a check.
+
+LICENCE. A paid module also needs this installation's licence to cover it, asked
+of the store at install and at every start (module_licence.py).
 """
 from __future__ import annotations
 
@@ -107,6 +112,68 @@ def refusal(manifest: dict, signature_hex: str) -> str | None:
     return None
 
 
+# ── what a module ships, and the fingerprint of each file ──────────────────────
+SKIP_SUFFIX = (".pyc", ".har", ".log")
+NOT_LISTED = (module_system.MANIFEST, SIGNATURE_FILE)
+
+
+def shipped(src: Path):
+    """The files a module ships: what pack() puts in the archive, and what `files` lists."""
+    for f in sorted(Path(src).rglob("*")):
+        if (f.is_dir() or "__pycache__" in f.parts or f.suffix in SKIP_SUFFIX
+                or f.name.startswith(".")):
+            continue
+        yield f
+
+
+def file_map(src) -> dict:
+    """{relative path: sha256} for every shipped file but the manifest and its signature."""
+    src = Path(src)
+    return {f.relative_to(src).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in shipped(src) if f.relative_to(src).as_posix() not in NOT_LISTED}
+
+
+def files_problem(src, manifest: dict, *, code_only: bool) -> str | None:
+    """Do the files on disk match what the signed manifest lists? None when they do.
+
+    `code_only` is the check at every start: only .py files, since a module may rewrite its own
+    data files (caches) while it runs. Installing checks every file, before anything has run."""
+    listed = manifest.get("files")
+    if not isinstance(listed, dict):
+        return None
+    src = Path(src)
+    for rel, digest in sorted(listed.items()):
+        if code_only and not rel.endswith(".py"):
+            continue
+        f = src / rel
+        if not f.is_file():
+            return f"{rel} is missing"
+        if hashlib.sha256(f.read_bytes()).hexdigest() != digest:
+            return f"{rel} has been changed"
+    for f in shipped(src):
+        rel = f.relative_to(src).as_posix()
+        if rel in NOT_LISTED or rel in listed:
+            continue
+        if f.suffix == ".py" or not code_only:
+            return f"{rel} was added"
+    return None
+
+
+def integrity_problem(src, manifest: dict, signature_hex: str = None) -> str | None:
+    """At start: is a paid module still exactly what the vendor signed? None when it is."""
+    src = Path(src)
+    if signature_hex is None:
+        sig = src / SIGNATURE_FILE
+        signature_hex = sig.read_text().strip() if sig.is_file() else ""
+    try:
+        if not verify_signature(manifest, signature_hex):
+            return "its signature does not verify: it was not published by the vendor, or it was modified"
+    except InstallError as e:
+        return str(e)
+    why = files_problem(src, manifest, code_only=True)
+    return f"it was modified after it was published: {why}" if why else None
+
+
 # ── inspecting an archive ──────────────────────────────────────────────────────
 def _safe_members(zf: zipfile.ZipFile) -> list:
     """Reject path traversal before anything is written to disk."""
@@ -175,6 +242,15 @@ def install(zip_path, *, force=False) -> dict:
                 f"{mid} is a paid module and its signature does not verify, it was "
                 "not published by the vendor, or it has been modified since")
 
+    # A paid module installs only where a licence covers it, however it arrived.
+    import module_licence
+    why = module_licence.install_check(manifest)
+    if why:
+        raise InstallError(why)
+    if module_licence.sold_here(manifest) and not isinstance(manifest.get("files"), dict):
+        raise InstallError(f"{mid} {manifest['version']} is an old build without its file list. "
+                           "Install the latest version from the Module Store.")
+
     # Dependencies, checked against what is on disk rather than what is loaded, so
     # installing in any order still ends up correct after a restart.
     have = set()
@@ -201,6 +277,9 @@ def install(zip_path, *, force=False) -> dict:
         staged = Path(tmp) / root
         if not (staged / module_system.MANIFEST).exists():
             raise InstallError("the archive's folder does not contain its manifest")
+        why = files_problem(staged, manifest, code_only=False)
+        if why:
+            raise InstallError(f"{mid} was modified after it was published: {why}")
         # Replace atomically-ish: the old one moves aside and only goes when the
         # new one is in place, so a failed install does not leave a hole.
         backup = None
@@ -296,18 +375,22 @@ def pack(module_dir, out_dir=None) -> dict:
     why = refusal(manifest, sig_file.read_text().strip() if sig_file.is_file() else "")
     if why:
         raise InstallError(f"not packed: {manifest['id']} {manifest['version']} would be refused at install, {why}")
+    # A file changed after signing would be refused at install: never built either.
+    why = files_problem(src, manifest, code_only=False)
+    if why:
+        raise InstallError(f"not packed: {manifest['id']} {manifest['version']}: {why} since it was "
+                           "signed. Sign it again (scripts/release.py).")
+    if manifest.get("edition") == "paid" and not isinstance(manifest.get("files"), dict):
+        raise InstallError(f"not packed: {manifest['id']} is paid and its manifest has no file list. "
+                           "Sign it again (scripts/release.py).")
     out_dir = Path(out_dir or src.parent.parent / "dist")
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f"{manifest['id']}-{manifest['version']}.zip"
 
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
-        for f in sorted(src.rglob("*")):
-            # Code and data the module needs, not the development captures that
-            # happen to live beside them. A 22 MB HAR helps nobody who installs it.
-            if (f.is_dir() or "__pycache__" in f.parts
-                    or f.suffix in (".pyc", ".har", ".log")
-                    or f.name.startswith(".")):
-                continue
+        # Code and data the module needs, not the development captures that happen to
+        # live beside them. A 22 MB HAR helps nobody who installs it.
+        for f in shipped(src):
             zf.write(f, Path(manifest["id"]) / f.relative_to(src))
     return {"id": manifest["id"], "version": manifest["version"],
             "zip": str(target), "bytes": target.stat().st_size}
@@ -332,10 +415,17 @@ def keygen() -> dict:
 def sign(module_dir, private_key_hex: str) -> dict:
     """Write signature.txt into a module directory, the vendor's assertion that
     this manifest is theirs. Signing the MANIFEST rather than the archive means a
-    repack cannot invalidate it, while changing the id, version or edition does."""
+    repack cannot invalidate it, while changing the id, version or edition does.
+    A paid module's manifest first gets `files`, every shipped file's SHA-256, so
+    the signature covers its code too."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     src = Path(module_dir).resolve()
     manifest = module_system.read_manifest(src)
+    if manifest.get("edition") == "paid":
+        raw = json.loads((src / module_system.MANIFEST).read_text())
+        raw["files"] = file_map(src)
+        (src / module_system.MANIFEST).write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
+        manifest = module_system.read_manifest(src)
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(private_key_hex))
     sig = key.sign(manifest_digest(manifest).encode()).hex()
     (src / SIGNATURE_FILE).write_text(sig + "\n")

@@ -53,7 +53,7 @@ MANIFEST = "module.json"
 # nothing to notice.
 #
 # Raise it in the same commit as the change. See FINDINGS.md.
-CORE_VERSION = "1.4.190"
+CORE_VERSION = "1.4.191"
 
 # Loaded this boot: id -> {"manifest", "path", "status", "error"}
 _loaded: dict = {}
@@ -303,6 +303,24 @@ def _import(path: Path, module_id: str, dotted: str):
     return getattr(mod, attr) if attr else mod
 
 
+def _paid_gate(path: Path, manifest: dict) -> dict | None:
+    """{status, error} when a paid module may not run here, else None."""
+    try:
+        import module_licence
+        v = module_licence.verdict(manifest)
+        if not v["allowed"]:
+            return {"status": "unlicensed", "error": f"{manifest['id']} is {v['reason']}"}
+        if module_licence.gated(manifest) and not v.get("free"):
+            import module_installer
+            why = module_installer.integrity_problem(path, manifest)
+            if why:
+                return {"status": "modified", "error": f"{manifest['id']} will not run: {why}. "
+                                                       "Reinstall it from the Module Store."}
+    except Exception as e:
+        print(f"[modules] paid check for {manifest.get('id')} could not run: {e!r}", flush=True)
+    return None
+
+
 def load_one(path: Path, installed_ids: set) -> dict:
     """Load one module directory. Never raises: the result says what happened."""
     try:
@@ -316,6 +334,15 @@ def load_one(path: Path, installed_ids: set) -> dict:
         # Also stays enabled: install the dependency and this loads next boot.
         record(manifest, enabled=True, error=why)
         return {"id": mid, "manifest": manifest, "status": "unmet", "error": why}
+
+    # A paid module runs where a licence covers it and only as the vendor published it.
+    # Asked before any of its code is imported. Stays enabled: buy it, or restore it, and it
+    # loads on the next start.
+    stop = _paid_gate(path, manifest)
+    if stop:
+        record(manifest, enabled=True, error=stop["error"])
+        print(f"[modules] {mid} not loaded: {stop['error']}", flush=True)
+        return {"id": mid, "manifest": manifest, "status": stop["status"], "error": stop["error"]}
 
     try:
         schema_version = _run_schema(path, manifest)
@@ -394,7 +421,22 @@ def load_all(log=print) -> list:
     """Load every module on disk. Returns one result per module."""
     results, ids = [], set()
     disabled = {r["id"] for r in installed() if not r.get("enabled", True)}
-    for path in discover():
+    paths = discover()
+    # One question to the store for every paid module about to load, not one each.
+    try:
+        import module_licence
+        mans = []
+        for path in paths:
+            try:
+                man = read_manifest(path)
+                if man["id"] not in disabled:
+                    mans.append(man)
+            except ValueError:
+                pass
+        module_licence.prefetch(mans)
+    except Exception as e:
+        log(f"[modules] licence check could not run: {e!r}")
+    for path in paths:
         try:
             mid = read_manifest(path)["id"]
         except ValueError:
@@ -409,7 +451,7 @@ def load_all(log=print) -> list:
         _loaded[res["id"]] = res
 
     ok = [r for r in results if r["status"] == "loaded"]
-    bad = [r for r in results if r["status"] in ("failed", "invalid", "unmet")]
+    bad = [r for r in results if r["status"] in ("failed", "invalid", "unmet", "unlicensed", "modified")]
     if results:
         log(f"[modules] {len(ok)} loaded"
             + (f", {len(bad)} not: " + "; ".join(f"{r['id']} ({r.get('error')})" for r in bad)
