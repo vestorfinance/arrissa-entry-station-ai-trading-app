@@ -339,6 +339,40 @@ def _make_goal(row, focus, objective, title) -> dict:
     return {"goal_id": gid, "started": started, "constraints": constraints}
 
 
+def _start_waiting(row, running, gov) -> bool:
+    """Its own goals set up but never started (they waited for the client's press) are started
+    when the desk starts its goals itself: that was the client's choice, so nothing waits for
+    them. One that has lost half its period waiting is dropped, and the next look sets a fresh
+    one. True when anything changed."""
+    s, cid = row["settings"], row["id"]
+    if s.get("start_goals") != "auto" or not gov.get("may_start"):
+        return False
+    import autopilot_api as api
+    from fastapi import HTTPException
+    changed = False
+    for g in [g for g in running if g["status"] == "proposed"]:
+        ends, made = g.get("ends"), g.get("created_at")
+        if ends and made and (ends - _now()).total_seconds() < (ends - made).total_seconds() / 2:
+            with db.connect() as conn:
+                conn.execute("DELETE FROM goals WHERE id = %s AND status = 'proposed' AND origin = 'continuum'",
+                             (g["id"],))
+                conn.commit()
+            log(cid, "note", f"Dropped {g['title']}: it waited too long to start. The next goal is set fresh.")
+            changed = True
+            continue
+        try:
+            with db.connect() as conn:
+                h = conn.execute("SELECT plan_hash FROM goals WHERE id = %s", (g["id"],)).fetchone()
+            api.approve(g["id"], body={"hash": h["plan_hash"], "mode": s["goal_mode"]}, user=_user(row["user_id"]))
+            log(cid, "goal", f"Started: {g['title']}, which was waiting to start.", {"goal_id": g["id"]})
+            changed = True
+        except HTTPException as e:
+            if (row["state"].get("start_refused") or {}).get(g["id"]) != str(e.detail):
+                log(cid, "error", f"Could not start {g['title']}: {e.detail}", {"goal_id": g["id"]})
+                save_state(cid, {"start_refused": {g["id"]: str(e.detail)}})
+    return changed
+
+
 _CLASS_WORD = {"fx": "forex", "metals": "metals", "indices": "indices", "energy": "energy", "crypto": "crypto"}
 
 
@@ -855,6 +889,9 @@ def _cycle(cid, force):
     if entering:                              # idle time counts from the start of its shift
         save_state(cid, {"idle_since": None})
         row["state"]["idle_since"] = None
+    if _start_waiting(row, running, gov):
+        goals = _goals(cid)
+        running = [g for g in goals if g["status"] in RUNNING]
     for g in running:
         try:
             g["health"] = _health(g)

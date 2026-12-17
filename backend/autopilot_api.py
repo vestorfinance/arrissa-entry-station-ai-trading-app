@@ -610,8 +610,22 @@ def activation(goal_id: str, user: dict = Depends(current_user)):
             "telegram": _telegram_status(user["id"]),
             "credits_per_day": (planner.estimate_credits(plan) or {}).get("per_day") if plan else None,
             "reality": planner.reality(plan, snap) if plan else [],
-            "refusals": {m: planner.refusals(user["id"], plan, snap, m) for m in ("live", "shadow")}
+            "refusals": {m: planner.refusals(user["id"], plan, snap, m, real_ok=_desk_said_yes(g))
+                         for m in ("live", "shadow")}
             if plan else {"live": [], "shadow": []}}
+
+
+def _desk_said_yes(g) -> bool:
+    """A Continuum goal on a desk the client set to start its goals itself, on the account.
+    Switching that desk on was their yes to every goal it starts ("Switching it on is your
+    yes to every goal it starts"), real money included: no paper run first, no press."""
+    if g.get("origin") != "continuum" or not g.get("continuum_id"):
+        return False
+    with db.connect() as conn:
+        r = conn.execute("SELECT settings FROM continuum WHERE id = %s AND user_id = %s",
+                         (g["continuum_id"], g["user_id"])).fetchone()
+    s = (r or {}).get("settings") or {}
+    return s.get("start_goals") == "auto" and s.get("goal_mode") == "live"
 
 
 @router.post("/{goal_id}/approve")
@@ -633,7 +647,7 @@ def approve(goal_id: str, body: dict = Body(default={}), user: dict = Depends(cu
                                  "Please read it again and approve that version.")
     snap = (g["intake"] or {}).get("snapshot") or {}
     mode = "live" if body.get("mode") == "live" else g["mode"]
-    refuse = planner.refusals(user["id"], g["plan"] or {}, snap, mode)
+    refuse = planner.refusals(user["id"], g["plan"] or {}, snap, mode, real_ok=_desk_said_yes(g))
     if refuse:
         raise HTTPException(409, " ".join(refuse))
     _require_running_room(user["id"], goal_id)

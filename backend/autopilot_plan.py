@@ -677,6 +677,26 @@ def read_account(user_id, account=None) -> dict:
 
     acct = {"account": str(account)} if account else {}
     grab("accounts", "list_accounts")
+    # The goal's own account, from whichever broker holds it. list_accounts answers for the
+    # ACTIVE broker only, so a goal Continuum set up in the background on an MT5 demo found
+    # its account missing, counted it as real money (unknown is real), and held every goal
+    # for a paper run and the client's press.
+    if account:
+        try:
+            import autopilot_api
+            mine = next((a for a in autopilot_api._user_accounts(user_id)
+                         if str(a.get("account")) == str(account)), None)
+        except Exception:
+            mine = None
+        if mine:
+            rows = out.get("accounts")
+            rows = rows.get("accounts") if isinstance(rows, dict) else rows
+            rows = [r for r in (rows or []) if isinstance(r, dict)
+                    and str(r.get("account") or r.get("login") or "") != str(account)]
+            rows.append({"account": str(account), "type": mine.get("type"), "real": mine.get("real"),
+                         "currency": mine.get("currency")})
+            out["accounts"] = rows
+            errors.pop("accounts", None)
     grab("stats", "account_stats", acct)
     grab("positions", "positions", acct)
     grab("orders", "orders", acct)
@@ -866,8 +886,12 @@ def build(user_id, answers, snapshot, account=None) -> dict:
     return plan
 
 
-def refusals(user_id, plan, snapshot, mode="shadow") -> list:
-    """Reasons not to start at all. Returned as sentences for the user."""
+def refusals(user_id, plan, snapshot, mode="shadow", real_ok=False) -> list:
+    """Reasons not to start at all. Returned as sentences for the user.
+
+    `real_ok`: the client already said yes to live goals on this account, by switching on a
+    Continuum set to start its goals itself on the account (its dialog says so). Then a
+    real-money account is no reason to go to paper first or to wait for a press."""
     out = []
     hard = plan.get("hard") or {}
     stats = snapshot.get("stats") or {}
@@ -902,7 +926,7 @@ def refusals(user_id, plan, snapshot, mode="shadow") -> list:
     if _metered() and pl.get("credits") is not None and int(pl["credits"]) < 500:
         out.append(f"Only {pl['credits']} credits left, which will not cover a day of "
                    f"running. Top up first.")
-    if mode == "live" and _is_real(snapshot, (hard.get("accounts") or [None])[0]):
+    if mode == "live" and not real_ok and _is_real(snapshot, (hard.get("accounts") or [None])[0]):
         out.append("This is a real-money account, so the first goal on it must be a "
                    "shadow run. Promote it to live once you have seen a scorecard.")
     return out
