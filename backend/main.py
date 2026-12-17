@@ -52,6 +52,10 @@ app.include_router(autopilot_router)
 app.include_router(proxies_router)
 app.include_router(continuum_router)
 
+# What's new: after an update, what the user can now do, shown once.
+from whats_new import router as whats_new_router
+app.include_router(whats_new_router)
+
 
 # When the Exness JWT/refresh token has expired, return a clean JSON 401 the UI can
 # handle ("reconnect your account") instead of a raw 500 HTML page that breaks

@@ -28,6 +28,8 @@ const AT_END = [{ value: 'finish', label: 'Let its running goals finish' },
                 { value: 'stop', label: 'Stop its goals, positions stay open with their stops' },
                 { value: 'close', label: 'Stop its goals and close their positions' }]
 const NEW_TIME = { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '08:00', to: '12:00' }
+// What each account in the row is doing, in a word: the running ones have to read as running.
+const STATE_WORD = { on: 'Running', resting: 'Off duty', paused: 'Paused', waiting: 'Waiting', suspended: 'Suspended', off: 'Off' }
 const stretchText = (v) => (v ? new Date(v).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 
 export default function Continuum() {
@@ -82,13 +84,16 @@ export default function Continuum() {
   const [pool, setPool] = useState(() => api.peekTradableAccounts()?.accounts || [])
   useEffect(() => { api.getTradableAccounts().then((r) => setPool(r.accounts || [])).catch(() => {}) }, [])
   const mark = (n) => pool.find((a) => String(a.account_number) === String(n))
-  const chips = d ? [
-    ...(d.accounts || []).map((a) => ({ account: a.account, real: a.real, broker: a.broker, logo: a.logo,
-                                         desk: (d.desks || []).find((x) => x.id === a.desk) })),
-    ...(d.desks || []).filter((x) => x.account && !(d.accounts || []).some((a) => a.account === String(x.account)))
-      .map((x) => ({ account: String(x.account), real: x.real, desk: x })),
-  ] : []
+  // The row shows only the accounts it already runs; Add an account opens the list of every other.
+  const accountOf = (n) => (d?.accounts || []).find((a) => a.account === String(n))
+  const chips = (d?.desks || []).filter((x) => x.account).map((x) => {
+    const a = accountOf(x.account) || {}
+    return { account: String(x.account), real: a.real ?? x.real, broker: a.broker, logo: a.logo, desk: x }
+  })
+  const free = (d?.accounts || []).filter((a) => !a.desk)
+  const [picking, setPicking] = useState(false)
   const addDesk = async (account) => {
+    setPicking(false)
     if (busy) return
     if (!d.settings.account) {
       const r = await run('add', () => api.saveContinuum(withZone({ ...f, account }), d.id))
@@ -167,26 +172,32 @@ export default function Continuum() {
             {d?.enabled && <button className="btn btn--ghost" disabled={!!busy} onClick={switchOff}><Power size={15} /> Switch off</button>}
           </div>
         </header>
-        {chips.length > 0 && (
-          <div className="ct-desks" role="tablist" aria-label="Your accounts">
+        {d && (chips.length > 0 || (d.accounts || []).length > 0) && (
+          <div className="ct-desks" role="tablist" aria-label="The accounts it runs">
             {chips.map((c) => {
-              const on = !!c.desk && c.desk.id === d.id
+              const on = c.desk.id === d.id
               const m = c.broker ? c : mark(c.account)
+              const key = c.desk.status.key
               return (
                 <button key={c.account} type="button" role="tab" aria-selected={on} disabled={!!busy && !on}
-                        title={c.desk ? c.desk.status.words : 'Run the Continuum on this account too'}
-                        className={'acct-chip ct-desk' + (on ? ' acct-chip--on' : '') + (c.desk ? '' : ' ct-desk--new')}
-                        onClick={() => (c.desk ? pick(c.desk.id) : addDesk(c.account))}>
-                  {on ? <Check size={12} strokeWidth={2.5} /> : !c.desk && <Plus size={12} strokeWidth={2.5} />}
-                  {m && <BrokerLogo size={15} broker={m.broker} src={m.logo} />}
+                        title={c.desk.status.words}
+                        className={'acct-chip ct-desk' + (on ? ' acct-chip--on' : '') + (key === 'on' ? ' ct-desk--running' : '')}
+                        onClick={() => pick(c.desk.id)}>
+                  {on && <Check size={12} strokeWidth={2.5} />}
+                  {m && <BrokerLogo size={16} broker={m.broker} src={m.logo} />}
                   {c.account}
                   {c.real != null && <span className="acct-chip-tag">{c.real ? 'Real' : 'Demo'}</span>}
-                  {c.desk && <span className={'ct-dot ct-dot--' + c.desk.status.key} aria-hidden="true" />}
+                  <span className={'ct-desk-state ct-desk-state--' + key}>{STATE_WORD[key] || 'Off'}</span>
                 </button>
               )
             })}
-            {chips.some((c) => !c.desk) && <span className="muted ct-desks-hint">Press + to run it on that account too, with its own mandate.</span>}
+            <button type="button" className="acct-chip ct-desk ct-desk-add" disabled={!!busy} onClick={() => setPicking(true)}>
+              <Plus size={13} strokeWidth={2.5} /> Add an account
+            </button>
           </div>
+        )}
+        {picking && (
+          <AccountPicker accounts={free} mark={mark} onPick={addDesk} onClose={() => setPicking(false)} />
         )}
         {err && <div className="alert alert--danger">{err}</div>}
 
@@ -344,6 +355,45 @@ export default function Continuum() {
         </section>
       </div>
     </DashboardLayout>
+  )
+}
+
+// Every account the Continuum could run too, with its broker's mark. Pressing one gives it its own,
+// switched off, on the default mandate.
+function AccountPicker({ accounts, mark, onPick, onClose }) {
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onClose])
+  return (
+    <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal ct-picker" role="dialog" aria-modal="true" aria-labelledby="ct-picker-title">
+        <div className="modal-head">
+          <h2 className="modal-title" id="ct-picker-title">Add an account</h2>
+          <button type="button" className="btn btn--ghost btn--sm ct-picker-close" aria-label="Close" onClick={onClose}><X size={16} /></button>
+        </div>
+        <p className="modal-body ct-picker-sub">It gets its own mandate, limits, working time and record, and starts switched off.</p>
+        {accounts.length ? (
+          <div className="ct-picker-list">
+            {accounts.map((a) => {
+              const m = a.broker ? a : mark(a.account)
+              return (
+                <button key={a.account} type="button" className="ct-picker-row" onClick={() => onPick(a.account)}>
+                  {m ? <BrokerLogo size={26} broker={m.broker} src={m.logo} /> : <span className="ct-picker-blank" />}
+                  <span className="ct-picker-num">{a.account}</span>
+                  <span className="acct-chip-tag">{a.real ? 'Real' : 'Demo'}</span>
+                  <Plus size={15} className="ct-picker-plus" />
+                </button>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="muted">Every account you have already has its own Continuum. Connect another on the{' '}
+            <Link to="/accounts" onClick={onClose}>Accounts page</Link>.</p>
+        )}
+      </div>
+    </div>
   )
 }
 

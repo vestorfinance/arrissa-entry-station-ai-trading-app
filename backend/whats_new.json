@@ -1,0 +1,79 @@
+{
+  "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
+  "releases": [
+    {
+      "version": "1.4.189",
+      "items": [
+        {
+          "title": "What's new, after every update",
+          "text": "When the app is updated, this window shows what you can now do. It shows once for each update."
+        },
+        {
+          "title": "Add accounts to the Continuum from one list",
+          "text": "Add an account opens every account you have, with its broker's logo. The accounts it runs sit in a row at the top, in colour, and the ones running say Running.",
+          "link": "/continuum"
+        }
+      ],
+      "date": "2026-12-17T05:54:39Z"
+    },
+    {
+      "version": "1.4.188",
+      "date": "2026-12-17T05:46:40Z",
+      "items": [
+        {
+          "title": "Every account at every broker",
+          "text": "The Continuum and Autopilot now offer every account you have connected, at MetaTrader, Exness and TradeLocker alike, not only the accounts of one broker.",
+          "link": "/continuum"
+        }
+      ]
+    },
+    {
+      "version": "1.4.186",
+      "date": "2026-12-17T05:28:40Z",
+      "items": [
+        {
+          "title": "The Continuum on as many accounts as you like",
+          "text": "Run the Continuum on two or more accounts at once. Each has its own mandate, limits, working time, record and goals, and each is switched on and off by itself.",
+          "link": "/continuum"
+        }
+      ]
+    },
+    {
+      "version": "1.4.185",
+      "date": "2026-12-17T05:14:13Z",
+      "items": [
+        {
+          "title": "Choose when the Continuum works",
+          "text": "Let it work all the time, only at the times you set each week, or for one stretch from a start to an end. You also choose what happens to its running goals when its time is up.",
+          "link": "/continuum"
+        },
+        {
+          "title": "Module buttons fit on phones",
+          "text": "On the Modules page, the install buttons now wrap neatly on small screens.",
+          "link": "/modules"
+        }
+      ]
+    },
+    {
+      "version": "1.4.184",
+      "date": "2026-12-17T04:54:23Z",
+      "items": [
+        {
+          "title": "Indicator history",
+          "text": "Ask for the past values of any indicator, not only the latest: say \"RSI last 20 bars\", or set Lookback on its node.",
+          "modules": [
+            "indicators"
+          ]
+        },
+        {
+          "title": "Indicators drawn on charts",
+          "text": "Charts you make can carry indicators: moving averages, bands and clouds on the price, and RSI, MACD and others in panes underneath.",
+          "modules": [
+            "indicators",
+            "visuals"
+          ]
+        }
+      ]
+    }
+  ]
+}

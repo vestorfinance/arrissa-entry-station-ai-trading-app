@@ -274,6 +274,8 @@ CREATE TABLE IF NOT EXISTS user_prefs (
 -- (legacy) early single-value risk defaults, superseded by the risk_settings
 -- table below. Kept so old rows don't error; no longer read by the engine.
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS default_risk_pct    REAL;
+-- The last version whose What's new this user was shown (whats_new.py).
+ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS whats_new_seen TEXT;
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS default_risk_money  REAL;
 ALTER TABLE user_prefs ADD COLUMN IF NOT EXISTS risk_basis          TEXT NOT NULL DEFAULT 'equity';
 -- The user's own standing instructions to the chat agent, added after the prompt.

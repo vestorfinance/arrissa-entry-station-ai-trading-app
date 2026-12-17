@@ -112,6 +112,7 @@ import TruthPill from './components/TruthPill.jsx'
 import AppDialogHost from './components/AppDialog.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import FreshnessWatcher from './components/FreshnessWatcher.jsx'
+import WhatsNew from './components/WhatsNew.jsx'
 const Memory = lazy(() => import('./pages/Memory.jsx'))
 const OrdersGuide = lazy(() => import('./pages/OrdersGuide.jsx'))
 const OrderManagementGuide = lazy(() => import('./pages/OrderManagementGuide.jsx'))
@@ -393,6 +394,7 @@ export default function App() {
     </ErrorBoundary>
     <PrefetchApp />
     <FreshnessWatcher />
+    <WhatsNew />
     <HmrNotifier />
     <MarketAlerts />
     <TruthPill />

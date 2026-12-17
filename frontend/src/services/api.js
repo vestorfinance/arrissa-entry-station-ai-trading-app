@@ -774,6 +774,10 @@ export const telegramLinkStart = () => req('/v1/telegram/link', { method: 'POST'
 // How many goals are working now, for the counter in the menu.
 export const goalsRunning = () => goalsRunningNow.get()
 export const peekGoalsRunning = () => goalsRunningNow.peek()
+// What's new: what the user can do since the last update they were shown, once.
+export const getWhatsNew = () => req('/whats-new')
+export const whatsNewSeen = (version) => req('/whats-new/seen', { method: 'POST', body: JSON.stringify({ version }) })
+
 // The Continuum Transfunctioner: the CEO of Autopilot. One per account, each with its own mandate,
 // switch and record; `desk` is its id (none: the first).
 const ctDesk = (desk) => (desk ? `?desk=${encodeURIComponent(desk)}` : '')
