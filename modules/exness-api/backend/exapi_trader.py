@@ -652,6 +652,32 @@ class ExnessApiTrader(TraderBase):
                 "close_ms": _ms(last.get("create_time")),
                 "lots": round(sum(to_float(d.get("volume"), 0.0) for d in closes), 8)}
 
+    @_mapped
+    def filled_position(self, order_id, since_ms=None) -> str | None:
+        """The position a resting order became, or None (still resting, cancelled, or not yet
+        in the history). Exness gives the position a number of its own, so an order that filled
+        simply vanished: Autopilot recorded it as cancelled, placed it again, and held the trade
+        twice. The opening deal names both numbers. The order's tag is carried to the position,
+        so it is known as the app's own from then on."""
+        oid = str(order_id)
+        e = self._e
+        st = HUB.state(e)
+        if any(str(o.get("order_id")) == oid for o in st.get("orders") or []):
+            return None
+        now = time.time()
+        frm = (_secs(since_ms, default=None) or now - 2 * 86400) - 120
+        items = [it.get("deal") if isinstance(it.get("deal"), dict) else it
+                 for it in e.client.deals_history(frm, now + 60)]
+        opened = [d for d in items if d.get("type") == "open" and str(d.get("order_id")) == oid
+                  and d.get("position_id") is not None]
+        if not opened:
+            return None
+        pid = str(opened[0]["position_id"])
+        tag = store.tags(self.user_id, self.account).get(oid)
+        if tag:
+            store.tag_set(self.user_id, self.account, pid, tag)
+        return pid
+
     # ── candles ────────────────────────────────────────────────────────────────
     @_mapped
     def raw_candles(self, symbol, tf_minutes, count, side, end_ms=None) -> list:

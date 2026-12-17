@@ -266,6 +266,11 @@ def _settle_live(goal, t, sweep=False) -> dict:
         rows = conn.execute(
             "SELECT * FROM goal_positions WHERE goal_id = %s AND position_id NOT LIKE 'pending:%%' "
             "AND broker <> 'paper'", (goal_id,)).fetchall()
+    if _find_fills(goal, t, rows, by_id, order_ids):
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM goal_positions WHERE goal_id = %s AND position_id NOT LIKE 'pending:%%' "
+                "AND broker <> 'paper'", (goal_id,)).fetchall()
     known = {str(r["position_id"]) for r in rows}
 
     # Anything carrying this goal's tag is this goal's, whatever the ledger missed.
@@ -346,11 +351,24 @@ def _settle_live(goal, t, sweep=False) -> dict:
                      goal_id, pid))
                 conn.commit()
         elif intent.get("kind") == "pending":
-            # Gone from the book and never traded: cancelled or expired.
+            # Gone from the book. On a broker whose fills take a new number it may have FILLED:
+            # _find_fills asks, and it is only called cancelled once a minute has gone by
+            # without the broker naming a position for it.
+            gone = _num(intent.get("gone_at"))
+            if getattr(t, "filled_position", None) and (not gone or time.time() - gone < FILL_WAIT_S):
+                if not gone:
+                    with db.connect() as conn:
+                        conn.execute("UPDATE goal_positions SET intent = intent || %s::jsonb "
+                                     "WHERE goal_id = %s AND position_id = %s",
+                                     (json.dumps({"gone_at": time.time()}), goal_id, pid))
+                        conn.commit()
+                continue
+            # Never traded: cancelled or expired.
             with db.connect() as conn:
                 conn.execute(
-                    "UPDATE goal_positions SET closed_at = now(), realised = 0, closed_by = "
-                    "'cancelled' WHERE goal_id = %s AND position_id = %s", (goal_id, pid))
+                    "UPDATE goal_positions SET closed_at = now(), realised = 0, closed_by = 'cancelled', "
+                    "intent = intent || '{\"fill_checked\": true}'::jsonb "
+                    "WHERE goal_id = %s AND position_id = %s", (goal_id, pid))
                 conn.commit()
         else:
             # Gone, and the broker has not said what it came to yet. Flagged, because
@@ -370,6 +388,72 @@ def _settle_live(goal, t, sweep=False) -> dict:
             "floating": round(floating, 2), "total": round(realised + floating, 2),
             "open": len(own), "rows": own, "working": working, "closed_now": closed_now,
             "unsettled": unsettled, "symbol_counts": counts}
+
+
+FILL_WAIT_S = 60          # how long a vanished order waits for its fill to be named
+FILL_CHECK_EVERY_S = 10
+_fill_checked: dict = {}
+
+
+def _find_fills(goal, t, rows, by_id, order_ids) -> bool:
+    """Resting orders gone from the book, on a broker that gives a filled order's position a
+    number of its own (the Exness API does). Asked of the broker before an order is ever called
+    cancelled, and once for an order already called cancelled before this existed.
+
+    17 Dec 2026: a GBPUSD sell limit filled seven seconds after it was placed. The goal saw the
+    order vanish, no position under its number, recorded it cancelled, placed it again, and held
+    0.36 lots instead of 0.18; its Trades page showed both as cancelled and Made 0.00 while they
+    ran. The ledger row now takes the position's number, so the goal holds, limits and reports it.
+    True when the ledger changed."""
+    fn = getattr(t, "filled_position", None)
+    if not fn:
+        return False
+    goal_id, changed = goal["id"], False
+    for r in rows:
+        intent = r["intent"] or {}
+        pid = str(r["position_id"])
+        if intent.get("kind") != "pending" or pid in by_id or pid in order_ids or intent.get("fill_checked"):
+            continue
+        if r["closed_at"] is not None and r["closed_by"] != "cancelled":
+            continue
+        key = (str(goal_id), pid)
+        if time.monotonic() - _fill_checked.get(key, -1e9) < FILL_CHECK_EVERY_S:
+            continue
+        _fill_checked[key] = time.monotonic()
+        try:
+            new = fn(pid, since_ms=int(r["opened_at"].timestamp() * 1000))
+        except Exception as e:
+            print(f"[autopilot] did order {pid} fill? {e!r}"[:300], flush=True)
+            continue
+        new = str(new) if new not in (None, "") else None
+        with db.connect() as conn:
+            if new and new != pid:
+                taken = conn.execute("SELECT goal_id FROM goal_positions WHERE broker = %s AND account = %s "
+                                     "AND position_id = %s", (r["broker"], r["account"], new)).fetchone()
+                if taken and str(taken["goal_id"]) == str(goal_id):
+                    # Already held under its own number (taken on by its tag): the order row goes.
+                    conn.execute("DELETE FROM goal_positions WHERE goal_id = %s AND position_id = %s",
+                                 (goal_id, pid))
+                elif taken:
+                    conn.execute("UPDATE goal_positions SET closed_at = COALESCE(closed_at, now()), realised = 0, "
+                                 "closed_by = 'filled', intent = intent || %s::jsonb "
+                                 "WHERE goal_id = %s AND position_id = %s",
+                                 (json.dumps({"fill_checked": True, "filled_as": new}), goal_id, pid))
+                else:
+                    conn.execute("UPDATE goal_positions SET position_id = %s, closed_at = NULL, realised = NULL, "
+                                 "closed_by = NULL, intent = intent || %s::jsonb "
+                                 "WHERE goal_id = %s AND position_id = %s",
+                                 (new, json.dumps({"order_id": pid, "fill_checked": True}), goal_id, pid))
+                    _journal(goal_id, "report", f"Order {pid} filled as position {new}",
+                             {"order_id": pid, "position_id": new, "symbol": intent.get("symbol")})
+                changed = True
+                _fill_checked.pop(key, None)
+            elif r["closed_by"] == "cancelled":
+                # Called cancelled before this check existed: asked once, and it really was.
+                conn.execute("UPDATE goal_positions SET intent = intent || '{\"fill_checked\": true}'::jsonb "
+                             "WHERE goal_id = %s AND position_id = %s", (goal_id, pid))
+            conn.commit()
+    return changed
 
 
 def _how_it_closed(goal_id, pid, intent, got) -> str:

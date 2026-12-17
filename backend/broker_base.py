@@ -28,6 +28,11 @@ Primitives a subclass MUST implement
   balance()                     -> {balance, equity, margin, free_margin}
   account_info()                -> dict (may carry settings.leverage)
   history(from_ms, to_ms, instrument=None) -> [ closed-trade rows ]
+  filled_position(order_id, since_ms=None) -> position_id | None
+                                (OPTIONAL. Only for a broker whose filled order becomes a
+                                 position with a NEW number (the Exness API). Without it a
+                                 resting order that vanishes is taken as cancelled, which is
+                                 right where the position keeps the order's number (MT5).)
   raw_candles(symbol, tf_minutes, count, side, end_ms=None) -> [ {t,o,h,l,c,v}, ... ]
                                 (end_ms is OPTIONAL: 'now' when omitted. The
                                  risk engine calls this with four arguments.)

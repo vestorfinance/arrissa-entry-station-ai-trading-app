@@ -285,6 +285,16 @@ class Adapter(unittest.TestCase):
         self.assertEqual((c["closed_by"], c["profit"], c["close_price"]), ("tp", 50.0, 1.085))
         self.assertIsNone(self.t.closed_position("11"))              # still open
 
+    def test_a_filled_order_names_its_position(self):
+        """Exness gives a filled order's position a number of its own. The opening deal names
+        both, and the order's tag goes with it (17 Dec 2026: fills were recorded as cancelled,
+        and the goal placed the same order again)."""
+        self.tags["31"] = "ap:goal1"
+        self.assertEqual(self.t.filled_position("31"), "5")
+        self.assertEqual(self.tags.get("5"), "ap:goal1")
+        self.assertIsNone(self.t.filled_position("22"))      # still resting
+        self.assertIsNone(self.t.filled_position("99"))      # never filled
+
     def test_candles_shape_and_sentinel(self):
         rows = self.t.raw_candles("EURUSD", 7, 3, "bid", end_ms=9007199254740991)
         self.assertEqual(self.client.calls[-1][:6], ("candles", "EURUSD", "M5", 3, None, "bid"))
