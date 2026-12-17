@@ -86,13 +86,26 @@ def store_claim_collect(secret: str = Query(..., description="the box's claim se
 
 
 @router.get("/api/store/catalog")
-def store_catalog(key: str = Query("", description="Licence key, if the caller has one")):
+def store_catalog(key: str = Query("", description="Licence key, if the caller has one"),
+                  instance: str = Query("", description="the asking instance, for its own prices")):
     """Everything on sale, and, when a key is given, which of it that key owns.
 
     Deliverability is reported separately from availability: a module listed at a
     price we cannot actually ship is a broken promise, and saying so here is
-    cheaper than finding out at download time."""
+    cheaper than finding out at download time.
+
+    With `instance`, each bundle on sale also carries `quote`: what THIS
+    installation would pay for it today, with what it already paid for the
+    bundle's modules taken off the first year."""
     builds = store.available_versions()
+    bundles = store.bundles()
+    if instance:
+        for b in bundles:
+            if b.get("price_usd"):
+                try:
+                    b["quote"] = _public(quote(b["id"], instance))
+                except Exception as e:
+                    print(f"[store] quote for {b['id']} failed: {e}", flush=True)
     lic = store.licence(key) if key else None
     out = []
     for m in store.catalog():
@@ -113,7 +126,7 @@ def store_catalog(key: str = Query("", description="Licence key, if the caller h
             # the stamp is what an instance compares, because a name is a thing
             # somebody has to remember to change and a stamp is not.
             "core": {**_core_build(), "version": module_system.CORE_VERSION},
-            "bundles": store.bundles(),
+            "bundles": bundles,
             # Expiry rides along. An instance cannot work this out, its own
             # store_licences table is empty by definition, so without it the
             # box can only say "blocked" and never "your year is up on the 4th".
@@ -511,6 +524,24 @@ def _purchases_table():
         conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS plan_code TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_purchase_renewal "
                      "ON store_purchases (customer_code, plan_code)")
+        # An upgrade's arithmetic, kept on the purchase so what was charged can
+        # always be explained afterwards. amount_usd is what the first period
+        # cost in dollars (amount_zar is its Rand figure), renew_usd what each
+        # renewal costs, credit_usd what came off for modules already paid
+        # for, and credited WHICH purchases those were: they are retired when
+        # this one is paid, so the same payment can never be credited twice.
+        conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS amount_usd NUMERIC")
+        conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS renew_usd NUMERIC")
+        conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS credit_usd NUMERIC")
+        conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS credited JSONB")
+        # When this purchase was last paid for: the first payment, then every
+        # renewal. paid_at stays the first, so a module bought two years ago and
+        # renewed last month is still inside its paid year by this column.
+        conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS last_paid_at TIMESTAMPTZ")
+        # The pay service's id for this purchase's subscription, from
+        # subscription.started. Not required (it can be looked up by reference),
+        # but it saves the round trip when a bundle replaces this purchase.
+        conn.execute("ALTER TABLE store_purchases ADD COLUMN IF NOT EXISTS atp_subscription_id TEXT")
         conn.commit()
 
 
@@ -539,6 +570,131 @@ def _priced(product: str):
         if b.get("id") == product:
             return (b.get("price_usd"), [product])
     return (None, [])
+
+
+# ── what a purchase costs THIS installation ────────────────────────────────────
+#
+# Somebody already paying for a module who then buys a bundle containing it
+# would pay for that module twice in one year. The owner's rule (17 Dec 2026):
+# what this installation paid for the bundle's modules, in their current paid
+# year, comes off the bundle's FIRST year, in full. Every renewal is the
+# bundle's renewal price, and the modules bought separately stop renewing once
+# the bundle is paid (_supersede_singles), so nothing is billed twice later on.
+
+# Never a free first year by arithmetic: a bundle whose modules are already all
+# paid for is refused as "already yours" instead, and anything short of that
+# pays at least this.
+MIN_FIRST_USD = 1
+# Payoneer will not take a charge under this, so below it only the card is offered.
+PAYONEER_MIN_USD = 20
+
+
+def _term_days() -> int:
+    billing = (_store.terms().get("billing") or "yearly").lower()
+    return {"yearly": 365, "annual": 365, "monthly": 31}.get(billing, 365)
+
+
+def _paid_usd(row) -> float:
+    """What a purchase cost in dollars. Recorded since 17 Dec 2026; before that
+    only the Rand figure was kept, and it was always the dollar price at USD_ZAR."""
+    if row.get("amount_usd") is not None:
+        return round(float(row["amount_usd"]), 2)
+    return round(float(row.get("amount_zar") or 0) / USD_ZAR, 2)
+
+
+def _credit_rows(instance: str, members) -> list:
+    """This installation's paid purchases among `members` still inside their
+    paid year. One per product, the latest: buying the same thing twice by
+    mistake must not take it off twice."""
+    if not instance or not members:
+        return []
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT ON (product) reference, product, amount_zar, amount_usd, "
+            "       COALESCE(last_paid_at, paid_at) AS paid "
+            "FROM store_purchases "
+            "WHERE instance_id = %s AND status = 'paid' AND mode <> 'test' "
+            "  AND product = ANY(%s) "
+            "  AND COALESCE(last_paid_at, paid_at) > now() - make_interval(days => %s) "
+            "ORDER BY product, COALESCE(last_paid_at, paid_at) DESC",
+            (instance, sorted(members), _term_days())).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _bought_before(instance: str, product: str) -> bool:
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        return bool(conn.execute(
+            "SELECT 1 FROM store_purchases WHERE instance_id = %s AND product = %s "
+            "AND status IN ('paid', 'superseded') LIMIT 1", (instance, product)).fetchone())
+
+
+def _covered_already(instance: str, members) -> bool:
+    """Does this installation's licence, still running, already cover every
+    member? Then there is nothing to sell it."""
+    lic = _store.licence_for_instance(instance)
+    if not lic or lic.get("expired") or not members:
+        return False
+    return all(_store.owns(lic["key"], m) for m in members)
+
+
+def quote(product: str, instance: str = "") -> dict:
+    """What `product` costs this installation NOW, and what it renews at.
+
+    Keys starting with "_" are internal (which purchases were credited, by
+    reference) and are stripped before anything leaves the server: a purchase
+    reference opens its receipt, so it is never shown to anybody."""
+    usd, grants = _priced(product)
+    renews = _store.renews_usd(product)
+    bundle = next((b for b in _store.bundles() if b.get("id") == product), None)
+    out = {"product": product, "name": _display_name(product), "on_sale": bool(grants) and bool(usd),
+           "list_usd": usd, "price_usd": usd, "renews_usd": renews if renews is not None else usd,
+           "credit_usd": 0, "credited": [], "covered": False, "_refs": []}
+    inst = _store.normalise_instance(instance)
+    if not out["on_sale"] or not bundle or not inst:
+        return out
+    members = set(bundle.get("includes") or [])
+
+    # The first-year discount is for a first year. Coming back to a bundle this
+    # installation has had before is a renewal by another road, priced as one.
+    if renews and renews != usd and _bought_before(inst, product):
+        out["list_usd"] = out["price_usd"] = renews
+
+    rows = _credit_rows(inst, members)
+    names = {m["id"]: m.get("name") or m["id"] for m in _store.catalog()}
+    credited = [{"product": r["product"], "name": names.get(r["product"], r["product"]),
+                 "paid_usd": _paid_usd(r)} for r in rows]
+    credit = round(sum(c["paid_usd"] for c in credited), 2)
+
+    if _covered_already(inst, members) or (members and members <= {r["product"] for r in rows}):
+        out.update(covered=True, price_usd=0, credit_usd=credit, credited=credited)
+        return out
+    if credit:
+        first = round(out["list_usd"] - credit, 2)
+        if first < MIN_FIRST_USD:
+            first = MIN_FIRST_USD
+            credit = round(out["list_usd"] - first, 2)
+        out.update(price_usd=first, credit_usd=credit, credited=credited,
+                   _refs=[r["reference"] for r in rows])
+    return out
+
+
+def _public(q: dict) -> dict:
+    return {k: v for k, v in q.items() if not k.startswith("_")}
+
+
+@router.get("/api/store/quote")
+def store_quote(product: str = Query(...), instance: str = Query("")):
+    """The price this installation would pay for `product` today, with what
+    comes off and why, and what it renews at. What the Buy page shows, and the
+    same arithmetic the checkout charges by."""
+    q = quote(product, instance)
+    if not q["on_sale"] and q["list_usd"] is None:
+        raise HTTPException(404, f"No module or bundle called {product!r} is on sale.")
+    return _public(q)
 
 
 # The name on the payment page ("You are paying for ...") where the owner wants
@@ -595,9 +751,14 @@ def apply_paid_purchase(reference: str, note: str = "arrissa-pay"):
     key, lic = _store.grant(row["instance_id"], row["email"], grants,
                             note=f"{note} {reference}", expires_at=expires)
     with db.connect() as conn:
-        conn.execute("UPDATE store_purchases SET status='paid', licence_key=%s, paid_at=now() "
-                     "WHERE reference = %s", (key, reference))
+        conn.execute("UPDATE store_purchases SET status='paid', licence_key=%s, paid_at=now(), "
+                     "last_paid_at=now() WHERE reference = %s", (key, reference))
         conn.commit()
+
+    # A bundle replaces the modules this installation bought separately: they
+    # stop renewing (and the ones credited against this purchase are retired,
+    # so they cannot be credited again). After the grant, never before.
+    _combine_after(row, reference)
 
     try:
         import mailer
@@ -639,6 +800,10 @@ def extend_purchase(reference: str, period_end=None):
     expires = period_end or _term_end()
     key, lic = _store.grant(row["instance_id"], row["email"], grants,
                             note=f"renewal {reference}", expires_at=expires)
+    with db.connect() as conn:
+        conn.execute("UPDATE store_purchases SET last_paid_at = now() WHERE reference = %s",
+                     (reference,))
+        conn.commit()
     _renewal_email(row["email"], row["product"], lic.get("expires_at"),
                    int(float(row["amount_zar"]) * 100) if row.get("amount_zar") else None,
                    kind="module")
@@ -895,7 +1060,17 @@ def _supersede_singles(instance: str, product: str, mode: str, keep_ref: str) ->
 
     Only what the new product actually covers is cancelled, and only for this
     instance. Never fatal: a bundle that has been paid for must not fail to
-    apply because Paystack was slow to answer."""
+    apply because a payment service was slow to answer.
+
+    Both ways a single may have been bought are handled. Through Arrissa Pay
+    (every purchase since 15 Dec 2026) the pay service holds the subscription
+    and is asked by our reference; it used to be skipped entirely, because only
+    rows with a Paystack subscription code were looked at, and every Arrissa Pay
+    purchase has none, so buying Everything left the singles renewing beside
+    it. Direct Paystack rows are disabled at Paystack as before.
+
+    A purchase is marked superseded only once nothing of it can renew, so a
+    failure leaves it as it was, to be seen and stopped by hand."""
     # What this product REPLACES, which is not what it grants. `_priced` returns
     # the grant token: all-access grants "all-access", and ownership expands
     # that at read time, so asking it what a bundle covers answers with the
@@ -912,8 +1087,8 @@ def _supersede_singles(instance: str, product: str, mode: str, keep_ref: str) ->
     ended = []
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT reference, product, subscription_code, email FROM store_purchases "
-            "WHERE instance_id = %s AND status = 'paid' AND subscription_code IS NOT NULL "
+            "SELECT reference, product, mode, subscription_code, atp_subscription_id "
+            "FROM store_purchases WHERE instance_id = %s AND status = 'paid' "
             "AND reference <> %s", (instance, keep_ref)).fetchall()
 
     for r in rows:
@@ -923,13 +1098,22 @@ def _supersede_singles(instance: str, product: str, mode: str, keep_ref: str) ->
         if r["product"] == product or r["product"] not in covered:
             continue
         try:
-            subs = paystack.customer_subscriptions_by_code(r["subscription_code"], mode)
-            token = (subs or {}).get("email_token")
-            if not token:
-                print(f"[store] no email token for {r['subscription_code']}, cannot disable",
-                      flush=True)
-                continue
-            paystack.disable_subscription(r["subscription_code"], token, mode)
+            if r["mode"] == "atp":
+                import arrissa_pay
+                for s in arrissa_pay.subscriptions_for(r["reference"]):
+                    if s.get("status") == "cancelled" or s.get("cancel_at_period_end"):
+                        continue
+                    arrissa_pay.cancel_subscription(s["subscription_id"])
+            elif r["subscription_code"]:
+                subs = paystack.customer_subscriptions_by_code(r["subscription_code"], r["mode"])
+                token = (subs or {}).get("email_token")
+                if not token:
+                    print(f"[store] no email token for {r['subscription_code']}, cannot disable",
+                          flush=True)
+                    continue
+                paystack.disable_subscription(r["subscription_code"], token, r["mode"])
+            # else: a one-off with nothing that renews. Retired all the same, so
+            # it cannot be credited against another purchase.
             with db.connect() as conn:
                 conn.execute("UPDATE store_purchases SET status='superseded' WHERE reference=%s",
                              (r["reference"],))
@@ -938,9 +1122,94 @@ def _supersede_singles(instance: str, product: str, mode: str, keep_ref: str) ->
         except Exception as e:
             # Logged loudly: a subscription that should have stopped and did not
             # is money leaving somebody's account for nothing.
-            print(f"[store] COULD NOT CANCEL {r['product']} ({r['subscription_code']}): {e}",
+            print(f"[store] COULD NOT CANCEL {r['product']} ({r['reference']}): {e}",
                   flush=True)
     return ended
+
+
+def _combine_after(row: dict, reference: str) -> list:
+    """After a bundle is paid: stop what it replaces, and tell the buyer.
+
+    Shared by both payment paths so neither can forget it. Never raises: the
+    purchase is paid and granted whatever happens here."""
+    try:
+        ended = _supersede_singles(row["instance_id"], row["product"], row["mode"], reference)
+    except Exception as e:
+        print(f"[store] supersede after {reference} failed: {e}", flush=True)
+        return []
+    if not ended:
+        return []
+    print(f"[store] {row['product']} superseded: {', '.join(ended)}", flush=True)
+    try:
+        import mailer
+        names = {m["id"]: m.get("name") or m["id"] for m in _store.catalog()}
+        what = ", ".join(names.get(p, p) for p in ended)
+        mailer.send_email(
+            row["email"], f"Your {mailer.app_name()} modules are now in one",
+            f"<p><strong>{_display_name(row['product'])}</strong> now covers {what}.</p>"
+            f"<p>{what} will not renew on {'its' if len(ended) == 1 else 'their'} own any "
+            f"more, so you are not billed for the same thing twice. Nothing you installed "
+            f"is affected.</p>")
+    except Exception as e:
+        print(f"[store] supersede email failed: {e}", flush=True)
+    return ended
+
+
+def record_subscription(app_reference: str, subscription_id) -> None:
+    """Remember the pay service's subscription id for a purchase (from
+    subscription.started). Saves a lookup later; never required."""
+    if not app_reference or not subscription_id:
+        return
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        conn.execute("UPDATE store_purchases SET atp_subscription_id = %s "
+                     "WHERE reference = %s AND atp_subscription_id IS NULL",
+                     (str(subscription_id), app_reference))
+        conn.commit()
+
+
+def renewal_due(app_reference: str, body: dict) -> bool:
+    """A Payoneer renewal needs paying: send the buyer the link.
+
+    Payoneer cannot charge a card on file, so the pay service mints a payment
+    link before the year runs out and hands it to us to pass on. Nobody was
+    passing it on: the event was ignored, so every Payoneer licence would have
+    lapsed at the end of its first year without the buyer being asked. Returns
+    whether an email was sent."""
+    url = (body or {}).get("renewal_url") or ""
+    if not url.startswith("https://"):
+        return False
+    _purchases_table()
+    import db
+    with db.connect() as conn:
+        row = conn.execute("SELECT product, email, renew_usd FROM store_purchases "
+                           "WHERE reference = %s", (app_reference,)).fetchone()
+    if not row or not row["email"]:
+        return False
+    try:
+        import mailer
+        app = mailer.app_name()
+        name = _display_name(row["product"])
+        when = str(body.get("current_period_end") or "")[:10]
+        amount = body.get("charged_amount_minor")
+        cur = (body.get("charged_currency") or "USD").upper()
+        price = (f"${int(amount) / 100:,.2f}" if cur == "USD" and amount
+                 else (f"{int(amount) / 100:,.2f} {cur}" if amount else ""))
+        mailer.send_email(
+            row["email"], f"Renew your {app} {name}",
+            f"<p>Your <strong>{name}</strong> year "
+            + (f"ends on <strong>{when}</strong>" if when else "is nearly up") + ".</p>"
+            + f"<p>To keep receiving updates for another year"
+            + (f" ({price})" if price else "") + ", pay here:</p>"
+            + f"<p><a href=\"{url}\">{url}</a></p>"
+            + "<p>If you do not renew, what you have installed keeps working; only new "
+              "versions stop.</p>")
+        print(f"[store] renewal link sent for {app_reference}", flush=True)
+        return True
+    except Exception as e:
+        print(f"[store] renewal link email for {app_reference} failed: {e}", flush=True)
+        return False
 
 
 def _renewal_email(to, what, until, amount_kobo=None, kind="module", credits=None):
@@ -1035,6 +1304,10 @@ async def paystack_webhook(request: Request):
         usd, grants = _priced(row["product"])
         key, lic = _store.grant(row["instance_id"], row["email"], grants,
                                 note=f"renewal {data.get('reference')}", expires_at=_term_end())
+        with db.connect() as conn:
+            conn.execute("UPDATE store_purchases SET last_paid_at = now() WHERE reference = %s",
+                         (row["reference"],))
+            conn.commit()
         print(f"[store] renewed {row['product']} for {row['instance_id'][:16]} "
               f"until {lic.get('expires_at')}", flush=True)
         _renewal_email(row["email"], row["product"], lic.get("expires_at"),
@@ -1094,6 +1367,15 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     if not usd:
         raise HTTPException(400, f"{product} is free: install it without paying.")
 
+    # The price for THIS installation: what it already paid for the bundle's
+    # modules this year comes off the first year, and the renewals are the
+    # bundle's renewal price. The same arithmetic the Buy page showed.
+    q = quote(product, inst)
+    if q["covered"]:
+        raise HTTPException(400, f"Everything in {q['name']} is already yours on this installation.")
+    usd = float(q["price_usd"])
+    renews = float(q["renews_usd"] if q["renews_usd"] is not None else usd)
+
     import config
     import arrissa_pay
 
@@ -1102,17 +1384,25 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     if not atp and not paystack.configured(mode):
         raise HTTPException(503, "Payments are not configured on this server.")
 
-    zar = round(float(usd) * USD_ZAR, 2)
+    zar = round(usd * USD_ZAR, 2)
+    renew_zar = round(renews * USD_ZAR, 2)
+    differs = renew_zar != zar
     ref = f"es_{int(_time.time())}_{_secrets.token_hex(5)}"
     _purchases_table()
     import db
+    from psycopg.types.json import Json
     with db.connect() as conn:
         conn.execute("INSERT INTO store_purchases (reference, product, email, instance_id, "
-                     "amount_zar, mode, return_url, claim_hash) "
-                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                     "amount_zar, mode, return_url, claim_hash, amount_usd, renew_usd, "
+                     "credit_usd, credited) "
+                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                      (ref, product, email.lower().strip(), inst, zar, mode,
-                      _safe_return(return_url), _clean_hash(claim_hash)))
+                      _safe_return(return_url), _clean_hash(claim_hash), usd, renews,
+                      q["credit_usd"] or None, Json(q["_refs"]) if q["_refs"] else None))
         conn.commit()
+    if q["credit_usd"]:
+        print(f"[store] {product} for {inst[:16]}: {usd:g} USD first year "
+              f"({q['credit_usd']:g} already paid), renews at {renews:g}", flush=True)
 
     if atp:
         # Through Arrissa Pay the provider sees a meaningless reference, no
@@ -1120,6 +1410,8 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
         # `metadata={"product": ..., "instance_id": ...}` and a callback_url on
         # this domain — the product and the customer's own instance, handed over
         # on every purchase. None of it leaves here now.
+        # Payoneer is offered only for a first charge it will accept.
+        payoneer = usd >= PAYONEER_MIN_USD
         try:
             intent = arrissa_pay.create_intent(
                 app_reference=ref,
@@ -1127,7 +1419,7 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
                 # `usd` is the catalogue price; Payoneer collects it in dollars
                 # while Paystack collects `zar`. The store quotes annual licences,
                 # so this is the yearly figure, matching `zar`.
-                amount_usd=usd,
+                amount_usd=usd if payoneer else None,
                 kind="subscription",          # the catalogue quotes /yr: it renews
                 interval="annually",
                 email=email.lower().strip(),
@@ -1137,6 +1429,10 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
                 # dashboard, and never passed to the provider.
                 description=f"{_display_name(product)} (annual licence)",
                 product_code=product,
+                # What every renewal charges, when that is not what is charged
+                # now: an upgrade's first year, or a first-year-only discount.
+                recurring_amount_zar=renew_zar if differs else None,
+                recurring_amount_usd=renews if differs and payoneer else None,
             )
         except arrissa_pay.PayError as e:
             print(f"[store] arrissa-pay checkout failed: {e}", flush=True)
@@ -1150,6 +1446,7 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
             )
         return {"authorization_url": intent["checkout_url"], "reference": ref,
                 "product": product, "instance_id": inst, "price_usd": usd,
+                "renews_usd": renews, "credit_usd": q["credit_usd"],
                 "amount_zar": zar, "mode": intent.get("mode"), "provider": "arrissa-pay"}
 
     # A PLAN, so it renews. Sold as a one-off charge a licence lapses in
@@ -1160,7 +1457,12 @@ def store_checkout(product: str = Query(..., description="module or bundle id"),
     # Falls back to a single charge when no plan exists yet, because a store
     # that cannot sell is worse than one that sells without renewing, and the
     # plans are created by an admin action that may not have been run.
-    plan = paystack.plan_code(mode, f"module:{product}", "annual")
+    #
+    # And when the first year is priced differently from the renewals: a
+    # Paystack plan charges its own amount, so on this direct path (the
+    # fallback, used only without Arrissa Pay) such a purchase is a single
+    # charge and the buyer renews by buying again. Arrissa Pay does it properly.
+    plan = None if differs else paystack.plan_code(mode, f"module:{product}", "annual")
     out = paystack.initialize(
         email=email.lower().strip(), amount_zar=zar, reference=ref,
         callback_url=f"{SITE}/api/store/checkout/verify",
@@ -1217,6 +1519,7 @@ def store_checkout_verify(reference: str = Query(...)):
 
     with db.connect() as conn:
         conn.execute("UPDATE store_purchases SET status='paid', licence_key=%s, paid_at=now(), "
+                     "last_paid_at=now(), "
                      "customer_code=%s, subscription_code=%s, plan_code=%s WHERE reference=%s",
                      (key,
                       ((data.get("customer") or {}).get("customer_code")),
@@ -1273,19 +1576,7 @@ def store_checkout_verify(reference: str = Query(...)):
     # The singles this product replaces stop billing. Done after the licence is
     # granted, never before: cancelling first and then failing to grant would
     # leave somebody with neither.
-    ended = _supersede_singles(row["instance_id"], row["product"], row["mode"], reference)
-    if ended:
-        print(f"[store] {row['product']} superseded: {', '.join(ended)}", flush=True)
-        try:
-            import mailer
-            mailer.send_email(
-                row["email"], f"Your {mailer.app_name()} subscriptions have been combined",
-                f"<p><strong>{row['product']}</strong> now covers "
-                f"{', '.join(ended)}.</p>"
-                f"<p>Those individual subscriptions have been cancelled, so you are not "
-                f"billed for them twice. Nothing you installed is affected.</p>")
-        except Exception as e:
-            print(f"[store] supersede email failed: {e}", flush=True)
+    _combine_after(row, reference)
 
     back = _safe_return(row.get("return_url") or "")
     if not back:

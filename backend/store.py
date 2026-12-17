@@ -260,6 +260,7 @@ def bundles() -> list:
                 b.pop("discount_pct", None)
                 b["full_price_usd"] = None
                 b.pop("saving_usd", None)
+                b["renews_usd"] = None
                 b["on_sale"] = False
                 out.append(b)
                 continue
@@ -284,8 +285,30 @@ def bundles() -> list:
             b["discount_pct"] = round((full - b["price_usd"]) / full * 100)
         else:
             b.pop("saving_usd", None)
+        # What each renewal costs. Normally the price itself. A bundle whose
+        # discount is for the FIRST year only (the owner's rule for Everything,
+        # 17 Dec 2026) renews at what its parts cost bought separately, so every
+        # page that quotes it has to say both, and the payment is set up to
+        # renew at this figure rather than at the first year's.
+        if b.get("discount_first_year_only") and b.get("full_price_usd") \
+                and b.get("price_usd") is not None:
+            b["renews_usd"] = b["full_price_usd"]
+        else:
+            b["renews_usd"] = b.get("price_usd")
         out.append(b)
     return out
+
+
+def renews_usd(product: str):
+    """What a product renews at each year: a module its price, a bundle its
+    `renews_usd`. None when it is not on sale."""
+    for m in catalog():
+        if m.get("id") == product:
+            return m.get("price_usd")
+    for b in bundles():
+        if b.get("id") == product:
+            return b.get("renews_usd")
+    return None
 
 
 def terms() -> dict:

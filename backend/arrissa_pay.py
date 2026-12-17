@@ -112,7 +112,8 @@ def _call(method: str, path: str, payload=None, extra_headers=None):
 
 def create_intent(*, app_reference, amount_zar, kind, email, return_url,
                   interval=None, idempotency_key=None,
-                  description=None, product_code=None, amount_usd=None) -> dict:
+                  description=None, product_code=None, amount_usd=None,
+                  recurring_amount_zar=None, recurring_amount_usd=None) -> dict:
     """Ask for a payment and get back the URL to send the customer to.
 
     `amount_zar` is in whole Rand, as the rest of this codebase holds prices; the
@@ -126,6 +127,13 @@ def create_intent(*, app_reference, amount_zar, kind, email, return_url,
     for the local card rail), so Payoneer charges what the product actually costs
     rather than a figure that drifts with the exchange rate. Omit it and only the
     Rand method is offered.
+
+    `recurring_amount_zar` / `recurring_amount_usd` are for a subscription whose
+    first period is priced differently from its renewals (an upgrade, with what
+    the buyer already paid taken off the first year). The amounts above are what
+    is charged NOW; these are what every renewal charges. The pay service wants
+    both whenever Payoneer is offered, so `recurring_amount_usd` goes with
+    `amount_usd`, and it refuses a pair that does not match up.
     """
     amount_minor = int(round(float(amount_zar) * 100))
     # `description` and `product_code` are for Arrissa Pay's own records and its
@@ -156,9 +164,29 @@ def create_intent(*, app_reference, amount_zar, kind, email, return_url,
         # monthly or annually; the pay service names the plan neutrally from the
         # price and interval, so nothing about the tier reaches the provider.
         payload["interval"] = "monthly" if (interval or "monthly") == "monthly" else "annually"
+        if recurring_amount_zar is not None:
+            payload["recurring_amount_minor"] = int(round(float(recurring_amount_zar) * 100))
+            if "payoneer_amount_minor" in payload:
+                if recurring_amount_usd is None:
+                    raise ValueError("a renewal price in USD is needed when Payoneer is offered")
+                payload["recurring_payoneer_amount_minor"] = int(round(float(recurring_amount_usd) * 100))
 
     headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
-    return _call("POST", "/v1/intents", payload, headers)
+    out = _call("POST", "/v1/intents", payload, headers)
+    want = payload.get("recurring_amount_minor")
+    if want and want != amount_minor and not out.get("replayed") \
+            and out.get("recurring_amount_minor") != want:
+        # A pay service that does not know the field ignores it, and the buyer
+        # would then renew at the first-year price for good. Refuse instead: the
+        # checkout fails now, visibly, rather than undercharging every year.
+        raise PayError("the pay service did not accept the renewal price", status=502)
+    return out
+
+
+def subscriptions_for(app_reference: str) -> list:
+    """The pay service's subscriptions opened under one of our references."""
+    out = _call("GET", f"/v1/subscriptions?app_reference={urllib.parse.quote(app_reference)}")
+    return (out or {}).get("subscriptions", [])
 
 
 def get_payment(reference: str):

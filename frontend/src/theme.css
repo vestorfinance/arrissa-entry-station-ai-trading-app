@@ -6635,6 +6635,22 @@ a.dv-card-title:hover { text-decoration: underline; }
 .buy-price { flex: none; font-size: 20px; font-weight: 700; white-space: nowrap; }
 .buy-price em { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
 
+/* What this installation pays, and why: the list price, what it already paid
+   for, the total, and what the renewals cost. A sum the buyer can check. */
+.buy-quote {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 13px 15px; border-radius: var(--radius-sm); background: var(--surface-2);
+}
+.buy-quote-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: 13px; line-height: 1.5; color: var(--text-secondary);
+}
+.buy-quote-row span:last-child { flex: none; font-variant-numeric: tabular-nums; }
+.buy-quote-row--off span:last-child { color: var(--tone-ok); font-weight: 600; }
+.buy-quote-row--total { color: var(--text-primary); font-weight: 700; font-size: 14px; padding-top: 4px; }
+.buy-quote-line { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); }
+.buy-quote-row + .buy-quote-line { margin-top: 4px; }
+
 .buy-gets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .buy-gets li {
   display: flex; align-items: flex-start; gap: 8px;

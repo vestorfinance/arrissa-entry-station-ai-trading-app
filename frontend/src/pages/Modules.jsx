@@ -461,6 +461,17 @@ export default function Modules() {
           if (!all || !all.saving_usd || kind === 'free') return null
           const missing = mods.filter((m) => m.price_usd !== 0 && !m.owned)
           if (!missing.length) return null
+          // Priced for THIS installation when the store sent a quote: modules
+          // it already paid for this year come off the first year.
+          const q = all.quote
+          if (q?.covered) return null
+          const per = PER[data?.billing] ?? '/yr'
+          const pay = q?.price_usd ?? all.price_usd
+          const renews = q?.renews_usd ?? all.renews_usd ?? all.price_usd
+          // The discount may be for the first year only; then both figures are said.
+          const firstYear = renews != null && Number(renews) !== Number(pay)
+          const credited = q?.credited || []
+          const usd = (n) => (Number.isInteger(Number(n)) ? `$${Number(n)}` : `$${Number(n).toFixed(2)}`)
           return (
             <a className="mod-allaccess" href="#" onClick={(e) => {
               e.preventDefault(); buy(all.purchase_url)
@@ -469,18 +480,25 @@ export default function Modules() {
               <span className="mod-allaccess-main">
                 <span className="mod-allaccess-title">
                   {all.name}, every paid module, {all.discount_pct}% off
+                  {firstYear && !credited.length ? ' the first year' : ''}
                 </span>
                 <span className="mod-allaccess-sub">
-                  {all.tagline} Bought separately that is ${all.full_price_usd}
-                  {PER[data?.billing] ?? '/yr'}.
+                  {all.tagline} Bought separately that is {usd(all.full_price_usd)}{per}.
+                  {credited.length > 0 && <> What you already paid this year
+                    for {credited.map((c) => c.name).join(' and ')} comes off.</>}
+                  {firstYear && <> Renews at {usd(renews)}{per}.</>}
                 </span>
               </span>
               <span className="mod-allaccess-price">
-                <span className="mod-allaccess-was">${all.full_price_usd}</span>
+                <span className="mod-allaccess-was">{usd(all.full_price_usd)}</span>
                 <span className="mod-allaccess-now">
-                  ${all.price_usd}{PER[data?.billing] ?? '/yr'}
+                  {usd(pay)}{firstYear ? ' first year' : per}
                 </span>
-                <span className="mod-allaccess-save">save ${all.saving_usd}</span>
+                <span className="mod-allaccess-save">
+                  {credited.length > 0
+                    ? `${usd(q.credit_usd)} already paid comes off`
+                    : `save ${usd(all.saving_usd)}`}
+                </span>
               </span>
             </a>
           )

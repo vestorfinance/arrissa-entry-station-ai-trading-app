@@ -2,6 +2,18 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.194",
+      "items": [
+        {
+          "title": "Everything counts what you already own",
+          "text": "Bought a module this year? What you paid for it now comes off the first year of Everything, and the Module Store and the Buy page show the sum before you pay.",
+          "link": "/modules",
+          "edition": "community"
+        }
+      ],
+      "date": "2026-12-17T15:15:47Z"
+    },
+    {
       "version": "1.4.193",
       "items": [
         {

@@ -1938,7 +1938,22 @@ async def billing_atp_callback(request: Request):
                 billing.mark_declined(user_id, app_ref)
 
         elif event in ("subscription.started",):
-            pass                          # the first charge already granted it
+            # The first charge already granted it. The id is kept so the
+            # subscription can be stopped later without a lookup (a bundle
+            # replacing a module bought on its own).
+            if is_store:
+                store_api.record_subscription(app_ref, body.get("subscription_id"))
+
+        elif event == "subscription.renewal_due":
+            # Payoneer cannot charge a card on file, so a renewal is a link the
+            # buyer has to pay. This event carries it, and it used to be dropped,
+            # so nobody paying through Payoneer was ever asked to renew.
+            if is_store:
+                store_api.renewal_due(app_ref, body)
+            elif user_id:
+                _atp_notify(app_ref, user_id, "renewal_due", body)
+            else:
+                print(f"[atp] UNMATCHED renewal_due {app_ref}", flush=True)
 
         elif event == "subscription.renewed":
             if user_id:
@@ -2004,7 +2019,10 @@ def _atp_notify(app_ref, user_id, kind, body):
             "card_expiring": f"{appname}: your card expires before your next renewal",
             "renewal_upcoming": f"{appname}: your subscription renews soon",
             "cancelling": f"{appname}: your subscription will not renew",
+            "renewal_due": f"{appname}: renew your plan",
         }
+        link = str(body.get("renewal_url") or "")
+        link = link if link.startswith("https://") else ""
         bodies = {
             "payment_failed": "<p>Your renewal payment was declined. Your access stays on "
                               + (f"until <strong>{until}</strong>" if until else "for now")
@@ -2018,8 +2036,12 @@ def _atp_notify(app_ref, user_id, kind, body):
             "cancelling": "<p>Your subscription is set not to renew. You keep access "
                           + (f"until <strong>{until}</strong>" if until else "to the end of "
                              "the period you have paid for") + ".</p>",
+            "renewal_due": "<p>Your plan "
+                           + (f"ends on <strong>{until}</strong>" if until else "is nearly up")
+                           + ". To keep it, pay here:</p>"
+                           + f"<p><a href=\"{link}\">{link}</a></p>",
         }
-        if kind not in subjects:
+        if kind not in subjects or (kind == "renewal_due" and not link):
             return
         mailer.send_email(email, subjects[kind], bodies[kind])
     except Exception as e:

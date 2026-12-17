@@ -3,6 +3,12 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { moduleIcon } from '../services/sections.js'
 import { Puzzle, ShieldCheck, ArrowRight, Check, Lock } from 'lucide-react'
 
+// Whole dollars as "$153", anything else to the cent.
+const dollars = (n) => {
+  const v = Number(n)
+  return Number.isInteger(v) ? `$${v}` : `$${v.toFixed(2)}`
+}
+
 // The page a Community operator lands on when they click Buy on their own
 // machine. PUBLIC on purpose: the buyer has no account here and never will,
 // what they have is an instance and an email, and that is all a purchase needs.
@@ -30,6 +36,7 @@ export default function Buy() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [item, setItem] = useState(null)
+  const [quote, setQuote] = useState(null)
 
   // What is being bought, from the store's own catalogue rather than from the
   // address bar. The id there is a slug, `truth-social`, and showing that to
@@ -43,6 +50,17 @@ export default function Buy() {
       })
       .catch(() => {})       // the page still works priced or not
   }, [id])
+
+  // What THIS installation pays: modules it already paid for this year come
+  // off a bundle's first year. The same arithmetic the checkout charges by, so
+  // the figure here is the figure on the payment page.
+  useEffect(() => {
+    if (!instance) return
+    fetch(`/api/store/quote?${new URLSearchParams({ product: id, instance })}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((q) => setQuote(q))
+      .catch(() => {})
+  }, [id, instance])
 
   async function go() {
     setBusy(true); setErr('')
@@ -80,7 +98,14 @@ export default function Buy() {
 
   const Icon = item ? moduleIcon(item.icon) : Puzzle
   const name = item?.name || id
-  const price = item?.price_usd
+  const price = quote?.price_usd ?? item?.price_usd
+  const renews = quote?.renews_usd ?? item?.renews_usd ?? price
+  // A first year priced differently from the renewals says so beside the price,
+  // and the renewal is spelled out below it: nobody should meet next year's
+  // figure for the first time on a statement.
+  const firstYear = price != null && renews != null && Number(renews) !== Number(price)
+  const credited = quote?.credited || []
+  const covered = Boolean(quote?.covered)
 
   return (
     <div className="buy-wrap">
@@ -96,8 +121,46 @@ export default function Buy() {
             <h1 className="buy-name">{name}</h1>
             {item?.tagline && <p className="buy-tagline">{item.tagline}</p>}
           </div>
-          {price != null && <span className="buy-price">${price}<em>/yr</em></span>}
+          {price != null && !covered && (
+            <span className="buy-price">{dollars(price)}<em>{firstYear ? ' first year' : '/yr'}</em></span>
+          )}
         </div>
+
+        {covered && (
+          <div className="buy-quote">
+            <p className="buy-quote-line">
+              Everything in {name} is already yours on this installation. There is nothing to buy.
+            </p>
+          </div>
+        )}
+
+        {!covered && (credited.length > 0 || firstYear) && (
+          <div className="buy-quote">
+            {credited.length > 0 && (
+              <>
+                <div className="buy-quote-row">
+                  <span>{name}</span><span>{dollars(quote.list_usd)}</span>
+                </div>
+                {credited.map((c) => (
+                  <div className="buy-quote-row buy-quote-row--off" key={c.product}>
+                    <span>{c.name}, already paid this year</span><span>-{dollars(c.paid_usd)}</span>
+                  </div>
+                ))}
+                <div className="buy-quote-row buy-quote-row--total">
+                  <span>You pay now</span><span>{dollars(price)}</span>
+                </div>
+              </>
+            )}
+            {firstYear && (
+              <p className="buy-quote-line">
+                Then {dollars(renews)} a year from your first renewal.
+                {credited.length > 0 && <> {credited.map((c) => c.name).join(' and ')} will
+                  not renew on {credited.length === 1 ? 'its' : 'their'} own any more,
+                  so nothing is billed twice.</>}
+              </p>
+            )}
+          </div>
+        )}
 
         <ul className="buy-gets">
           <li><Check size={14} strokeWidth={2.4} /> Installs on your instance by itself</li>
@@ -114,7 +177,7 @@ export default function Buy() {
 
         {err && <div className="alert alert--danger">{err}</div>}
 
-        <button className="btn btn--primary buy-go" disabled={busy || !instance || !email}
+        <button className="btn btn--primary buy-go" disabled={busy || !instance || !email || covered}
                 onClick={go}>
           {busy ? 'Opening payment…' : <>Continue to payment <ArrowRight size={15} strokeWidth={2.2} /></>}
         </button>

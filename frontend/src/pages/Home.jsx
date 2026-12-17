@@ -570,7 +570,10 @@ export default function Home() {
               <p className="hp-fine">
                 Each module adds one capability: install it when you want it, remove it whenever you
                 like. Anything already installed keeps working if a licence lapses.
-                {everything && <> <strong>{everything.name} costs ${everything.price_usd} a year.</strong></>}
+                {everything && (everything.renews_usd && everything.renews_usd !== everything.price_usd
+                  ? <> <strong>{everything.name} costs ${everything.price_usd} for the first year,
+                      then ${everything.renews_usd} a year.</strong></>
+                  : <> <strong>{everything.name} costs ${everything.price_usd} a year.</strong></>)}
               </p>
               <div className="hp-mods">
                 {[...paid, ...free].map((m) => {

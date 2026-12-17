@@ -298,8 +298,18 @@ def remote(force=False, max_age=None) -> tuple[list, str | None]:
     try:
         from curl_cffi import requests as creq
         key = licence_key()
+        params = {"key": key} if key else {}
+        # Who is asking, so a bundle comes back priced for THIS installation:
+        # what it already paid for the bundle's modules comes off the first year.
+        try:
+            import instance as _instance
+            ident = _instance.ident()
+            if ident:
+                params["instance"] = ident
+        except Exception:
+            pass
         r = creq.get(f"{STORE_URL}/api/store/catalog",
-                     params={"key": key} if key else None,
+                     params=params or None,
                      impersonate="chrome", timeout=15)
         r.raise_for_status()
         body = r.json() or {}
