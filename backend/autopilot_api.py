@@ -950,13 +950,18 @@ def stop(goal_id: str, body: dict = Body(default={}), user: dict = Depends(curre
     # for the account, which also closed every trade the user had placed by hand.
     closed = guard.flatten(g, user["id"], "other", positions=bool(body.get("flatten")))
     pl = guard.settle(g, user["id"])
+    # Who stopped it: Continuum says so with its reason; otherwise it was the client. The
+    # result only when the broker gave one ("P/L None" used to be shown on the card).
+    note = str(body.get("by") or "").strip()[:400] or "You stopped this goal."
+    if pl.get("total") is not None:
+        note += f" Result {float(pl['total']):+,.2f}."
     with db.connect() as conn:
         conn.execute(
             "UPDATE goals SET status = 'aborted', outcome = 'stopped', next_wake_at = NULL, "
             "outcome_note = %s, updated_at = now() WHERE id = %s",
-            (f"You stopped this goal. P/L {pl.get('total')}.", goal_id))
+            (note, goal_id))
         conn.commit()
-    autopilot.journal(goal_id, "report", "You stopped this goal",
+    autopilot.journal(goal_id, "report", note.split(" Result ")[0].rstrip("."),
                       {"pl": pl, "closed": closed})
     return {"ok": True, "pl": pl, "closed": closed,
             "still_open": pl.get("open") if not body.get("flatten") else 0}

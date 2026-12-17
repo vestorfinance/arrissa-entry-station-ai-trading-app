@@ -479,6 +479,58 @@ def catch_up(force=False) -> dict:
     return out
 
 
+ENDED = ("succeeded", "failed", "aborted", "expired")
+ANNOUNCE_S = 10
+_announced_at = 0.0
+
+
+def _end_words(r) -> tuple:
+    """Title and sound for a goal that ended, from how it ended."""
+    title = r["title"] or "Goal"
+    outcome = str(r["outcome"] or r["status"] or "")
+    if outcome == "succeeded":
+        return f"Target reached: {title}", "notice"
+    if outcome == "loss_cap":
+        return f"Loss limit hit: {title}", "alert"
+    if outcome == "expired" or r["status"] == "expired":
+        return f"Time is up: {title}", "notice"
+    if outcome == "failed" or r["status"] == "failed":
+        return f"Goal ended: {title}", "alert"
+    return f"Goal stopped: {title}", "notice"
+
+
+def announce_ends(force=False) -> int:
+    """Every goal that ends becomes a notification: a card if the app is open, and on the bell.
+
+    One sweep for every way a goal ends (its target, its loss limit, its time, the model, the
+    client, Continuum), so a way of ending added later is not missed. The UPDATE claims each
+    goal once. Only goals ended in the last ten minutes, so the column arriving on an install
+    does not announce its whole history. Every ten seconds, on the money loop."""
+    global _announced_at
+    if not force and time.monotonic() - _announced_at < ANNOUNCE_S:
+        return 0
+    _announced_at = time.monotonic()
+    with db.connect() as conn:
+        rows = conn.execute(
+            "UPDATE goals SET end_noticed_at = now() WHERE end_noticed_at IS NULL AND status = ANY(%s) "
+            "AND updated_at > now() - interval '10 minutes' "
+            "RETURNING id, user_id, title, status, outcome, outcome_note, origin",
+            (list(ENDED),)).fetchall()
+        conn.commit()
+    import market_alerts
+    for r in rows:
+        title, sound = _end_words(r)
+        body = str(r["outcome_note"] or "").strip()
+        if r["origin"] == "continuum" and not body.startswith("Continuum"):
+            body = ("A Continuum goal. " + body).strip()
+        try:
+            market_alerts.notify_user(r["user_id"], f"goal-end:{r['id']}", "goal", title, body,
+                                      url=f"/goals/{r['id']}", sound=sound)
+        except Exception as e:
+            print(f"[autopilot] could not announce the end of goal {r['id']}: {e!r}"[:300], flush=True)
+    return len(rows)
+
+
 def realised_today(goal_id, on_paper=False) -> float:
     with db.connect() as conn:
         r = conn.execute(

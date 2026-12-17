@@ -1727,12 +1727,28 @@ async def transcribe(file: UploadFile = File(...), user: dict = Depends(current_
     from openai import OpenAI
     client = OpenAI(api_key=key)
     try:
+        # verbose_json also says which language was spoken, so the reply to a spoken question
+        # is read aloud in that language rather than in the browser's.
         tr = client.audio.transcriptions.create(
-            model="whisper-1",
+            model="whisper-1", response_format="verbose_json",
             file=(file.filename or "audio.webm", data, file.content_type or "audio/webm"))
-        return {"text": (tr.text or "").strip()}
+        return {"text": (tr.text or "").strip(), "language": _SPOKEN.get(str(getattr(tr, "language", "") or "").lower(), "")}
     except Exception as e:
         raise HTTPException(400, f"Transcription failed: {e}")
+
+
+# Whisper names the language in words; a browser voice wants its code.
+_SPOKEN = {
+    "english": "en", "german": "de", "french": "fr", "spanish": "es", "italian": "it", "portuguese": "pt",
+    "dutch": "nl", "russian": "ru", "ukrainian": "uk", "polish": "pl", "czech": "cs", "slovak": "sk",
+    "latvian": "lv", "lithuanian": "lt", "estonian": "et", "finnish": "fi", "swedish": "sv", "norwegian": "nb",
+    "nynorsk": "nn", "danish": "da", "greek": "el", "turkish": "tr", "hungarian": "hu", "romanian": "ro",
+    "bulgarian": "bg", "serbian": "sr", "croatian": "hr", "slovenian": "sl", "arabic": "ar", "hebrew": "he",
+    "persian": "fa", "hindi": "hi", "urdu": "ur", "bengali": "bn", "tamil": "ta", "chinese": "zh",
+    "japanese": "ja", "korean": "ko", "vietnamese": "vi", "thai": "th", "indonesian": "id", "malay": "ms",
+    "filipino": "fil", "tagalog": "fil", "swahili": "sw", "afrikaans": "af", "zulu": "zu", "xhosa": "xh",
+    "yoruba": "yo", "hausa": "ha", "amharic": "am", "shona": "sn", "catalan": "ca", "icelandic": "is",
+}
 
 
 # ── billing: plans, credits, (simulated) Paystack ──────────────────────────────

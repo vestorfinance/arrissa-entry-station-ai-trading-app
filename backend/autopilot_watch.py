@@ -632,6 +632,10 @@ def _money_loop():
             autopilot_guard.catch_up()        # paces itself: every five minutes
         except Exception as e:
             print(f"[autopilot] catch-up failed: {e!r}"[:300], flush=True)
+        try:
+            autopilot_guard.announce_ends()   # paces itself: every ten seconds
+        except Exception as e:
+            print(f"[autopilot] announcing ended goals failed: {e!r}"[:300], flush=True)
         _money_last = datetime.now(timezone.utc)
         _stop.wait(MONEY_TICK)
 

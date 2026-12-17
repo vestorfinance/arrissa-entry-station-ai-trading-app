@@ -2,6 +2,26 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.198",
+      "items": [
+        {
+          "title": "Ask by voice, hear the answer",
+          "text": "When you ask Hexapus by voice, the reply is shown as text and also read aloud, in the language you spoke, starting while it is still writing. Tap the microphone to speak again, or press Stop to end the reading.",
+          "link": "/dashboard"
+        },
+        {
+          "title": "Continuum goes where the market moves",
+          "text": "Continuum now sees how busy every market it may trade is against its own normal, across currencies, metals, indices, energy and crypto, and aims each new goal where the movement is instead of repeating what it traded before.",
+          "link": "/continuum"
+        },
+        {
+          "title": "Goal endings as notifications",
+          "text": "When a goal reaches its target, hits its loss limit, runs out of time or is stopped, a notification card says so and the bell keeps it, with a link to the goal. A goal Continuum stops now says Continuum stopped it, and why."
+        }
+      ],
+      "date": "2026-12-17T16:51:56Z"
+    },
+    {
       "version": "1.4.197",
       "items": [
         {

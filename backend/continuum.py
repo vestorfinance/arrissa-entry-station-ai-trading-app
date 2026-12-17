@@ -267,7 +267,7 @@ def _suspend(row, why):
     for g in _goals(cid):
         if g["status"] in RUNNING:
             try:
-                _stop_goal(user_id, g["id"], close=True)
+                _stop_goal(user_id, g["id"], close=True, why=f"it was suspended, {why}")
                 stopped.append(g["title"])
             except Exception:
                 pass
@@ -411,9 +411,89 @@ def instruments(row) -> dict:
     return out
 
 
-def _stop_goal(user_id, goal_id, close=False):
+# How much each instrument is moving, against its own normal. Without it the model was asked
+# "which markets are moving?" with nothing but its own record to answer from, and a desk whose
+# first goals happened to be crypto (a weekend start) answered "crypto has worked" for ten goals
+# in a row while every other class was open. Fetched only, never judged: the model reads it.
+MOVEMENT_EVERY_S = 600
+MOVEMENT_BUDGET_S = 30
+_movement = {}           # desk id -> {"key", "at", "out"}
+
+
+def measure(bars) -> dict | None:
+    """One instrument's hourly bars (oldest first, the forming hour last) → how active its last
+    four hours were against its typical hour over the days before, and how far it has gone.
+    Pure, so it can be tested with made-up bars."""
+    if not bars or len(bars) < 30:
+        return None
+    try:
+        h = [float(b["h"]) for b in bars]
+        lo = [float(b["l"]) for b in bars]
+        c = [float(b["c"]) for b in bars]
+    except (KeyError, TypeError, ValueError):
+        return None
+    tr = [h[0] - lo[0]] + [max(h[i] - lo[i], abs(h[i] - c[i - 1]), abs(lo[i] - c[i - 1]))
+                           for i in range(1, len(bars))]
+    normal = sum(tr[:-4]) / len(tr[:-4])
+    if normal <= 0 or not c[-5] or not c[-25]:
+        return None
+    return {"activity_vs_normal": round(sum(tr[-4:]) / 4 / normal, 2),
+            "change_4h_pct": round((c[-1] / c[-5] - 1) * 100, 2),
+            "change_24h_pct": round((c[-1] / c[-25] - 1) * 100, 2)}
+
+
+def movement(row, offer) -> dict:
+    """Every instrument the desk may trade, measured from its hourly bars, read at most every ten
+    minutes. Shut markets are listed as shut, not measured."""
+    s = row["settings"]
+    key = [str(s["account"]), s.get("instruments")]
+    hit = _movement.get(str(row["id"]))
+    if hit and hit["key"] == key and time.time() - hit["at"] < MOVEMENT_EVERY_S:
+        return hit["out"]
+    import market_hours
+    import trading_api
+    import user_session
+    names = [(cls, sym) for cls, syms in ((offer or {}).get("by_class") or {}).items() for sym in syms or []]
+    rows, shut, unread = [], [], []
+    began = time.time()
+    with user_session.as_user(row["user_id"]):
+        t = trading_api.trader(account=str(s["account"]))
+        try:
+            cats = {str(i.get("symbol")).upper(): i.get("category") for i in (t.instruments() or [])}
+        except Exception:
+            cats = {}
+        for cls, sym in names[:40]:
+            if time.time() - began > MOVEMENT_BUDGET_S:
+                unread.append(sym)
+                continue
+            try:
+                if not market_hours.is_open(sym, cats.get(str(sym).upper())):
+                    shut.append(sym)
+                    continue
+                m = measure(t.raw_candles(sym, 60, 120, "bid"))
+            except Exception:
+                m = None
+            if m:
+                rows.append([sym, cls, m["activity_vs_normal"], m["change_4h_pct"], m["change_24h_pct"]])
+            else:
+                unread.append(sym)
+    rows.sort(key=lambda r: r[2], reverse=True)
+    out = {"read": "each instrument's last 4 hours against its typical hour over the 4 days before, so classes "
+                   "compare fairly: 1.0 is a normal hour for that instrument, 2.0 twice as busy",
+           "columns": ["symbol", "class", "activity_vs_normal", "change_4h_pct", "change_24h_pct"],
+           "rows": rows, "shut_now": shut, "could_not_read": unread}
+    _movement[str(row["id"])] = {"key": key, "at": time.time(), "out": out}
+    return out
+
+
+def _stop_goal(user_id, goal_id, close=False, why=None):
+    """`why` goes into the goal's note as Continuum's reason; without one the note says the
+    client stopped it (switching the desk off is theirs)."""
     import autopilot_api as api
-    api.stop(goal_id, body={"flatten": bool(close)}, user=_user(user_id))
+    body = {"flatten": bool(close)}
+    if why:
+        body["by"] = f"Continuum stopped this goal: {str(why).strip().rstrip('.')}."
+    api.stop(goal_id, body=body, user=_user(user_id))
 
 
 # ── the decision ─────────────────────────────────────────────────────────────
@@ -430,6 +510,8 @@ The client may limit when you work (`working_time`); you are only asked inside i
 Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, weekends included. Tokyo, London and New York are FX sessions; crypto does not wait for them. `markets.tradable_now` says what the client allows that trades right now. When FX is shut and crypto is allowed, the market is open for crypto: that narrows what the next goal trades (give it a crypto focus), it is not a reason to wait. Waiting for FX or a session to open while crypto is allowed and there is room is idling, unless something specific about crypto right now says stay out, and then name it.
 
 `markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Choose each goal's focus from the evidence across all of them; currency pairs are not the default, and a goal given 'all' screens every class it may trade. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` why this focus and not the others.
+
+`markets.movement` measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. It is the evidence for "where is the movement". Your record only shows what you chose to try: if past goals all traded one class, that says nothing about the classes never tried, so never pick a class because earlier goals traded it. Aim each goal where the movement is now, and in `why` compare the focus with the busiest instruments of the other classes. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh.
 
 Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision.
 
@@ -554,7 +636,8 @@ def _board(row, ctx) -> dict:
         "markets": {"fx_open": hours.get("fx_open"), "crypto_open": True,
                     "tradable_now": _tradable_now(ctx), "note": hours.get("note"), "sessions": sessions,
                     "instruments": {"on_this_account_by_class": (ctx.get("instruments") or {}).get("by_class"),
-                                    "not_on_this_broker": (ctx.get("instruments") or {}).get("not_on_this_broker")}},
+                                    "not_on_this_broker": (ctx.get("instruments") or {}).get("not_on_this_broker")},
+                    "movement": ctx.get("movement")},
         "high_impact_next_6h": events,
         "your_recent_decisions": recent,
         "questions": ctx["questions"],
@@ -630,7 +713,7 @@ def _act(row, ctx, out):
                 log(cid, "note", "Asked to stop a goal that is not one of its own running goals, so nothing was stopped.")
                 continue
             try:
-                _stop_goal(uid, gid, close=bool(a.get("close_positions")))
+                _stop_goal(uid, gid, close=bool(a.get("close_positions")), why=a.get("why") or "it ended it early")
                 log(cid, "stop", f"Stopped a goal{' and closed its positions' if a.get('close_positions') else ''}: {a.get('why') or ''}",
                     {"goal_id": gid})
                 mine.discard(gid)
@@ -681,7 +764,7 @@ def _shift(row, win, was, running) -> None:
     if end in ("stop", "close"):
         for g in running:
             try:
-                _stop_goal(user_id, g["id"], close=end == "close")
+                _stop_goal(user_id, g["id"], close=end == "close", why="its working time ended")
                 stopped.append(g["title"])
             except Exception as e:
                 log(cid, "error", f"Its working time ended but it could not stop {g['title']}: {str(e)[:200]}")
@@ -827,6 +910,11 @@ def _cycle(cid, force):
     except Exception as e:
         ctx["instruments"] = {}
         print(f"[continuum] could not list the instruments on {s['account']}: {e!r}"[:300], flush=True)
+    try:
+        ctx["movement"] = movement(row, ctx["instruments"])
+    except Exception as e:
+        ctx["movement"] = None
+        print(f"[continuum] could not read movement on {s['account']}: {e!r}"[:300], flush=True)
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
         log(cid, "question", q)

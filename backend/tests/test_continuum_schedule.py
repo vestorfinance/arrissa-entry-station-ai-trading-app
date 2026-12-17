@@ -121,7 +121,7 @@ class ShiftEnds(unittest.TestCase):
         self.logs, self.stops = [], []
         self._orig = (ct.log, ct._stop_goal, ct._tell)
         ct.log = lambda cid, kind, note, detail=None: self.logs.append((cid, kind, note))
-        ct._stop_goal = lambda uid, gid, close=False: self.stops.append((gid, close))
+        ct._stop_goal = lambda uid, gid, close=False, why=None: self.stops.append((gid, close))
         ct._tell = lambda *a, **k: None
 
     def tearDown(self):

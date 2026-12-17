@@ -860,6 +860,8 @@ CREATE INDEX IF NOT EXISTS idx_continuum_log_desk ON continuum_log(continuum_id,
 -- Which goals the Continuum made: it manages only those, never the owner's own; and which of them made it.
 ALTER TABLE goals ADD COLUMN IF NOT EXISTS origin TEXT;
 ALTER TABLE goals ADD COLUMN IF NOT EXISTS continuum_id UUID;
+-- When the user was told the goal ended (a notification card and the bell). NULL = not yet.
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS end_noticed_at TIMESTAMPTZ;
 -- Rows from before 1.4.186 belong to the user's only Continuum. Nothing new is ever left without one.
 UPDATE continuum_log l SET continuum_id = c.id FROM continuum c
  WHERE l.continuum_id IS NULL AND c.user_id = l.user_id

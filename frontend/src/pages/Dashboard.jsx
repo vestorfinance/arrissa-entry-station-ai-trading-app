@@ -22,6 +22,7 @@ import * as api from '../services/api.js'
 import { capture as captureChart, onAnalysed } from '../components/chartRegistry.js'
 import { takePending, onAsk } from '../services/askAgent.js'
 import { onChatReport, expectAlert } from '../services/alertBus.js'
+import * as speech from '../services/speech.js'
 import BrokerLogo from '../components/BrokerLogo.jsx'
 
 marked.setOptions({ breaks: true, gfm: true })
@@ -134,6 +135,7 @@ export default function Dashboard() {
   const [recording, setRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [voiceError, setVoiceError] = useState(null)
+  const [speaking, setSpeaking] = useState(false)   // a spoken question's reply is being read aloud
   const [multiline, setMultiline] = useState(false)  // composer > 1 line → send button drops to bottom
   const [acctOpen, setAcctOpen] = useState(false)    // mobile: the in-input account picker popup
 
@@ -167,6 +169,12 @@ export default function Dashboard() {
   const waitingReports = useRef([])     // reports that arrived mid-turn, added when it ends
 
   useEffect(() => { activeIdRef.current = activeId }, [activeId])
+
+  // Reading aloud: shown while it speaks, and quiet when the page is left.
+  useEffect(() => {
+    const off = speech.onSpeaking(setSpeaking)
+    return () => { off(); speech.stop() }
+  }, [])
 
   // the URL is the source of truth for which chat is open, so a refresh (or a
   // shared/bookmarked link) restores that chat instead of dropping to a new one.
@@ -220,6 +228,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (loadedRef.current === activeId) return
     loadedRef.current = activeId
+    speech.stop()                        // another chat opened: its reading ends
     if (!activeId) { setMessages([]); draftIdRef.current = null; return }
     api.getChat(activeId)
       .then((c) => setMessages(c.messages || []))
@@ -279,13 +288,19 @@ export default function Dashboard() {
     } catch { /* ignore */ }
   }
 
-  async function send(promptText) {
+  // opts.voice: it was asked by voice, so the reply is also read aloud (opts.lang: the language spoken).
+  async function send(promptText, opts = {}) {
     const text = (promptText ?? input).trim()
     // Sent before the model list arrived: held, and sent the moment it does,
     // rather than silently doing nothing.
-    if (text && !model && !cfgLoaded) { pendingRef.current = { text: promptText }; return }
+    if (text && !model && !cfgLoaded) { pendingRef.current = { text: promptText, opts }; return }
     if (!text || busy || !model) return
     if (locked) { navigate('/billing'); return }   // no subscription → send them to Plans
+
+    // A new question ends the reading of the last answer. Asked by voice, this answer is read.
+    speech.stop()
+    const voice = opts.voice ? speech.reader(opts.lang) : null
+    if (opts.voice && !speech.supported()) setVoiceError('This browser cannot read replies aloud, so the reply is shown as text only.')
 
     const base = messagesRef.current                 // displayed history so far
     const userMsg = { role: 'user', text }
@@ -315,6 +330,10 @@ export default function Dashboard() {
       else if (ev.type === 'tool_result') { const a = assistant.actions.find((x) => x.id === ev.id); if (a) a.result = ev.result }
       else if (ev.type === 'memory') assistant.memory = [...(assistant.memory || []), ev.note]
       else if (ev.type === 'error') assistant.error = ev.error
+      if (voice) {
+        if (ev.type === 'text') voice.feed(assistant.text)
+        else if (ev.type === 'tool_call') voice.pause()      // a sentence may end where a tool starts
+      }
       render()
     }
 
@@ -337,6 +356,7 @@ export default function Dashboard() {
     } finally {
       assistant.done = true
       busyRef.current = false
+      if (voice && !controller.signal.aborted) voice.finish(assistant.text, assistant.error)
       const finalMsgs = withReports([...base, userMsg, { ...assistant, actions: assistant.actions.slice() }])
       setMessages(finalMsgs)
       setBusy(false)
@@ -417,6 +437,7 @@ export default function Dashboard() {
 
   function stop() {
     abortRef.current?.abort()
+    speech.stop()
   }
 
   function changeModel(v) {
@@ -504,6 +525,7 @@ export default function Dashboard() {
 
   async function startRecording() {
     setVoiceError(null)
+    speech.stop()                          // speaking over the reading ends it
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setVoiceError('Voice input needs a secure (https/localhost) context and a supported browser.')
       return
@@ -579,6 +601,7 @@ export default function Dashboard() {
   }
 
   function stopRecording() {              // finish → transcribe → send
+    speech.unlock()                        // inside the tap: iPhone and iPad only speak after one
     const mr = recorderRef.current
     if (mr && mr.state !== 'inactive') { try { mr.requestData() } catch { /* noop */ } mr.stop() }
     else { setRecording(false); stopTracks() }
@@ -619,13 +642,13 @@ export default function Dashboard() {
     }
     setTranscribing(true)
     try {
-      const { text } = await api.transcribe(blob)
+      const { text, language } = await api.transcribe(blob)
       const t = (text || '').trim()
       const bare = t.toLowerCase().replace(/[.!?,…]/g, '').trim()
       if (!t || (t.length <= 18 && WHISPER_HALLUCINATIONS.has(bare))) {
         setVoiceError('Didn’t catch any speech, please try again.')
       } else {
-        setInput(t); send(t)                // show what was heard, then send it
+        setInput(t); send(t, { voice: true, lang: language })   // show what was heard, send it, read the reply
       }
     } catch (e) {
       setVoiceError(e.message || 'Transcription failed.')
@@ -645,7 +668,7 @@ export default function Dashboard() {
     if (!cfgLoaded || !pendingRef.current) return
     const p = pendingRef.current
     pendingRef.current = null
-    if (model) send(p.text)
+    if (model) send(p.text, p.opts)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfgLoaded, model])
   const isEmpty = messages.length === 0
@@ -763,6 +786,15 @@ export default function Dashboard() {
         )}
       </div>
       {voiceError && <div className="chat-voice-error">{voiceError}</div>}
+      {speaking && !recording && (
+        <div className="chat-speaking" role="status">
+          <span className="speak-wave" aria-hidden="true"><i /><i /><i /><i /></span>
+          <span>Reading the reply aloud</span>
+          <button type="button" className="chat-speaking-stop" onClick={() => speech.stop()}>
+            <Square size={9} strokeWidth={2} fill="currentColor" /> Stop
+          </button>
+        </div>
+      )}
     </>
   )
 
