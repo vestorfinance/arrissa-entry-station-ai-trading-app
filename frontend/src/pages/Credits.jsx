@@ -3,7 +3,7 @@ import { Phone, Mail, ExternalLink, Film, ScrollText, Code2, Server, Database, I
          Heart } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 
-// Who made EntryStation, how to reach him for custom work, and everything it stands
+// Who made EntryStation, how to reach its founder for custom work, and everything it stands
 // on: the open-source projects, the data, the marks and the borrowed name. Opened
 // from the Settings group in the menu, like the Licence Terms and the Disclaimer.
 
