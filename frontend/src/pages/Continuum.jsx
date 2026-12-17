@@ -83,7 +83,8 @@ export default function Continuum() {
   useEffect(() => { api.getTradableAccounts().then((r) => setPool(r.accounts || [])).catch(() => {}) }, [])
   const mark = (n) => pool.find((a) => String(a.account_number) === String(n))
   const chips = d ? [
-    ...(d.accounts || []).map((a) => ({ account: a.account, real: a.real, desk: (d.desks || []).find((x) => x.id === a.desk) })),
+    ...(d.accounts || []).map((a) => ({ account: a.account, real: a.real, broker: a.broker, logo: a.logo,
+                                         desk: (d.desks || []).find((x) => x.id === a.desk) })),
     ...(d.desks || []).filter((x) => x.account && !(d.accounts || []).some((a) => a.account === String(x.account)))
       .map((x) => ({ account: String(x.account), real: x.real, desk: x })),
   ] : []
@@ -170,7 +171,7 @@ export default function Continuum() {
           <div className="ct-desks" role="tablist" aria-label="Your accounts">
             {chips.map((c) => {
               const on = !!c.desk && c.desk.id === d.id
-              const m = mark(c.account)
+              const m = c.broker ? c : mark(c.account)
               return (
                 <button key={c.account} type="button" role="tab" aria-selected={on} disabled={!!busy && !on}
                         title={c.desk ? c.desk.status.words : 'Run the Continuum on this account too'}

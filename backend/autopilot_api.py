@@ -165,7 +165,38 @@ def create(body: dict = Body(default={}), user: dict = Depends(current_user)):
 
 
 def _user_accounts(user_id) -> list:
-    import agent
+    """Every account the user can trade, at every installed broker: what the chat's account chips
+    offer (archived ones, and ones the user made unavailable on the Accounts page, left out). This
+    once listed only the ACTIVE broker's, so a goal or a Continuum could never be put on an account
+    at another broker. Every call a goal makes is pinned to its own account (autopilot_guard), and
+    trading_api.trader resolves each account to the broker that owns it."""
+    import brokers
+    import user_session
+    out, seen = [], set()
+    try:
+        with user_session.as_user(user_id):
+            for bid, p in brokers.providers().items():
+                fn = getattr(p, "accounts_view", None)
+                if not fn:
+                    continue
+                try:
+                    view = fn(user_id) or {}
+                    avail = brokers.available(user_id, bid)
+                except Exception:
+                    continue
+                avail = None if avail is None else {str(x) for x in avail}
+                for a in view.get("accounts") or []:
+                    n = str(a.get("account_number") or "").strip()
+                    if not n or n in seen or a.get("is_archived") or (avail is not None and n not in avail):
+                        continue
+                    seen.add(n)
+                    out.append({"account": n, "type": a.get("account_type"), "real": a.get("is_real"),
+                                "currency": a.get("currency"), "broker": bid, "logo": a.get("logo")})
+    except Exception:
+        out = []
+    if out:
+        return out
+    import agent                    # the old way, the active broker's, if the brokers could not be asked
     try:
         rows = agent.execute_tool("list_accounts", {}, user_id)
     except Exception:

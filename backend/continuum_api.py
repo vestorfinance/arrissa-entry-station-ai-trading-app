@@ -51,7 +51,8 @@ def _accounts(user_id) -> list:
     try:
         # Unknown counts as real money, as in Autopilot: the cost of being wrong runs one way.
         return [{"account": str(a.get("account")),
-                 "real": a["real"] if isinstance(a.get("real"), bool) else "demo" not in str(a.get("type") or "").lower()}
+                 "real": a["real"] if isinstance(a.get("real"), bool) else "demo" not in str(a.get("type") or "").lower(),
+                 "broker": a.get("broker"), "logo": a.get("logo")}
                 for a in api._user_accounts(user_id)]
     except Exception:
         return []
