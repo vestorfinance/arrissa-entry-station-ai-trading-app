@@ -113,7 +113,7 @@ export default function Goals() {
     load()
     // A running goal changes on its own, that is the point of it, so the list
     // refreshes itself rather than waiting to be reloaded.
-    const t = setInterval(load, 20000)
+    const t = setInterval(load, 10000)
     return () => clearInterval(t)
   }, [])
 
@@ -191,8 +191,13 @@ export default function Goals() {
             {goals.map((g) => {
               const st = STATE[g.status] || STATE.draft
               const target = Number(g.why?.limits?.target) || 0
-              const made = Number(g.realised) || 0
+              const realised = Number(g.realised) || 0
+              // What is running on open trades counts toward the target too, and is what makes a
+              // busy goal look busy: "0.00 realised" read as nothing happening while a trade ran.
+              const running = g.running != null && g.open_positions ? Number(g.running) : null
+              const made = realised + (running || 0)
               const prog = target ? Math.max(0, Math.min(100, (made / target) * 100)) : null
+              const ofTarget = target ? ` of ${Number(target).toLocaleString(undefined, { maximumFractionDigits: 0 })} target` : ''
               const warn = (g.why?.notes || [])[0]
               return (
                 <Link className="goal-card" to={`/goals/${g.id}`} key={g.id}>
@@ -212,8 +217,18 @@ export default function Goals() {
                   <div className="goal-card-progress">
                     <div className="goal-card-progress-row">
                       <strong className={made < 0 ? 'is-down' : made > 0 ? 'is-up' : ''}>{money(made)}</strong>
-                      <span>{target ? `realised of ${Number(target).toLocaleString(undefined, { maximumFractionDigits: 0 })} target` : 'realised'}</span>
+                      <span>{running != null ? `now${ofTarget}` : `realised${ofTarget}`}</span>
                     </div>
+                    {running != null && (
+                      <div className="goal-card-running">
+                        <span className="goal-card-live-dot" />
+                        <span>
+                          Running <b className={running < 0 ? 'is-down' : running > 0 ? 'is-up' : ''}>{money(running)}</b> on{' '}
+                          {g.open_positions} open trade{g.open_positions === 1 ? '' : 's'}
+                        </span>
+                        <span className="goal-card-running-sep">Realised {money(realised)}</span>
+                      </div>
+                    )}
                     {prog != null && (
                       <span className="goal-meter goal-meter--ok"><span style={{ width: `${prog}%` }} /></span>
                     )}

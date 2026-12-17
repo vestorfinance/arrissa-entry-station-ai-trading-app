@@ -159,6 +159,28 @@ def _adopt(goal, row, baseline=True):
         conn.commit()
 
 
+LIVE_PL_MAX_AGE_S = 120
+_live_pl: dict = {}
+
+
+def _remember_pl(goal_id, pl):
+    """The last good read of a goal's money, for the goals list. The fast pass settles every
+    goal holding something every few seconds, so the list can say what is running without a
+    broker read of its own. Its card used to say 0.00 realised while a trade ran in profit,
+    which read as nothing happening."""
+    if isinstance(pl, dict) and pl.get("ok"):
+        _live_pl[str(goal_id)] = {"floating": pl.get("floating"), "open": pl.get("open"),
+                                  "at": time.monotonic()}
+
+
+def live_pl(goal_id) -> dict | None:
+    """What is running on a goal now, if it was read in the last two minutes."""
+    r = _live_pl.get(str(goal_id))
+    if r and time.monotonic() - r["at"] <= LIVE_PL_MAX_AGE_S:
+        return r
+    return None
+
+
 def settle(goal, user_id) -> dict:
     """Reconcile the ledger against the broker (or the paper book) and return the
     goal's P/L, with its open rows. "I cannot see" and "there is nothing" must never
@@ -169,8 +191,11 @@ def settle(goal, user_id) -> dict:
         with user_session.as_user(user_id):
             t = _trader(goal)
             if paper.is_paper(goal):
-                return _tell_closed(goal, user_id, _settle_paper(goal, t))
-            return _tell_closed(goal, user_id, _settle_live(goal, t))
+                out = _tell_closed(goal, user_id, _settle_paper(goal, t))
+            else:
+                out = _tell_closed(goal, user_id, _settle_live(goal, t))
+        _remember_pl(goal_id, out)
+        return out
     except Exception as e:
         return {"ok": False, "error": f"could not read the account: {str(e)[:160]}",
                 "realised": None, "floating": None, "total": None, "open": None,

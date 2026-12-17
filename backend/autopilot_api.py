@@ -735,11 +735,14 @@ def list_goals(user: dict = Depends(current_user)):
                 "       count(*) FILTER (WHERE closed_at IS NULL) AS open "
                 "  FROM goal_positions WHERE goal_id = %s "
                 "   AND position_id NOT LIKE 'pending:%%'", (g["id"],)).fetchone()
+            # What is running now, from the money loop's last read: no broker call here.
+            now = guard.live_pl(g["id"]) if pl["open"] else None
             out.append(_ser(g, {
                 "last": {"note": last["note"], "kind": last["kind"],
                          "at": _iso(last["created_at"])} if last else None,
                 "why": autopilot.why_idle(g),
-                "realised": float(pl["realised"] or 0), "open_positions": pl["open"]}))
+                "realised": float(pl["realised"] or 0), "open_positions": pl["open"],
+                "running": round(float(now["floating"]), 2) if now and now.get("floating") is not None else None}))
     return {"goals": out, "limit": _limit(user["id"])}
 
 

@@ -172,6 +172,26 @@ class AskingForTheFigure(unittest.TestCase):
         self.assertFalse(guard._figure_due("g", "4", at))
 
 
+class RunningOnTheCard(unittest.TestCase):
+    """The goals list shows what is running on open trades, from the money loop's last read."""
+
+    def setUp(self):
+        guard._live_pl.clear()
+
+    def test_a_good_read_is_remembered(self):
+        guard._remember_pl("g1", {"ok": True, "floating": 12.4, "open": 1})
+        self.assertEqual(guard.live_pl("g1")["floating"], 12.4)
+
+    def test_a_failed_read_is_not(self):
+        guard._remember_pl("g2", {"ok": False, "floating": None})
+        self.assertIsNone(guard.live_pl("g2"))
+
+    def test_an_old_read_is_not_shown(self):
+        guard._remember_pl("g3", {"ok": True, "floating": 5.0, "open": 1})
+        guard._live_pl["g3"]["at"] -= guard.LIVE_PL_MAX_AGE_S + 1
+        self.assertIsNone(guard.live_pl("g3"))
+
+
 class MT5ServerClock(unittest.TestCase):
     def test_deal_window_covers_a_server_clock_off_utc(self):
         mt = ROOT.parent / "modules" / "metatrader" / "backend"
