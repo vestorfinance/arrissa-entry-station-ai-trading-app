@@ -9123,3 +9123,110 @@ a.auth-topbrand:hover { opacity: 0.8; }
   .ct-grid { grid-template-columns: 1fr; }
   .ct-log { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* ── Credits (Settings group) ───────────────────────────────────────────────
+   One column of cards, wider than the settings forms because the lists have three
+   columns. No borders: separation is the card on the page and surface-2 inside it. */
+.settings-stack.credits { max-width: 920px; }
+.credits-founder {
+  display: grid;
+  grid-template-columns: auto 1fr minmax(240px, 300px);
+  gap: 28px;
+  align-items: center;
+  padding: 28px;
+}
+.credits-photo {
+  width: 132px; height: 132px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 4px var(--surface-2);
+}
+.credits-who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.credits-eyebrow {
+  font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.credits-founder-name { margin: 2px 0 0; font-size: 26px; font-weight: 700; line-height: 1.15; color: var(--text-primary); }
+.credits-aka { font-size: 14px; color: var(--text-secondary); }
+.credits-role-line { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.credits-socials { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.credits-social {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 34px; padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-size: 13px; font-weight: 500;
+  text-decoration: none;
+  transition: background .15s, color .15s;
+}
+.credits-social:hover { background: var(--accent); color: #fff; }
+.credits-hire {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.credits-hire-title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.credits-hire p { margin: 0 0 4px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+.credits-contact {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 13.5px; color: var(--text-primary); text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.credits-contact svg { flex: none; color: var(--text-secondary); }
+.credits-contact:hover { text-decoration: underline; }
+
+.credits-body { padding: 14px 20px 20px; }
+.credits-body p { margin: 0 0 10px; font-size: 14px; line-height: 1.65; color: var(--text-primary); }
+.credits-body a { color: var(--text-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.credits-note { color: var(--text-secondary) !important; font-size: 13px !important; }
+.credits-link {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-primary) !important; text-decoration: none !important;
+  font-size: 13px; font-weight: 600;
+}
+.credits-link:hover { background: var(--accent); color: #fff !important; }
+
+.credits-list { list-style: none; margin: 0; padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.credits-list li {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.1fr) 1.4fr minmax(120px, .8fr);
+  gap: 12px; align-items: baseline;
+  padding: 9px 8px;
+  border-radius: 10px;
+}
+.credits-list li:hover { background: var(--surface-2); }
+.credits-name {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 13.5px; font-weight: 600; color: var(--text-primary); text-decoration: none;
+}
+.credits-name svg { color: var(--text-secondary); flex: none; }
+.credits-name:hover { text-decoration: underline; }
+.credits-role { font-size: 13px; color: var(--text-secondary); }
+.credits-licence { font-size: 12px; color: var(--text-secondary); text-align: right; }
+
+.credits-defs { margin: 0; padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+.credits-defs > div { display: grid; grid-template-columns: 170px 1fr; gap: 14px; }
+.credits-defs dt { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.credits-defs dd { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+.credits-from { display: block; margin-top: 2px; font-size: 12px; opacity: .85; }
+
+.credits-thanks { display: flex; align-items: center; gap: 14px; padding: 20px; }
+.credits-thanks svg { flex: none; color: var(--text-secondary); }
+.credits-thanks p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text-primary); }
+
+@media (max-width: 860px) {
+  .credits-founder { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 24px 18px; gap: 18px; }
+  .credits-who { align-items: center; }
+  .credits-socials { justify-content: center; }
+  .credits-hire { width: 100%; text-align: left; }
+}
+@media (max-width: 640px) {
+  .credits-list li { grid-template-columns: 1fr; gap: 2px; }
+  .credits-licence { text-align: left; }
+  .credits-defs > div { grid-template-columns: 1fr; gap: 2px; }
+}

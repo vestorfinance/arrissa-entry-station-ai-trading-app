@@ -4,7 +4,7 @@ import {
   CandlestickChart, Calculator, Code2, Landmark, Gauge, Newspaper, Percent, Megaphone,
   ShieldAlert, Radar, Send, Image as ImageIcon, Images, Search, Plus, Activity, MessageSquare,
   MessagesSquare, Building2, Network, Infinity as InfinityIcon, ScrollText, TriangleAlert,
-  KeyRound,
+  KeyRound, Award,
 } from 'lucide-react'
 
 // Every part of the app wears one of Hexapus's six arm colours: the same arm the
@@ -46,6 +46,7 @@ export const PAGES = {
   admin: { to: '/admin', label: 'Admin', Icon: Shield },
   licence: { to: '/licence-terms', label: 'Licence Terms', Icon: ScrollText },
   disclaimer: { to: '/disclaimer-terms', label: 'Disclaimer', Icon: TriangleAlert },
+  credits: { to: '/credits', label: 'Credits', Icon: Award },
 }
 
 // Guides nested under the "Trade API" heading.
