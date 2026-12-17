@@ -8264,12 +8264,16 @@ button.subnav-item.nav-item--active:hover,
 .goal-empty strong { font-size: 15px; }
 .goal-empty p { margin: 0; max-width: 420px; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
 
-/* Light theme: white surfaces on a white page are lifted by a shadow, not the
-   1px border cards get elsewhere, so this page stays elevation-only. */
+/* Light theme: no shadows and no borders. A card is set apart from the white page by
+   its own light grey fill, and what sat on grey inside it turns white. */
 :root[data-theme="light"] .goal-page :is(.card, .goal-tile, .goal-now, .goal-pos, .goal-day,
   .goal-watch, .goal-empty, .goal-kpis--bare .goal-kpi) {
   border: none;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 18px rgba(16, 24, 40, .06);
+  box-shadow: none;
+  background: var(--bg-secondary);
+  /* what sat on a grey surface inside the card (rows, chips, inputs) is white now */
+  --surface-2: #ffffff;
+  --input-bg: #ffffff;
 }
 
 @media (max-width: 860px) {
@@ -8341,9 +8345,9 @@ button.subnav-item.nav-item--active:hover,
 .goal-card .goal-card-facts > div { background: var(--surface-2); border-radius: 12px; padding: 9px 11px; }
 .goal-card .goal-card-facts dd { font-size: 15px; font-variant-numeric: tabular-nums; }
 :root[data-theme="light"] .goal-page .goal-card {
-  box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 18px rgba(16, 24, 40, .06);
+  box-shadow: none; background: var(--bg-secondary); --surface-2: #ffffff;
 }
-:root[data-theme="light"] .goal-page .goal-card:hover { background: var(--card-bg); box-shadow: 0 2px 4px rgba(16, 24, 40, .06), 0 10px 26px rgba(16, 24, 40, .09); }
+:root[data-theme="light"] .goal-page .goal-card:hover { background: var(--bg-tertiary); box-shadow: none; }
 
 /* Position cards, balanced: two columns of two lines in the head, a scale that
    always takes the same height, and the four levels as an even 2 x 2. */
@@ -8501,7 +8505,7 @@ button.subnav-item.nav-item--active:hover,
   display: flex; flex-direction: column; gap: 12px;
   background: var(--card-bg); border-radius: var(--radius-card); padding: 18px;
 }
-:root[data-theme="light"] .skel-card { box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 18px rgba(16, 24, 40, .06); }
+:root[data-theme="light"] .skel-card { box-shadow: none; background: var(--bg-secondary); }
 @media (max-width: 640px) {
   .skel-page .skel-row--fill { flex-direction: column; }
   .skel--tile { height: 88px; }
