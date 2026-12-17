@@ -9057,8 +9057,9 @@ a.auth-topbrand:hover { opacity: 0.8; }
 .ct-hours-now { margin: 12px 0 0; font-size: 13px; }
 /* One Continuum per account: the chips pick which one the page shows. */
 .ct-desks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ct-desk-add { color: var(--text-secondary); }
-.ct-desk-add:disabled { opacity: 0.5; cursor: default; }
+.ct-desk:disabled { opacity: 0.5; cursor: default; }
+.acct-chip.ct-desk--new, .acct-chip.ct-desk--new:hover, [data-theme="light"] .acct-chip.ct-desk--new { box-shadow: none; outline: 1px dashed color-mix(in srgb, var(--text-primary) 28%, transparent); outline-offset: -1px; }
+.ct-desks-hint { font-size: 12px; }
 .ct-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-secondary); opacity: 0.6; }
 .ct-dot--on { background: var(--tone-ok); opacity: 1; }
 .ct-dot--paused, .ct-dot--waiting { background: var(--tone-warn); opacity: 1; }

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal, Clock, Plus, X, Check, Trash2 } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Dropdown from '../components/Dropdown.jsx'
+import BrokerLogo from '../components/BrokerLogo.jsx'
 import { confirmDialog, choiceDialog } from '../components/AppDialog.jsx'
 import * as api from '../services/api.js'
 
@@ -75,16 +76,25 @@ export default function Continuum() {
     setErr(''); desk.current = id
     setBusy('pick'); await load(id); setBusy('')
   }
-  const free = (d?.accounts || []).filter((a) => !a.desk)
-  const addDesk = async () => {
-    if (!free.length) { setErr('Every account you have already has its own Continuum.'); return }
+  // Every account as the chat shows it, with its broker's mark (the remembered list first, then fresh).
+  // One with its own Continuum opens it; one without gets one at a press: switched off, on the default
+  // mandate. A Continuum with no account yet takes the account pressed, with what is in its form.
+  const [pool, setPool] = useState(() => api.peekTradableAccounts()?.accounts || [])
+  useEffect(() => { api.getTradableAccounts().then((r) => setPool(r.accounts || [])).catch(() => {}) }, [])
+  const mark = (n) => pool.find((a) => String(a.account_number) === String(n))
+  const chips = d ? [
+    ...(d.accounts || []).map((a) => ({ account: a.account, real: a.real, desk: (d.desks || []).find((x) => x.id === a.desk) })),
+    ...(d.desks || []).filter((x) => x.account && !(d.accounts || []).some((a) => a.account === String(x.account)))
+      .map((x) => ({ account: String(x.account), real: x.real, desk: x })),
+  ] : []
+  const addDesk = async (account) => {
+    if (busy) return
+    if (!d.settings.account) {
+      const r = await run('add', () => api.saveContinuum(withZone({ ...f, account }), d.id))
+      if (r) show(r)
+      return
+    }
     if (!(await leaveUnsaved())) return
-    const message = 'It gets its own mandate, limits, working time and record, and starts switched off.'
-    const account = free.length === 1
-      ? (await confirmDialog({ title: `Run the Continuum on ${free[0].account} too?`, message, confirm: 'Add it' })) && free[0].account
-      : await choiceDialog({ title: 'Which account should it run too?', message,
-          choices: free.map((a) => ({ value: a.account, label: `${a.account} · ${a.real ? 'Real' : 'Demo'}` })) })
-    if (!account) return
     const r = await run('add', () => api.addContinuum(account))
     if (r) show(r)
   }
@@ -156,23 +166,25 @@ export default function Continuum() {
             {d?.enabled && <button className="btn btn--ghost" disabled={!!busy} onClick={switchOff}><Power size={15} /> Switch off</button>}
           </div>
         </header>
-        {d?.desks?.some((x) => x.account) && (
-          <div className="ct-desks" role="tablist" aria-label="The accounts it runs">
-            {d.desks.map((x) => {
-              const on = x.id === d.id
+        {chips.length > 0 && (
+          <div className="ct-desks" role="tablist" aria-label="Your accounts">
+            {chips.map((c) => {
+              const on = !!c.desk && c.desk.id === d.id
+              const m = mark(c.account)
               return (
-                <button key={x.id} type="button" role="tab" aria-selected={on} title={x.status.words}
-                        className={'acct-chip ct-desk' + (on ? ' acct-chip--on' : '')} onClick={() => pick(x.id)}>
-                  {on && <Check size={12} strokeWidth={2.5} />}
-                  <span className={'ct-dot ct-dot--' + x.status.key} aria-hidden="true" />
-                  {x.account || 'No account yet'}
-                  {x.account && x.real != null && <span className="acct-chip-tag">{x.real ? 'Real' : 'Demo'}</span>}
+                <button key={c.account} type="button" role="tab" aria-selected={on} disabled={!!busy && !on}
+                        title={c.desk ? c.desk.status.words : 'Run the Continuum on this account too'}
+                        className={'acct-chip ct-desk' + (on ? ' acct-chip--on' : '') + (c.desk ? '' : ' ct-desk--new')}
+                        onClick={() => (c.desk ? pick(c.desk.id) : addDesk(c.account))}>
+                  {on ? <Check size={12} strokeWidth={2.5} /> : !c.desk && <Plus size={12} strokeWidth={2.5} />}
+                  {m && <BrokerLogo size={15} broker={m.broker} src={m.logo} />}
+                  {c.account}
+                  {c.real != null && <span className="acct-chip-tag">{c.real ? 'Real' : 'Demo'}</span>}
+                  {c.desk && <span className={'ct-dot ct-dot--' + c.desk.status.key} aria-hidden="true" />}
                 </button>
               )
             })}
-            {d.desks.every((x) => x.account) && free.length > 0 && (
-              <button type="button" className="acct-chip ct-desk-add" disabled={!!busy} onClick={addDesk}><Plus size={13} /> Add an account</button>
-            )}
+            {chips.some((c) => !c.desk) && <span className="muted ct-desks-hint">Press + to run it on that account too, with its own mandate.</span>}
           </div>
         )}
         {err && <div className="alert alert--danger">{err}</div>}
