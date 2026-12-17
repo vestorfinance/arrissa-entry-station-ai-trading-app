@@ -812,7 +812,9 @@ def build(user_id, answers, snapshot, account=None) -> dict:
         start = parse_start(answers.get("starts_at"))
     except ValueError:
         start = None
-    horizon = _horizon(answers.get("horizon"), start)
+    # No period named: 24 hours (the owner's default, 17 Dec 2026), not "until today's close".
+    period = str(answers.get("horizon") or "").strip() or "24 hours"
+    horizon = _horizon(period, start)
     hours = (horizon - (start or datetime.now(timezone.utc))).total_seconds() / 3600
     day_stop = _num(answers.get("daily_loss_stop_money"))
     day_stop = min(day_stop, cap) if (day_stop and cap) else day_stop
@@ -829,7 +831,7 @@ def build(user_id, answers, snapshot, account=None) -> dict:
     plan = {
         "updates": updates,
         "version": 1,
-        "horizon_text": str(answers.get("horizon") or ""),
+        "horizon_text": period,
         "objective": str(answers.get("objective") or "Trade the account's edge for the period"),
         "starts_at": start.isoformat() if start else None,
         "horizon_end": horizon.isoformat(),

@@ -135,7 +135,8 @@ function formOf(d) {
   return {
     target: amountOf(l.target_money, l.target_pct),
     max_loss: amountOf(l.max_loss_money, l.max_loss_pct),
-    instruments: [...(l.instruments_allow || []), ...(l.allow_classes || []), ...deny.map((x) => `no ${x}`)].join(', '),
+    // Nothing named means everything the account offers: said as All, not left blank.
+    instruments: [...(l.instruments_allow || []), ...(l.allow_classes || []), ...deny.map((x) => `no ${x}`)].join(', ') || 'All',
     horizon: d.horizon_text || '',
     style: d.style || 'scalp',
     approval_mode: d.approval_mode === 'auto_below_size' ? `above ${d.approval_threshold_lots ?? 0.2}` : (d.approval_mode || 'auto'),
@@ -509,11 +510,12 @@ function Choice({ label, options, value, onChange }) {
 }
 
 /** The questions a goal cannot be set up without, drawn by the app and not worded by a model,
- *  which is what made them plain text the day it wrote them differently. Nothing is chosen for
- *  the user. Continue sets the goal up directly; starting it is still Accept and activate. */
+ *  which is what made them plain text the day it wrote them differently. Each starts on a
+ *  default (full autonomy, Telegram and here, 24 hours), so Continue works at once and anything
+ *  can still be changed. Continue sets the goal up directly; starting it is still Accept and activate. */
 export function GoalSetupPrompt({ prompt, onClose, onDone }) {
-  const [freedom, setFreedom] = useState(prompt.args?.approval_mode || null)
-  const [where, setWhere] = useState(prompt.args?.updates || null)
+  const [freedom, setFreedom] = useState(prompt.args?.approval_mode || 'full autonomy')
+  const [where, setWhere] = useState(prompt.args?.updates || 'telegram')
   const usual = prompt.default_style || 'scalp'
   const [style, setStyle] = useState(prompt.args?.style || usual)
   const [busy, setBusy] = useState(false)
@@ -521,7 +523,7 @@ export function GoalSetupPrompt({ prompt, onClose, onDone }) {
   const a = prompt.args || {}
   const [target, setTarget] = useState(a.target || '')
   const [maxLoss, setMaxLoss] = useState(a.max_loss || '')
-  const [period, setPeriod] = useState(a.horizon || '')
+  const [period, setPeriod] = useState(a.horizon || '24 hours')
   const ready = (!prompt.ask_approval || freedom) && (!prompt.ask_updates || where)
     && target.trim() && maxLoss.trim() && period.trim()
 
@@ -561,7 +563,7 @@ export function GoalSetupPrompt({ prompt, onClose, onDone }) {
               <input className="input" value={maxLoss} placeholder="e.g. 1%" disabled={busy} aria-label="The most it can lose"
                      onChange={(e) => setMaxLoss(e.target.value)} /></label>
             <label className="goal-field"><span>Period</span>
-              <input className="input" value={period} placeholder="today" disabled={busy} aria-label="Period"
+              <input className="input" value={period} placeholder="24 hours" disabled={busy} aria-label="Period"
                      onChange={(e) => setPeriod(e.target.value)} /></label>
           </div>
           <Choice label="Which trading style should it use?" value={style} onChange={setStyle}
