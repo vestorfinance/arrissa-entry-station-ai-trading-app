@@ -156,6 +156,8 @@ export default function Dashboard() {
   const audioCtxRef = useRef(null)       // meter: AudioContext
   const rafRef = useRef(null)            // meter: animation frame
   const levelRef = useRef(0)             // meter: peak RMS heard while recording
+  const meterFramesRef = useRef(0)       // meter: frames it actually read (0 = it never ran)
+  const micNameRef = useRef('')          // the microphone the browser gave us, for the error
   const loadedRef = useRef(undefined)   // which chat's messages are currently displayed
   const activeIdRef = useRef(activeId)  // freshest activeId for async persistence
   const messagesRef = useRef(messages)  // freshest history for building the working copy
@@ -506,12 +508,17 @@ export default function Dashboard() {
       setVoiceError('Voice input needs a secure (https/localhost) context and a supported browser.')
       return
     }
+    // The level meter's audio engine is made NOW, inside the press. Made after waiting for the
+    // microphone (and its permission prompt) a browser starts it paused, the meter then reads
+    // pure silence however loud the voice, and every recording was refused as "No speech".
+    const ac = makeAudioContext()
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       })
       streamRef.current = stream
-      startMeter(stream)                   // watch the actual mic level (detect silence)
+      micNameRef.current = stream.getAudioTracks()[0]?.label || ''
+      startMeter(stream, ac)               // watch the actual mic level (detect silence)
       const mime = pickMime()
       const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
       chunksRef.current = []
@@ -521,28 +528,40 @@ export default function Dashboard() {
       recorderRef.current = mr
       setRecording(true)
     } catch {
+      try { ac?.close() } catch { /* noop */ }
       setVoiceError('Microphone access was blocked.')
       setRecording(false)
     }
   }
 
-  function startMeter(stream) {
+  function makeAudioContext() {
     try {
       const AC = window.AudioContext || window.webkitAudioContext
-      if (!AC) return
-      const ac = new AC()
+      return AC ? new AC() : null
+    } catch { return null }
+  }
+
+  function startMeter(stream, ac) {
+    levelRef.current = 0
+    meterFramesRef.current = 0
+    try {
+      if (!ac) return
       audioCtxRef.current = ac
+      if (ac.state !== 'running') ac.resume().catch(() => {})
       const analyser = ac.createAnalyser()
       analyser.fftSize = 512
       ac.createMediaStreamSource(stream).connect(analyser)
       const buf = new Uint8Array(analyser.fftSize)
-      levelRef.current = 0
       const tick = () => {
-        analyser.getByteTimeDomainData(buf)
-        let sum = 0
-        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v }
-        const rms = Math.sqrt(sum / buf.length)
-        if (rms > levelRef.current) levelRef.current = rms
+        // Only frames read while the engine runs count: a paused one hands back silence.
+        if (ac.state === 'running') {
+          analyser.getByteTimeDomainData(buf)
+          let sum = 0
+          for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v }
+          const rms = Math.sqrt(sum / buf.length)
+          if (rms > levelRef.current) levelRef.current = rms
+          meterFramesRef.current += 1
+        }
         rafRef.current = requestAnimationFrame(tick)
       }
       tick()
@@ -576,13 +595,26 @@ export default function Dashboard() {
   async function onRecordingStop() {
     setRecording(false)
     const level = levelRef.current          // peak mic level heard (0 = silence)
+    // Did the meter actually listen? About a third of a second of frames. If it never ran,
+    // its silence means nothing, and the recording goes to be transcribed, where silence is
+    // caught anyway (Whisper's "you" / "thank you" below).
+    const metered = meterFramesRef.current >= 20
     stopTracks()
     const mr = recorderRef.current
     const chunks = chunksRef.current
     const blob = chunks.length ? new Blob(chunks, { type: mr?.mimeType || chunks[0].type || 'audio/webm' }) : null
+    if (!blob || blob.size < 1200) {
+      setVoiceError('That was too short to hear anything. Hold the mic a moment longer and try again.')
+      return
+    }
     // no real audio → don't send Whisper's silence hallucination ("you"/"thank you")
-    if (!blob || blob.size < 1200 || level < 0.015) {
-      setVoiceError('No speech detected: check your microphone is on and unmuted, then try again.')
+    if (metered && level < 0.008) {
+      // Name the microphone the browser used: the usual cause is a different one than the
+      // one being spoken into (a headset, a camera, a virtual device).
+      const mic = micNameRef.current
+      setVoiceError(mic
+        ? `No speech heard from "${mic}". If that is not the microphone you are speaking into, choose yours in the browser's site settings, and check it is unmuted.`
+        : 'No speech detected: check your microphone is on and unmuted, then try again.')
       return
     }
     setTranscribing(true)
