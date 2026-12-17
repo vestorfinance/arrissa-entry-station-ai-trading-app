@@ -38,7 +38,7 @@ READS = {
     "calc_sltp", "risk_plan", "auto_sltp", "show_chart", "analyse_chart",
     "list_analysis_agents", "get_analysis_agent", "autopilot_goals", "autopilot_goal",
     "news", "news_impact", "economic_calendar", "fedwatch", "bond_yields", "sentiment",
-    "truth_posts", "central_banks",
+    "truth_posts", "central_banks", "indicators",
 }
 
 

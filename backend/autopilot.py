@@ -1428,6 +1428,10 @@ LEAN_TOOLS = {
     "close": "Close one position. Give its position_id AND its symbol.",
     "cancel_orders": "Cancel a resting order by ticket.",
     "candles": "OHLC history. symbol, timeframe (M1 to D1), count. Commas for several.",
+    # Listed only where the Indicators module is installed (see _turn_tools).
+    "indicators": "Any indicators on live candles, any mix in one call: symbol, timeframe (commas for "
+                  "several), indicators in words ('rsi 14, ema 20/50/200, macd, atr 14, bb 20 2'). "
+                  "Latest and recent values, crosses, levels.",
 }
 _LEAN_EXTRA = {"pending_order": {"sl": {"type": "number"}, "tp": {"type": "number"},
                                  "expires_at": {"type": "integer"}},
@@ -1441,7 +1445,8 @@ _LEAN_REQUIRED = {"modify_position": ("position_id", "symbol"), "close": ("posit
 _LEAN_ONLY = {"close": ("position_id",),
               "risk_plan": ("symbol", "side", "entry", "sl", "tp", "rr", "risk_money", "risk_pct", "volume"),
               "place_order": ("symbol", "side", "volume", "sl", "tp"),
-              "candles": ("symbol", "timeframe", "count")}
+              "candles": ("symbol", "timeframe", "count"),
+              "indicators": ("symbol", "timeframe", "indicators", "preset", "values", "closed")}
 _NOT_ASKED = {"account", "emergency"}   # the guard fills in the account and refuses the other
 
 

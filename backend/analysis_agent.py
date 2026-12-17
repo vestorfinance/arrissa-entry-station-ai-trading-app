@@ -675,11 +675,17 @@ def _ensure_window(p, key="hours", val=24):
 
 def _n_market(text, context, ctx, nv):
     import market
-    p = _params(ctx, nv, "market price / candles",
-                "Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq: or a COMMA LIST "
-                "'XAUUSD,GBPUSD,gold' for several pairs at once); kind (quote|candles, "
-                "default candles); timeframe (M1|M5|M15|M30|H1|H4|D1, default M15, or a "
-                "COMMA LIST 'H4,H1,M15' for a multi-timeframe read); count (int, default 100).",
+    import registry
+    # Indicators ride on the candles where the Indicators module is installed:
+    # rsi=14&ema_1=20 in the parameters, the same grammar as its own API.
+    ind = registry.get("indicators")
+    fields = ("Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq: or a COMMA LIST "
+              "'XAUUSD,GBPUSD,gold' for several pairs at once); kind (quote|candles, "
+              "default candles); timeframe (M1|M5|M15|M30|H1|H4|D1, default M15, or a "
+              "COMMA LIST 'H4,H1,M15' for a multi-timeframe read); count (int, default 100).")
+    if ind is not None:
+        fields += " " + ind.MARKET_FIELDS
+    p = _params(ctx, nv, "market price / candles", fields,
                 text, context, {"kind": "candles", "timeframe": "M15", "count": 100})
     sym = p.get("symbol")
     if not sym:
@@ -688,6 +694,8 @@ def _n_market(text, context, ctx, nv):
     try:
         if (p.get("kind") or "candles").lower() == "quote":
             return market.quote(sym)
+        if ind is not None and ind.wants(p):
+            return ind.for_market(p, symbol=sym, timeframe=tf, count=int(p.get("count") or 100))
         # comma list in either field ⇒ many series in one read
         if len(market._split_csv(sym)) > 1 or len(market._split_csv(tf)) > 1:
             return market.candles_multi(sym, tf, count=int(p.get("count") or 100))

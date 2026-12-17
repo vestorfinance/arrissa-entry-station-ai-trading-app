@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))  # import engine from project root
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg.types.json import Json
 
 import auth
@@ -1249,8 +1249,15 @@ def cancel_scheduled_action(api_key: str = Query(...), id: str = Query(...)):
     return {"status": "cancelled", "id": id}
 
 
+# The query keys /market/candles declares itself. Any other key is an indicator
+# for the Indicators module (rsi=14&ema_1=20), or a mistake worth naming.
+_CANDLE_KEYS = {"api_key", "symbol", "timeframe", "count", "price", "end", "account",
+                "pretend_date", "pretend_time"}
+
+
 @router.get("/market/candles")
 def market_candles(
+    request: Request,
     api_key: str = Query(...),
     symbol: str = Query(...),        # one, or a comma list: XAUUSD,GBPUSD,gold
     timeframe: str = Query("M15"),   # one, or a comma list: H4,H1,M15
@@ -1268,17 +1275,35 @@ def market_candles(
     one request, e.g. `symbol=XAUUSD,GBPUSD,gold&timeframe=H4,H1,M15&count=50`. The
     reply is then `{multi:true, symbols, timeframes, series:[…], errors:[…]}`, one
     series per symbol×timeframe (each shaped like a single-symbol reply). A single
-    symbol AND single timeframe still returns the flat single-series object."""
+    symbol AND single timeframe still returns the flat single-series object.
+
+    INDICATORS: with the Indicators module installed, any other key is an
+    indicator on these candles, rsi=14&ema_1=20&ema_2=50&macd=12,26,9, and the reply
+    gains `indicators`, `latest` and `relations`. Without it, such keys are named
+    back in `ignored` rather than silently doing nothing."""
     import market
+    import registry
     api_user(api_key)
+    extra = {k: v for k, v in request.query_params.items() if k not in _CANDLE_KEYS}
+    ind = registry.get("indicators") if extra else None
     try:
+        if ind is not None and ind.wants(extra):
+            return ind.for_market(extra, symbol=symbol, timeframe=timeframe, count=count,
+                                  price=price, end=end, account=account)
         if len(market._split_csv(symbol)) <= 1 and len(market._split_csv(timeframe)) <= 1:
-            return market.candles(symbol, timeframe=timeframe, count=count, price=price,
-                                  end=end, account=account)
-        return market.candles_multi(symbol, timeframe, count=count, price=price,
-                                    end=end, account=account)
+            out = market.candles(symbol, timeframe=timeframe, count=count, price=price,
+                                 end=end, account=account)
+        else:
+            out = market.candles_multi(symbol, timeframe, count=count, price=price,
+                                       end=end, account=account)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    if extra:
+        out["ignored"] = {"params": sorted(extra),
+                          "why": ("not candle parameters" if ind is not None else
+                                  "not candle parameters; indicators such as rsi=14 need the "
+                                  "Indicators module")}
+    return out
 
 
 @router.get("/market/quote")
