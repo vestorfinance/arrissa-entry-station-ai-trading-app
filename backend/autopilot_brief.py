@@ -216,7 +216,9 @@ def central_banks(uid, symbols=()) -> dict:
 # Banks: not installed" among its feeds as though something had broken, and the model
 # should not be told about data it cannot have.
 OPTIONAL_SOURCES = (("central_banks", "Central Banks", "central bank pricing and each pair's "
-                                                       "rate divergence"),)
+                                                       "rate divergence"),
+                    ("sessions", "Trading Sessions", "the trading session and how each instrument usually "
+                                                     "moves in it"))
 
 
 def optional_sources() -> list:
@@ -344,11 +346,26 @@ SOURCE_NAMES = (("news", "News"), ("calendar", "Calendar"), ("fed_watch", "Fed W
                 ("yields", "Yields"), ("truth_social", "Truth Social"), ("sentiment", "Sentiment"))
 
 
+def sessions(uid, symbols=()) -> dict:
+    """The session on now and, for the instruments on the screen, how busy they usually are in it
+    and how they are moving so far against that. A free module; absent where not installed."""
+    args = {"view": "digest"}
+    if symbols:
+        args["symbols"] = ",".join(str(s) for s in list(symbols)[:8])
+    out = _tool("sessions", args, uid)
+    bad = _problem(out)
+    if bad:
+        return {"unavailable": bad}
+    return out
+
+
 def _optional(uid, symbols=()) -> dict:
     out = {}
     for key, _name, _phrase in optional_sources():
         if key == "central_banks":
             out[key] = central_banks(uid, symbols)
+        elif key == "sessions":
+            out[key] = sessions(uid, symbols)
     return out
 
 

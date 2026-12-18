@@ -2,6 +2,27 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.204",
+      "items": [
+        {
+          "title": "New free module: Trading Sessions",
+          "text": "See exactly which session it is, with daylight saving handled, what opens, closes or is released next, and for every instrument how it behaves in each session: the known rules plus what its own bars prove, and whether it is moving as usual right now. On its guide page, for Hexapus, goals, agent nodes, MCP and the API.",
+          "link": "/module/sessions"
+        },
+        {
+          "title": "Continuum knows the session",
+          "text": "Continuum now reads the session before it chooses the next goal: which of your instruments usually move in it, and which are moving more or less than usual so far.",
+          "link": "/continuum"
+        },
+        {
+          "title": "Continuum acts on its own answers",
+          "text": "When Continuum concludes another market is better while its goal holds nothing, it now ends that goal and starts the right one in the same step, instead of waiting because no goal slot is free.",
+          "link": "/continuum"
+        }
+      ],
+      "date": "2026-12-18T07:39:33Z"
+    },
+    {
       "version": "1.4.203",
       "items": [
         {

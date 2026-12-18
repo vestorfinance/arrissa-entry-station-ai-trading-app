@@ -1,0 +1,254 @@
+{
+  "id": "sessions",
+  "nav": {
+    "label": "Trading Sessions",
+    "icon": "Clock",
+    "group": "analysis",
+    "order": 12
+  },
+  "title": "Trading Sessions API Guide",
+  "heading": "Analysis: Trading Sessions",
+  "intro": [
+    "Which session it is, exactly, and what that means for every instrument. Sydney, Tokyo, London and New York are kept in their own local time, so daylight saving is always right, and the overlaps, the weekend, the exchanges' cash hours, the fixes and the usual release times are all here.",
+    "For any instrument you get two things side by side. Known behaviour: its home sessions, when it is usually busiest and quietest, and what is scheduled for it. Proven behaviour: measured from its own hourly bars over the past weeks, how busy each session really is against its own normal hour, how often that session trends, and whether, right now, it is moving the way it usually does at this point in the session.",
+    "Every number is against the instrument's own normal, so a currency pair and a coin compare fairly. Facts only: what they mean is yours, or your agent's, to judge. Continuum reads this before it chooses what the next goal trades; goals, Hexapus, agent nodes and MCP clients can all ask it."
+  ],
+  "endpoints": [
+    {
+      "id": "sessions-now",
+      "path": "/api/v1/sessions",
+      "title": "Which session it is",
+      "desc": "The open sessions with their local time, how long each has run and has left, and its phase (first hour, middle, last hour); the overlaps; the next opens; the daily rollover; which exchanges are open or at lunch; what is due in the next four hours; and a one-line label.",
+      "params": [
+        {
+          "name": "at",
+          "example": "",
+          "level": "optional",
+          "desc": "Any other moment, e.g. 2026-12-21T13:30Z, to see the sessions then. Omit for now."
+        }
+      ]
+    },
+    {
+      "id": "sessions-instrument",
+      "path": "/api/v1/sessions/instrument",
+      "title": "One instrument, session by session",
+      "desc": "Known behaviour, the measured profile (activity, share of the day's movement, usual range, how often it trends and closes up, for each session, hour of the day and weekday) and the state now: its range since each open session began against its usual range by the same point.",
+      "params": [
+        {
+          "name": "symbol",
+          "example": "USDJPY",
+          "level": "required",
+          "desc": "Any instrument your account carries, in any spelling: USDJPY, gold, US30, BTCUSD."
+        },
+        {
+          "name": "days",
+          "example": "",
+          "level": "optional",
+          "desc": "How many past days to measure, 5 to 60. Default 20."
+        },
+        {
+          "name": "account",
+          "example": "",
+          "level": "optional",
+          "desc": "Which account to read the bars through. Default: your active account."
+        }
+      ]
+    },
+    {
+      "id": "sessions-instruments",
+      "path": "/api/v1/sessions/instruments",
+      "title": "Which instruments move in a session",
+      "desc": "Each instrument's usual activity in that session, ranked, and when the session is on now, how each is moving so far against its usual. Also lists the expected movers, the ones moving more than usual now and the ones quieter than usual. Instruments not measured within the time allowed are listed in still_measuring and are ready on the next ask.",
+      "params": [
+        {
+          "name": "session",
+          "example": "now",
+          "level": "optional",
+          "desc": "now (default), Sydney, Tokyo, London, New York, an overlap such as 'London New York', Weekend or Off hours."
+        },
+        {
+          "name": "symbols",
+          "example": "",
+          "level": "optional",
+          "desc": "A comma list. Omit for the usual majors and crosses, gold, silver, oil, gas, the main indices and coins."
+        },
+        {
+          "name": "days",
+          "example": "",
+          "level": "optional",
+          "desc": "How many past days to measure, 5 to 60. Default 20."
+        },
+        {
+          "name": "account",
+          "example": "",
+          "level": "optional",
+          "desc": "Which account to read the bars through. Default: your active account."
+        },
+        {
+          "name": "limit",
+          "example": "",
+          "level": "optional",
+          "desc": "Return only the first N rows."
+        }
+      ]
+    },
+    {
+      "id": "sessions-schedule",
+      "path": "/api/v1/sessions/schedule",
+      "title": "What happens next",
+      "desc": "Session and overlap opens and closes, exchange opens, closes and lunch breaks, the rollover, the fixes and the usual release times, in UTC, for the next N hours.",
+      "params": [
+        {
+          "name": "hours",
+          "example": "24",
+          "level": "optional",
+          "desc": "How far ahead, 1 to 168."
+        }
+      ]
+    },
+    {
+      "id": "sessions-known",
+      "path": "/api/v1/sessions/known",
+      "title": "What is known about an instrument",
+      "desc": "Rules only, no bars needed: home sessions, usual busiest and quietest stretches, cash session for an index, scheduled times and notes.",
+      "params": [
+        {
+          "name": "symbol",
+          "example": "XAUUSD",
+          "level": "required",
+          "desc": "Any instrument name."
+        }
+      ]
+    },
+    {
+      "id": "sessions-status",
+      "path": "/api/v1/sessions/status",
+      "title": "What is measured",
+      "desc": "How many profiles are kept, each account's broker clock offset as detected from its bars, and whether anything is being measured now.",
+      "params": []
+    }
+  ],
+  "sections": [
+    {
+      "id": "now",
+      "type": "table",
+      "title": "Right now",
+      "sub": "The sessions open at this moment, in their own local time, with how long each has run and has left.",
+      "icon": "Clock",
+      "endpoint": "/api/v1/sessions",
+      "refresh_seconds": 60,
+      "rows": "open",
+      "lead": "{label}",
+      "empty": "No session is open: it is the weekend, or the gap between New York and Sydney.",
+      "columns": [
+        {"key": "name", "label": "Session"},
+        {"key": "local_time", "label": "Local time"},
+        {"key": "phase", "label": "Phase", "format": "badge"},
+        {"key": "opened_minutes_ago", "label": "Open for (min)"},
+        {"key": "closes_in_minutes", "label": "Closes in (min)"}
+      ]
+    },
+    {
+      "id": "coming",
+      "type": "table",
+      "title": "Coming up",
+      "sub": "The next twelve hours: opens and closes, overlaps, exchange hours, fixes and the usual release times.",
+      "icon": "CalendarClock",
+      "endpoint": "/api/v1/sessions/schedule",
+      "query": {"hours": "12"},
+      "refresh_seconds": 300,
+      "rows": "items",
+      "empty": "Nothing scheduled in the next twelve hours.",
+      "columns": [
+        {"key": "at", "label": "When", "format": "time"},
+        {"key": "in_minutes", "label": "In (min)"},
+        {"key": "what", "label": "What"},
+        {"key": "kind", "label": "Kind", "format": "badge"},
+        {"key": "affects", "label": "Moves", "muted": true}
+      ]
+    },
+    {
+      "id": "movers",
+      "type": "table",
+      "title": "Which instruments move in a session",
+      "sub": "Usual activity is how busy its hours in that session are against its own average hour: above 1 is one of its active sessions. So far against usual compares today's range with its usual range by this point in the session. A first look measures weeks of bars, so a long list can take a moment.",
+      "icon": "Radar",
+      "endpoint": "/api/v1/sessions/instruments",
+      "inputs": [
+        {"name": "session", "label": "Session", "default": "now", "options": [
+          {"value": "now", "label": "now"},
+          {"value": "Sydney", "label": "Sydney"},
+          {"value": "Tokyo", "label": "Tokyo"},
+          {"value": "London", "label": "London"},
+          {"value": "New York", "label": "New York"},
+          {"value": "London New York", "label": "London-New York overlap"},
+          {"value": "Tokyo London", "label": "Tokyo-London overlap"},
+          {"value": "Sydney Tokyo", "label": "Sydney-Tokyo overlap"},
+          {"value": "Weekend", "label": "Weekend"}
+        ]},
+        {"name": "symbols", "label": "Instruments", "default": "EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD,US30,DE40,BTCUSD", "placeholder": "leave empty for the usual list"}
+      ],
+      "submit": "Rank",
+      "rows": "rows",
+      "lead": "{session} · {clock}",
+      "footer": "{count} instrument(s), measured over the past {days} days",
+      "empty": "Nothing measured yet for those instruments.",
+      "columns": [
+        {"key": "symbol", "label": "Instrument", "format": "code"},
+        {"key": "class", "label": "Class", "format": "badge"},
+        {"key": "usual_activity", "label": "Usual activity", "format": "number", "digits": 2},
+        {"key": "share_of_movement_pct", "label": "Share of its day %", "format": "number", "digits": 1},
+        {"key": "directional_pct", "label": "Trends %", "muted": true},
+        {"key": "so_far_vs_usual", "label": "So far vs usual", "format": "number", "digits": 2},
+        {"key": "verdict", "label": "Now", "format": "badge"},
+        {"key": "move_so_far_in_normal_hours", "label": "Move so far", "format": "signed"},
+        {"key": "busiest_session", "label": "Its busiest session", "muted": true}
+      ]
+    },
+    {
+      "id": "one",
+      "type": "table",
+      "title": "One instrument, session by session",
+      "sub": "Measured from its own hourly bars: activity against its average hour, its share of the day's movement, its usual range, how often the session trends and closes up, and how often it is busier than its average.",
+      "icon": "Search",
+      "endpoint": "/api/v1/sessions/instrument",
+      "inputs": [
+        {"name": "symbol", "label": "Instrument", "default": "USDJPY", "placeholder": "USDJPY, gold, US30, BTCUSD"}
+      ],
+      "submit": "Measure",
+      "rows": "sessions_table",
+      "lead": "{symbol} · usually busiest: {known.usually_busiest}",
+      "footer": "Now: {now.label}",
+      "empty": "Not enough history for that instrument.",
+      "columns": [
+        {"key": "session", "label": "Session"},
+        {"key": "activity", "label": "Activity", "format": "number", "digits": 2},
+        {"key": "share_of_movement_pct", "label": "Share of its day %", "format": "number", "digits": 1},
+        {"key": "avg_range", "label": "Usual range"},
+        {"key": "avg_range_in_normal_hours", "label": "Range in normal hours", "format": "number", "digits": 1},
+        {"key": "directional_pct", "label": "Trends %"},
+        {"key": "up_pct", "label": "Closes up %"},
+        {"key": "busier_than_usual_pct", "label": "Busier than average %", "muted": true},
+        {"key": "sessions_measured", "label": "Sessions measured", "muted": true}
+      ]
+    },
+    {
+      "id": "known",
+      "type": "table",
+      "title": "What is known about an instrument",
+      "sub": "The rules every trader knows, for any name: no bars needed. The measured profile above is the proof.",
+      "icon": "BookOpen",
+      "endpoint": "/api/v1/sessions/known",
+      "inputs": [
+        {"name": "symbol", "label": "Instrument", "default": "XAUUSD", "placeholder": "XAUUSD, GBPJPY, JP225"}
+      ],
+      "submit": "Look up",
+      "rows": "rows",
+      "lead": "{symbol} · {class}",
+      "columns": [
+        {"key": "what", "label": "", "muted": true},
+        {"key": "detail", "label": "Detail"}
+      ]
+    }
+  ]
+}

@@ -272,6 +272,30 @@ def _record_by_class(ctx) -> dict:
     return {"tried": out, "never_tried": [c for c in allowed if c not in out]}
 
 
+MISAIMED_RATIO = 1.3
+
+
+def _misaimed(ctx) -> list:
+    """Running goals that hold nothing and are aimed at a class clearly quieter than another now:
+    [(goal, its class, its busiest, (other class, other's busiest))]. Crypto Scalp 21 sat flat on
+    BTC and ETH waiting for breakouts while USDJPY ran at 1.8 of its normal; the desk itself said
+    FX was better, then waited for an hour because "the goals it may run are all running"."""
+    busiest = (ctx.get("movement") or {}).get("busiest_by_class") or {}
+    out = []
+    for g in ctx.get("running") or []:
+        if g.get("status") not in ("live", "thinking") or (g.get("health") or {}).get("open_trades_and_orders"):
+            continue
+        aimed = (ctx.get("aims_running") or {}).get(str(g["id"])) or []
+        if len(aimed) != 1 or aimed[0] not in busiest:
+            continue
+        mine = busiest[aimed[0]]
+        best = max(((k, v) for k, v in busiest.items() if k != aimed[0]),
+                   key=lambda kv: kv[1]["activity_vs_normal"], default=None)
+        if best and best[1]["activity_vs_normal"] >= max(1.0, MISAIMED_RATIO * float(mine["activity_vs_normal"] or 0)):
+            out.append((g, aimed[0], mine, best))
+    return out
+
+
 def _names_instruments(text) -> bool:
     import re
     import autopilot_hunt as hunt
@@ -643,7 +667,9 @@ Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, week
 
 `markets.movement` measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. It is the evidence for "where is the movement". Your record only shows what you chose to try: if past goals all traded one class, that says nothing about the classes never tried, so never pick a class because earlier goals traded it. Aim each goal where the movement is now, and in `why` compare the focus with the busiest instruments of the other classes. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Compare classes only with the numbers measured against each instrument's own normal (`activity_vs_normal`, `move_4h`, `move_24h`, `busiest_by_class`); percent moves favour coins, which always move more. `record_by_class` shows what has been tried: winning in the only class ever tried is not evidence against the others, and a goal that ended with no trade found nothing where it was aimed, which counts against that focus. The client's `style` is how long trades last, not where: every class can be scalped, and liquid currency pairs, gold and indices in their sessions are the usual scalping markets. `your_recent_decisions` are your own earlier words, not evidence: a goal is never aimed somewhere because the last one was. Title each goal by its own focus, never a numbered series.
 
-Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision.
+`markets.session`, when present, is the Trading Sessions read: the session on now, which of your instruments usually move in it (measured over past weeks against their own normal hour) and which are moving more or less than they usually do by this point in the session. Aim goals where this session's movers are. A market quiet in a session where it is usually quiet is normal; one quiet in a session where it is usually busy is not moving properly.
+
+Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision in this same reply. If an answer says another market or another approach is better now, act on it now. With no room for another goal, that means ending a running goal that holds nothing (stop_goal, close_positions false) and creating the right one in the same reply; a goal holding trades may be left to finish them. Saying something else is better and then waiting is never the answer.
 
 Plain sentences, no padding, no em dashes.
 
@@ -681,6 +707,12 @@ def _questions(row, ctx) -> list:
                        f"now? Past wins only show what was tried, and the client's style says how long trades "
                        f"last, not where: every class can be scalped. If the next goal is {cls} again, name the "
                        f"number that puts it ahead of these.")
+    for g, cls, mine, (ocls, other) in _misaimed(ctx):
+        asked.append(f"\"{g['title']}\" holds nothing and is aimed at {cls}, where the busiest is {mine['symbol']} "
+                     f"at {mine['activity_vs_normal']} of its normal, while {other['symbol']} ({ocls}) is at "
+                     f"{other['activity_vs_normal']}. Ending it costs nothing because it holds nothing. In this same "
+                     f"reply, stop it (stop_goal, close_positions false) and create the next goal where the movement "
+                     f"is, or name the number that makes {cls} the better bet right now.")
     obj = str(st.get("objective") or "")
     if obj and _names_instruments(obj):
         asked.append(f"The account's objective names instruments (\"{obj[:120]}\"). An objective is about "
@@ -701,6 +733,7 @@ def _questions(row, ctx) -> list:
                          f"(stop_goal) so a fresh goal can work? If you keep it, say exactly what will make it trade.")
     if ctx["just_finished"]:
         asked.append("A goal just ended. What did it achieve, why, and what should the next goal be?")
+    full = ctx["room"] == 0 and any(g.get("status") in ("live", "thinking") for g in ctx.get("running") or [])
     losses = 0
     for g in ctx["finished"]:
         if g["realised"] < 0:
@@ -716,7 +749,12 @@ def _questions(row, ctx) -> list:
     if time.time() - last >= float(s["questions_every_h"]) * 3600:
         i = int(st.get("question_i") or 0)
         for k in range(2):
-            asked.append(QUESTIONS[(i + k) % len(QUESTIONS)][1])
+            q = QUESTIONS[(i + k) % len(QUESTIONS)][1]
+            # "The next one" with no room for one invited an answer nothing could follow.
+            if full and "next" in q:
+                q += (" There is no room for another goal now: if your answer means the goal running now is aimed "
+                      "wrong, end it and start the right one in this same reply.")
+            asked.append(q)
         save_state(row["id"], {"question_i": (i + 2) % len(QUESTIONS), "questions_at": time.time()})
     return list(dict.fromkeys(asked))[:4]
 
@@ -785,7 +823,9 @@ def _board(row, ctx) -> dict:
         "may_start_a_goal": ctx["gov"]["may_start"] and ctx["room"] > 0,
         "why_not": ctx["gov"].get("why_not") or (None if ctx["room"] > 0 else "the goals it may run are all running"),
         "running_goals": [{k: g[k] for k in ("id", "title", "status", "realised", "target", "doing")}
-                          | {"ends": str(g["ends"])[:16], **(g.get("health") or {})} for g in ctx["running"]],
+                          | {"ends": str(g["ends"])[:16],
+                             "aimed_at": (ctx.get("aims_running") or {}).get(str(g["id"])) or "not recorded",
+                             **(g.get("health") or {})} for g in ctx["running"]],
         # No titles: "Crypto Scalp 13..20" read as a series to carry on.
         "finished_goals": [{k: g[k] for k in ("outcome", "realised")}
                            | {"aimed_at": (ctx.get("aims") or {}).get(str(g["id"])) or "not recorded",
@@ -798,7 +838,8 @@ def _board(row, ctx) -> dict:
                     "tradable_now": _tradable_now(ctx), "note": hours.get("note"), "sessions": sessions,
                     "instruments": {"on_this_account_by_class": (ctx.get("instruments") or {}).get("by_class"),
                                     "not_on_this_broker": (ctx.get("instruments") or {}).get("not_on_this_broker")},
-                    "movement": ctx.get("movement")},
+                    "movement": ctx.get("movement"),
+                    **({"session": ctx["session"]} if ctx.get("session") else {})},
         "high_impact_next_6h": events,
         "your_recent_decisions": recent,
         "questions": ctx["questions"],
@@ -846,9 +887,9 @@ def _act(row, ctx, out):
     created = 0
     waited = False
     mine = {g["id"] for g in ctx["running"]}
-    for a in (out.get("actions") or [])[:4]:
-        if not isinstance(a, dict):
-            continue
+    acts = [a for a in (out.get("actions") or [])[:4] if isinstance(a, dict)]
+    acts.sort(key=lambda a: 0 if a.get("type") == "stop_goal" else 1)
+    for a in acts:
         kind = a.get("type")
         if kind == "create_goal":
             # Counted again from the database right before starting: the client's "up to N at once"
@@ -890,7 +931,8 @@ def _act(row, ctx, out):
     # when it becomes a habit. Waiting on a stalled goal is the same trap as waiting with none.
     stalled = [g for g in ctx.get("stalled") or [] if g["id"] in mine]
     empty = room > 0 and not ctx["running"]
-    idle_wait = waited and not created and (empty or bool(stalled))
+    wrong = [g for g in ctx.get("misaimed_ids") or [] if g in mine]
+    idle_wait = waited and not created and (empty or bool(stalled) or bool(wrong))
     n = int(row["state"].get("idle_waits") or 0) + 1 if idle_wait else 0
     save_state(cid, {"idle_waits": n})
     if idle_wait and n == STUCK_AFTER:
@@ -1085,8 +1127,21 @@ def _cycle(cid, force):
         ctx["traded"] = {}
     try:
         ctx["aims"] = _aims([g["id"] for g in finished[:10]])
+        ctx["aims_running"] = _aims([g["id"] for g in running])
     except Exception:
-        ctx["aims"] = {}
+        ctx["aims"], ctx["aims_running"] = {}, {}
+    # The session, read from the Trading Sessions module when it is installed: it does the work
+    # (which session, what usually moves in it, what is moving as usual now); this only asks.
+    ctx["session"] = None
+    try:
+        import registry
+        prov = registry.get("sessions")
+        if prov:
+            ctx["session"] = prov.desk_brief(user_id, s["account"], [
+                sym for syms in ((ctx.get("instruments") or {}).get("by_class") or {}).values() for sym in syms or []])
+    except Exception as e:
+        print(f"[continuum] could not read the session on {s['account']}: {e!r}"[:300], flush=True)
+    ctx["misaimed_ids"] = [g["id"] for g, *_r in _misaimed(ctx)]
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
         log(cid, "question", q)

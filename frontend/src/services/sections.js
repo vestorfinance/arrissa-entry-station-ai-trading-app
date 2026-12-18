@@ -4,7 +4,7 @@ import {
   CandlestickChart, Calculator, Code2, Landmark, Gauge, Newspaper, Percent, Megaphone,
   ShieldAlert, Radar, Send, Image as ImageIcon, Images, Search, Plus, Activity, MessageSquare,
   MessagesSquare, Building2, Network, Infinity as InfinityIcon, ScrollText, TriangleAlert,
-  KeyRound, Award,
+  KeyRound, Award, Clock,
 } from 'lucide-react'
 
 // Every part of the app wears one of Hexapus's six arm colours: the same arm the
@@ -102,6 +102,6 @@ const MODULE_ICONS = {
   CalendarClock, Landmark, Gauge, Newspaper, CandlestickChart, Percent, Megaphone, ShieldAlert,
   Calculator, Bot, Timer, Brain, Radar, Puzzle, Send, Image: ImageIcon, Images, Plug, BookOpen, Boxes,
   Search, Plus, ShieldCheck, Wallet, Activity, MessageSquare, MessagesSquare, Building2,
-  KeyRound,
+  KeyRound, Clock,
 }
 export const moduleIcon = (name, fallback = Puzzle) => MODULE_ICONS[name] || fallback

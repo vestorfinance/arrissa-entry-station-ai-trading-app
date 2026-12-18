@@ -150,6 +150,57 @@ class OneClassOverAndOver(unittest.TestCase):
         self.assertFalse(continuum._names_instruments("Grow the account 1% a day with small drawdowns on M5"))
 
 
+class AnswersAreActedOn(unittest.TestCase):
+    """09:13: "the next goal could consider FX like USDJPY", then an hour of waiting, because the one
+    goal it may run was a flat crypto goal and "the goals it may run are all running"."""
+
+    def ctx(self, holds=0, fx=1.8, status="live"):
+        g = {"id": "g21", "title": "Crypto Scalp 21", "status": status,
+             "health": {"open_trades_and_orders": holds}}
+        return {"room": 0, "running": [g], "just_finished": False, "finished": [], "traded": {},
+                "aims_running": {"g21": ["crypto"]}, "idle_min": None, "market_open": True,
+                "stalled": [], "gov": {"drawdown_pct": 0},
+                "movement": {"busiest_by_class": {
+                    "fx": {"symbol": "USDJPYm", "activity_vs_normal": fx, "move_4h": 0.5},
+                    "crypto": {"symbol": "XRPUSDm", "activity_vs_normal": 0.71, "move_4h": -0.7}}}}
+
+    def row(self, rotate=False):
+        return {"id": "d", "state": {"questions_at": 0 if rotate else 9e12, "question_i": 9},
+                "settings": {"questions_every_h": 1, "drawdown_pct": 10}}
+
+    def test_a_flat_goal_in_the_quiet_market_is_put_to_it(self):
+        q = continuum._questions(self.row(), self.ctx())
+        self.assertTrue(q[0].startswith('"Crypto Scalp 21" holds nothing and is aimed at crypto'), q)
+        self.assertIn("USDJPYm (fx) is at 1.8", q[0])
+        self.assertIn("stop it (stop_goal, close_positions false)", q[0])
+
+    def test_not_when_it_holds_a_trade_or_the_gap_is_small(self):
+        self.assertEqual(continuum._misaimed(self.ctx(holds=1)), [])
+        self.assertEqual(continuum._misaimed(self.ctx(fx=0.85)), [])
+        self.assertEqual(continuum._misaimed(self.ctx(status="proposed")), [])
+
+    def test_a_next_goal_question_with_no_room_says_what_to_do(self):
+        with mock.patch.object(continuum, "save_state"):
+            q = continuum._questions(self.row(rotate=True), self.ctx(fx=0.9))
+        focus = [x for x in q if x.startswith("Are goals spread too thin")]
+        self.assertTrue(focus and "end it and start the right one in this same reply" in focus[0], q)
+
+    def test_stop_comes_before_start_whatever_the_order(self):
+        done = []
+        row = {"id": "d", "user_id": "u", "state": {}, "settings": {"max_goals": 1, "objective_mode": "own"}}
+        ctx = dict(self.ctx(), gov={"may_start": True}, misaimed_ids=["g21"])
+        out = {"actions": [{"type": "create_goal", "focus": "USDJPY", "title": "Tokyo FX scalp"},
+                           {"type": "stop_goal", "goal_id": "g21"}], "next_check_minutes": 10}
+        with mock.patch.object(continuum, "_stop_goal", side_effect=lambda *a, **k: done.append("stop")), \
+                mock.patch.object(continuum, "_make_goal",
+                                  side_effect=lambda *a, **k: done.append("start") or {"goal_id": "g22", "started": True}), \
+                mock.patch.object(continuum, "_goals", return_value=[]), \
+                mock.patch.object(continuum, "log"), mock.patch.object(continuum, "save_state"), \
+                mock.patch.object(continuum, "_tell"):
+            continuum._act(row, ctx, out)
+        self.assertEqual(done, ["stop", "start"])
+
+
 class GoalEnds(unittest.TestCase):
 
     def row(self, **kw):
