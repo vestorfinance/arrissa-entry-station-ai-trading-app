@@ -84,7 +84,8 @@ class Movement(unittest.TestCase):
     def test_the_model_is_told_a_record_is_not_evidence(self):
         s = continuum.SYSTEM
         self.assertIn("markets.movement", s)
-        self.assertIn("never pick a class because earlier goals traded it", s)
+        self.assertIn("a class never tried has no record, which is neither for nor against it", s)
+        self.assertIn("`your_recent_decisions` are your own earlier words, not evidence", s)
         self.assertIn("never about particular instruments", s)
         self.assertNotIn("—", s)
 
@@ -142,9 +143,9 @@ class OneClassOverAndOver(unittest.TestCase):
                "settings": {"questions_every_h": 1, "drawdown_pct": 10}}
         q = continuum._questions(row, ctx)
         self.assertTrue(q[0].startswith("The last 4 goals were all crypto"), q)
-        self.assertIn("EURGBP (fx, activity 2.7", q[0])
-        self.assertIn("The busiest crypto now: ETHUSD (activity 2.2", q[0])
-        self.assertIn("every class can be scalped", q[0])
+        self.assertIn("fx EURGBP: last 4h 2.7 of its own normal", q[0])
+        self.assertIn("crypto ETHUSD: last 4h 2.2 of its own normal", q[0])
+        self.assertIn("Either can be right", q[0])
 
     def test_an_objective_naming_instruments_is_put_back(self):
         self.assertTrue(continuum._names_instruments("Generate consistent profits by scalping BTCUSD and ETHUSD"))
@@ -170,10 +171,11 @@ class AnswersAreActedOn(unittest.TestCase):
                 "settings": {"questions_every_h": 1, "drawdown_pct": 10}}
 
     def test_a_flat_goal_in_the_quiet_market_is_put_to_it(self):
-        q = continuum._questions(self.row(), self.ctx())
-        self.assertTrue(q[0].startswith('"Crypto Scalp 21" holds nothing and is aimed at crypto'), q)
-        self.assertIn("USDJPYm (fx) is at 1.8", q[0])
-        self.assertIn("stop it (stop_goal, close_positions false)", q[0])
+        with mock.patch.object(continuum, "save_state"):
+            q = continuum._questions(self.row(), self.ctx())
+        self.assertTrue(q[0].startswith('"Crypto Scalp 21" holds nothing so far and is aimed at crypto'), q)
+        self.assertIn("fx USDJPYm: last 4h 1.8 of its own normal", q[0])
+        self.assertIn("keeping it is as valid", q[0])
 
     def test_not_when_it_holds_a_trade_or_the_gap_is_small(self):
         self.assertEqual(continuum._misaimed(self.ctx(holds=1)), [])
@@ -225,21 +227,44 @@ class ChoosesByTheHoursAhead(unittest.TestCase):
     def row(self):
         return {"id": "d", "state": {"questions_at": 9e12}, "settings": {"questions_every_h": 1, "drawdown_pct": 10}}
 
-    def test_the_hours_ahead_decide_not_the_hours_gone(self):
+    def test_the_hours_ahead_are_what_it_is_shown(self):
         got = continuum._misaimed(self.ctx())
         self.assertEqual([(g["id"], cls, other[0]) for g, cls, _m, other in got], [("g1", "fx", "crypto")])
-        q = continuum._questions(self.row(), self.ctx())
-        self.assertIn("expects 0.62 of its normal over the next 6h", q[0])
-        self.assertIn("fading", q[0])
+        with mock.patch.object(continuum, "save_state") as saved:
+            q = continuum._questions(self.row(), self.ctx())
+        self.assertIn("fx USDJPYm: usually 0.7 of its own average hour over the next 6h, fading", q[0])
+        self.assertNotIn("last 4h", q[0])
+        saved.assert_called_once_with("d", {"aim_asked": ["g1"]})
+
+    def test_asked_once_per_goal(self):
+        row = self.row()
+        row["state"]["aim_asked"] = ["g1"]
+        with mock.patch.object(continuum, "save_state"):
+            q = continuum._questions(row, self.ctx())
+        self.assertFalse([x for x in q if "holds nothing so far" in x], q)
 
     def test_a_goal_it_just_started_is_left_to_work(self):
         self.assertEqual(continuum._misaimed(self.ctx(made=datetime.now(timezone.utc) - timedelta(minutes=5))), [])
 
-    def test_choosing_lists_every_class_by_the_hours_ahead(self):
-        q = continuum._questions(self.row(), self.ctx(room=1))
-        pick = [x for x in q if x.startswith("Where should the next goal aim?")]
-        self.assertTrue(pick, q)
-        self.assertLess(pick[0].index("BTCUSDm"), pick[0].index("USDJPYm"))
+    def test_choosing_lists_every_class_in_one_order_whatever_the_numbers(self):
+        """Ranked best-first, the list read as an order to follow."""
+        orders = []
+        for fx in (0.3, 3.0):
+            ctx = self.ctx(room=1)
+            ctx["session"]["best_ahead_by_class"]["fx"]["expected_ahead"] = fx
+            q = continuum._questions(self.row(), ctx)
+            pick = [x for x in q if x.startswith("Choosing the next goal.")]
+            self.assertTrue(pick, q)
+            self.assertIn("Where do you aim it, and what decided it?", pick[0])
+            orders.append(pick[0].index("BTCUSDm") < pick[0].index("USDJPYm"))
+        self.assertEqual(orders, [True, True])
+
+    def test_the_prompt_informs_and_does_not_steer(self):
+        for steer in ("scalping markets", "Choose by", "Aim each goal", "is not the default", "Aim it where",
+                      "never pick a class"):
+            self.assertNotIn(steer, continuum.SYSTEM)
+        self.assertIn("none is preferred", continuum.SYSTEM)
+        self.assertIn("do not rank classes against each other on their own", continuum.SYSTEM)
 
     def test_an_end_already_replaced_does_not_ask_for_a_next_goal(self):
         q = continuum._questions(self.row(), self.ctx(just=True, made=datetime.now(timezone.utc)))

@@ -300,14 +300,13 @@ def _class_board(ctx):
     if ahead:
         h = sess.get("hours_ahead") or 4
         return {k: {"symbol": v["symbol"], "score": float(v["expected_ahead"] or 0),
-                    "says": (f"{v['symbol']} ({k}) expects {v['expected_ahead']} of its normal over the next {h}h "
-                             f"(usually {v['usual_ahead']} in these hours"
-                             + (f", today {v['today']}x its usual for the same hours" if v.get("today") else "")
-                             + f", {v['trend']})")}
+                    "says": (f"{k} {v['symbol']}: usually {v['usual_ahead']} of its own average hour over the next "
+                             f"{h}h, {v['trend']}"
+                             + (f", today {v['today']}x its usual for these hours" if v.get("today") else ""))}
                 for k, v in ahead.items()}
     busiest = (ctx.get("movement") or {}).get("busiest_by_class") or {}
     return {k: {"symbol": v["symbol"], "score": float(v["activity_vs_normal"] or 0),
-                "says": f"{v['symbol']} ({k}, activity {v['activity_vs_normal']}, 4h move {v['move_4h']})",
+                "says": f"{k} {v['symbol']}: last 4h {v['activity_vs_normal']} of its own normal, moved {v['move_4h']}",
                 "raw": v}
             for k, v in busiest.items()}
 
@@ -716,13 +715,13 @@ The client may limit when you work (`working_time`); you are only asked inside i
 
 Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, weekends included. Tokyo, London and New York are FX sessions; crypto does not wait for them. `markets.tradable_now` says what the client allows that trades right now. When FX is shut and crypto is allowed, the market is open for crypto: that narrows what the next goal trades (give it a crypto focus), it is not a reason to wait. Waiting for FX or a session to open while crypto is allowed and there is room is idling, unless something specific about crypto right now says stay out, and then name it.
 
-`markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Choose each goal's focus from the evidence across all of them; currency pairs are not the default, and a goal given 'all' screens every class it may trade. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` why this focus and not the others.
+`markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Every class is open to you and none is preferred: choose each goal's focus from the evidence, and a goal given 'all' screens every class it may trade. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` what decided this focus.
 
-`markets.movement`, shown only when the Trading Sessions read is missing, measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. Your record only shows what you chose to try: if past goals all traded one class, that says nothing about the classes never tried, so never pick a class because earlier goals traded it. Aim each goal where the movement will be over its hours, and in `why` compare the focus with the best of the other classes. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Compare classes only with the numbers measured against each instrument's own normal (`expected_ahead` and `best_ahead_by_class`, or without them `activity_vs_normal`, `move_4h`, `busiest_by_class`); percent moves favour coins, which always move more. `record_by_class` shows what has been tried: winning in the only class ever tried is not evidence against the others, and a goal that ended with no trade found nothing where it was aimed, which counts against that focus. The client's `style` is how long trades last, not where: every class can be scalped, and liquid currency pairs, gold and indices in their sessions are the usual scalping markets. `your_recent_decisions` are your own earlier words, not evidence: a goal is never aimed somewhere because the last one was. Title each goal by its own focus, never a numbered series.
+`markets.movement`, shown only when the Trading Sessions read is missing, measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Percent moves are not comparable across classes (coins always move more in percent), so the numbers given are each against the instrument's own normal. `record_by_class` shows what has been tried and how it went: a class never tried has no record, which is neither for nor against it, and a goal that ended with no trade found nothing to trade where it was aimed. The client's `style` is how long trades last; it does not pick the market. `your_recent_decisions` are your own earlier words, not evidence. Title each goal by its own focus, never a numbered series.
 
-`markets.session`, when present, is the Trading Sessions read, and it is the evidence for where to aim. For every instrument you may trade it says what the goal's next hours (`hours_ahead`) usually bring from now, by hour of day and weekday, measured over past weeks against its own normal hour (`usual_ahead`, with `next_hours` hour by hour and `trend`), how it is running today against its usual for the same hours (`today_vs_usual_same_hours`), and the two together (`expected_ahead`, ranked; `best_ahead_by_class`). Choose by `expected_ahead`, not by what a market did in the hours just gone: one leaving its busy hours quietens, one heading into them picks up. `so_far_vs_usual` and `move_so_far` are what the session has shown so far. A market quiet in hours where it is usually quiet is normal; one quiet where it is usually busy is not moving properly.
+`markets.session`, when present, is the Trading Sessions read. For every instrument you may trade it gives what its next hours (`hours_ahead`, the goal's time) usually bring from now, by hour of day and weekday, against that instrument's own average hour (`usual_ahead`, `next_hours` hour by hour, `trend`), how it is running today against its usual for the same hours (`today_vs_usual_same_hours`), the two together (`expected_ahead`), and what the session has shown so far (`so_far_vs_usual`, `move_so_far`). These say whether each instrument is in its own active time and how today compares with its usual; they do not say which market is the better trade. An instrument that moves much the same every hour, like crypto, sits near 1.0 by construction, while one with quiet nights, like currency pairs or indices, reads above 1 in its busy hours and below in its quiet ones, so these numbers do not rank classes against each other on their own. Weigh them with everything else you have: the reads, news, levels, the record, the time left.
 
-Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision in this same reply. If an answer says another market or another approach is better now, act on it now. With no room for another goal, that means ending a running goal that holds nothing (stop_goal, close_positions false) and creating the right one in the same reply; a goal holding trades may be left to finish them. Saying something else is better and then waiting is never the answer.
+Answer every question in `questions` honestly and briefly, in the client's interest. The questions are not hints: no answer is expected, and keeping a choice is as valid as changing it. Your decision follows from your answers in this same reply: if you conclude a running goal is aimed wrong, end it (stop_goal, close_positions false) and create the one you would rather run, with no room otherwise; if you conclude it is right, keep it. A goal holding trades may be left to finish them. Concluding that something else is better and then waiting is not consistent.
 
 Plain sentences, no padding, no em dashes.
 
@@ -750,48 +749,34 @@ def _questions(row, ctx) -> list:
     cls, n = _streak(ctx["finished"], ctx.get("traded") or {}, ctx.get("aims"))
     board = _class_board(ctx)
     ahead = bool((ctx.get("session") or {}).get("best_ahead_by_class"))
+    # Facts and open questions, never a direction: every class is listed, in a fixed order, and it
+    # decides. The questions once said "aim it where the most is expected" and the prompt called
+    # currency pairs "the usual scalping markets": it then chose FX every time, on wording, not
+    # judgement (owner, 18 Dec: "I want intelligence, no commands").
+    listed = "; ".join(board[k]["says"] for k in sorted(board))
     if deciding and cls and n >= STREAK_ASK:
-        others = [v["says"] for k, v in board.items() if k != cls]
-        mine = board.get(cls)
         dry = ((_record_by_class(ctx)["tried"]).get(cls) or {}).get("ended_with_no_trade") or 0
-        if ahead:
-            lead = (f"The best {cls} for the goal's hours: {mine['says']}. " if mine else "")
-            lead += f"Outside {cls}: {'; '.join(others)}. " if others else ""
-            ask = (f"Over the hours the next goal will trade, is {cls} really where the movement will be? ")
-        else:
-            raw = (mine or {}).get("raw") or {}
-            lead = (f"The busiest {cls} now: {mine['symbol']} (activity {raw.get('activity_vs_normal')}, 4h move "
-                    f"{raw.get('move_4h')}). " if mine else "")
-            lead += f"The busiest outside {cls}: {'; '.join(others)}. " if others else ""
-            ask = f"Measured against each instrument's own normal, is {cls} really where the movement is now? "
-        asked.append(f"The last {n} goals were all {cls}, and nothing else has been tried"
+        asked.append(f"The last {n} goals were all {cls}"
                      + (f"; {dry} of the recent ones ended with no trade at all" if dry else "") + ". "
-                     + lead + ask
-                     + f"Past wins only show what was tried, and the client's style says how long trades "
-                       f"last, not where: every class can be scalped. If the next goal is {cls} again, name the "
-                       f"number that puts it ahead of these.")
-    elif deciding and ctx["room"] > 0 and ahead and len(board) > 1:
-        # Choose right the first time, on what the goal's hours usually bring from now, not on the
-        # hours just gone: the goal it starts should be the one it would not want to stop later.
-        ranked = sorted(board.values(), key=lambda v: v["score"], reverse=True)
+                     + (f"Each class now: {listed}. " if listed else "")
+                     + f"Is {cls} the choice again on what you see now, or a habit? Either can be right; say which.")
+    elif deciding and ahead and len(board) > 1:
         h = (ctx.get("session") or {}).get("hours_ahead") or 4
-        asked.append(f"Where should the next goal aim? Over its next {h} hours, by each instrument's usual "
-                     f"behaviour in those hours and how it is running today: " + "; ".join(v["says"] for v in ranked)
-                     + ". Aim it where the most is expected, unless you name what outweighs that (a release "
-                       "due, a level about to break). What a market did in the hours just gone is not where it "
-                       "is going.")
+        asked.append(f"Choosing the next goal. Each class, over its next {h} hours: {listed}. "
+                     f"Where do you aim it, and what decided it?")
+    seen = set(st.get("aim_asked") or [])
     for g, cls, mine, (ocls, other) in _misaimed(ctx):
-        if ahead:
-            asked.append(f"\"{g['title']}\" holds nothing and is aimed at {cls}: {mine['says']}, while "
-                         f"{other['says']}. Ending it costs nothing because it holds nothing. In this same reply, "
-                         f"stop it (stop_goal, close_positions false) and create the next goal where the movement "
-                         f"is expected, or name the number that makes {cls} the better bet for the hours ahead.")
-            continue
-        asked.append(f"\"{g['title']}\" holds nothing and is aimed at {cls}, where the busiest is {mine['symbol']} "
-                     f"at {mine['raw']['activity_vs_normal']} of its normal, while {other['symbol']} ({ocls}) is at "
-                     f"{other['raw']['activity_vs_normal']}. Ending it costs nothing because it holds nothing. In this "
-                     f"same reply, stop it (stop_goal, close_positions false) and create the next goal where the "
-                     f"movement is, or name the number that makes {cls} the better bet right now.")
+        if str(g["id"]) in seen:
+            continue                       # asked once per goal: its answer stands until something changes
+        seen.add(str(g["id"]))
+        asked.append(f"\"{g['title']}\" holds nothing so far and is aimed at {cls}: {mine['says']}. Elsewhere: "
+                     f"{other['says']}. Is it still where you want it? Ending it costs nothing while it holds "
+                     f"nothing, and keeping it is as valid if your read says so.")
+    if seen != set(st.get("aim_asked") or []):
+        try:
+            save_state(row["id"], {"aim_asked": sorted(seen)[-30:]})
+        except Exception:
+            pass
     obj = str(st.get("objective") or "")
     if obj and _names_instruments(obj):
         asked.append(f"The account's objective names instruments (\"{obj[:120]}\"). An objective is about "
@@ -1024,8 +1009,7 @@ def _act(row, ctx, out):
     # when it becomes a habit. Waiting on a stalled goal is the same trap as waiting with none.
     stalled = [g for g in ctx.get("stalled") or [] if g["id"] in mine]
     empty = room > 0 and not ctx["running"]
-    wrong = [g for g in ctx.get("misaimed_ids") or [] if g in mine]
-    idle_wait = waited and not created and (empty or bool(stalled) or bool(wrong))
+    idle_wait = waited and not created and (empty or bool(stalled))
     n = int(row["state"].get("idle_waits") or 0) + 1 if idle_wait else 0
     save_state(cid, {"idle_waits": n})
     if idle_wait and n == STUCK_AFTER:
@@ -1238,7 +1222,6 @@ def _cycle(cid, force):
         ctx["aims_running"] = _aims([g["id"] for g in running])
     except Exception:
         ctx["aims"], ctx["aims_running"] = {}, {}
-    ctx["misaimed_ids"] = [g["id"] for g, *_r in _misaimed(ctx)]
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
         log(cid, "question", q)

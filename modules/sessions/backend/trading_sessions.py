@@ -196,9 +196,10 @@ READ = ("Every number is against this instrument's OWN normal hour, so instrumen
         "(usual_ahead, against its average hour; 0 while its market is shut), today_vs_usual_same_hours "
         "(its last closed hours against what those same hours usually bring), and expected_ahead (the "
         "usual moved halfway by today's pace). next_hours is the hour-by-hour shape; trend says whether "
-        "it is heading into busier or quieter hours. Choose by the hours ahead, not by what it just did: "
-        "a market leaving its busy hours quietens. Measured on hourly bars over the past `days`; times "
-        "are UTC.")
+        "it is heading into busier or quieter hours. These describe each instrument against itself: one "
+        "that moves alike every hour (crypto) sits near 1 by construction, one with quiet nights (currency "
+        "pairs, indices) reads high in its busy hours, so they do not rank classes against each other on "
+        "their own. Measured on hourly bars over the past `days`; times are UTC.")
 
 
 def clock(at=None):
@@ -366,9 +367,12 @@ def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS, hours=None):
         return hit["out"]
     got = instruments(user_id, list(names) or None, "now", account, days, budget=25, hours=hours)
     clk = E.clock()
-    rows = sorted(got["rows"], key=lambda r: (r.get("ahead") or {}).get("expected_ahead", -1), reverse=True)
+    # By class, then within a class by its hours ahead: no cross-class ranking, which would read as
+    # an order to follow (currency pairs top every daytime list by how the number is built).
+    rows = sorted(got["rows"], key=lambda r: (str(r["class"] or "~"),
+                                              -((r.get("ahead") or {}).get("expected_ahead") or -1)))
     best = {}
-    for r in rows:                     # ranked: the first of each class has the most ahead of it
+    for r in rows:                     # the first of each class has the most ahead of it in that class
         a = r.get("ahead")
         if a and r["class"] and r["class"] not in best:
             best[r["class"]] = {"symbol": r["symbol"], "expected_ahead": a["expected_ahead"],
@@ -382,7 +386,6 @@ def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS, hours=None):
                          if c["kind"] in ("release", "fix", "rollover")][:5],
            "hours_ahead": hours,
            "best_ahead_by_class": best,
-           "most_ahead": got["most_ahead"],
            "moving_more_than_usual_now": got["moving_now"],
            "quieter_than_usual_now": got["quiet_now"],
            "columns": ["symbol", "class", "expected_ahead", "usual_ahead", "today_vs_usual_same_hours", "trend",
@@ -392,14 +395,15 @@ def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS, hours=None):
                      (r.get("ahead") or {}).get("trend"), (r.get("ahead") or {}).get("next_hours"),
                      r["so_far_vs_usual"], r["move_so_far_in_normal_hours"]] for r in rows],
            "still_measuring": len(got["still_measuring"]),
-           "read": f"From the Trading Sessions module, ranked by the next {hours} hours. Every number is against the "
-                   "instrument's OWN average hour, so classes compare fairly. usual_ahead: what its next hours usually "
-                   "bring from now, by hour of day and weekday (0 while its market is shut). today_vs_usual_same_hours: "
-                   "its last closed hours against what those same hours usually bring (1.0 = an ordinary day for "
-                   "it). expected_ahead: the usual moved halfway by today's pace, the number to choose by. "
-                   "next_hours: hour by hour from now; trend: heading into busier or quieter hours. so_far_vs_usual "
-                   "and move_so_far: the session so far, what it is showing. What an instrument did in the hours "
-                   "just gone is not where it is going: a market leaving its busy hours quietens."}
+           "read": f"From the Trading Sessions module, over the next {hours} hours, by class. Every number is "
+                   "against the instrument's OWN average hour. usual_ahead: what its next hours usually bring from "
+                   "now, by hour of day and weekday (0 while its market is shut). today_vs_usual_same_hours: its last "
+                   "closed hours against what those same hours usually bring (1.0 = an ordinary day for it). "
+                   "expected_ahead: the usual moved halfway by today's pace. next_hours: hour by hour from now; "
+                   "trend: heading into busier or quieter hours. so_far_vs_usual and move_so_far: the session so "
+                   "far. These say whether each instrument is in its own active time, not which market is the "
+                   "better trade: one that moves alike every hour (crypto) sits near 1 by construction, one with "
+                   "quiet nights (currency pairs, indices) reads high in its busy hours and low in its quiet ones."}
     _brief[key] = {"at": time.time(), "out": out}
     return out
 

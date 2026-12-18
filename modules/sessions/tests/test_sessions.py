@@ -218,6 +218,8 @@ class Ranking(unittest.TestCase):
         self.assertEqual(len(b["rows"]), 2)
         self.assertIn("Trading Sessions", b["read"])
         self.assertEqual(b["hours_ahead"], 4)
+        self.assertNotIn("most_ahead", b)
+        self.assertIn("not which market is the better trade", b["read"])
         self.assertEqual(set(b["best_ahead_by_class"]), {"fx"})
         self.assertIn("expected_ahead", b["columns"])
         with mock.patch.object(ts, "_read", side_effect=self.fake_read), \
