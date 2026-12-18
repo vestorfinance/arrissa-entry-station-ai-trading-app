@@ -1820,15 +1820,19 @@ def execute_goal_tool(name, args, user_id, ctx) -> dict:
                 patch[k] = [patch[k]] if patch[k].strip() else []
         patch["view_at"] = _now().isoformat()
         _save_view(gid, patch)
-        if args.get("doing"):
-            journal(gid, "view", str(args["doing"])[:380],
-                    {k: args.get(k) for k in ("bias", "waiting_for", "passed") if args.get(k)})
+        got = None
         mins = _f(args.get("next_look_minutes"))
         if mins:
             got = next_review(goal, clock(goal), requested=mins * 60)
             with db.connect() as conn:
                 conn.execute("UPDATE goals SET next_review_at = %s WHERE id = %s", (got, gid))
                 conn.commit()
+        if args.get("doing"):
+            # The decision of the sitting, for its activity log: what it passed on and why, what it
+            # waits for, and when it looks again. "Sat down" alone read as stalled.
+            journal(gid, "view", str(args["doing"])[:380],
+                    {**{k: patch.get(k) for k in ("bias", "waiting_for", "passed") if patch.get(k)},
+                     **({"next_look_at": got.isoformat()} if got else {})})
         return {"ok": True}
 
     if name == "plan_wake":

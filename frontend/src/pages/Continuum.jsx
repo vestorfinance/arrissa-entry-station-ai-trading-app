@@ -226,6 +226,14 @@ export default function Continuum() {
             <div className="card-head"><Target size={18} strokeWidth={1.75} /><div><h2 className="card-title">Where it stands</h2>
               <p className="card-sub">{p.objective ? `Objective: ${p.objective}` : d.settings.objective_mode === 'user' ? 'Working to your objectives.' : 'It sets the objective on its next check.'}</p></div></div>
             <div className="card-body">
+              {/* What it decided last and why, so a quiet stretch reads as a choice it made,
+                  not as something stalled. */}
+              {(() => {
+                const last = (d.log || []).find((l) => l.kind === 'decision')
+                return last ? (
+                  <p className="ct-now"><span>Right now</span>{last.note} <small className="muted">{when(last.created_at)}</small></p>
+                ) : null
+              })()}
               <div className="ct-kpis">
                 <div><span>Since switched on</span><b className={p.since_on > 0 ? 'pnl-up' : p.since_on < 0 ? 'pnl-down' : ''}>{money(p.since_on)}</b></div>
                 <div><span>Today</span><b className={today > 0 ? 'pnl-up' : today < 0 ? 'pnl-down' : ''}>{money(today)}</b></div>
@@ -238,7 +246,8 @@ export default function Continuum() {
                 {(d.goals || []).slice(0, 8).map((g) => (
                   <Link key={g.id} to={`/goals/${g.id}`} className="ct-goal">
                     <span className={'pill ' + (RUNNING.includes(g.status) ? 'pill--ok' : 'pill--muted')}>{g.status}</span>
-                    <span className="ct-goal-name"><strong>{g.title}</strong>{g.trades && <small className="muted">Trades {g.trades}</small>}</span>
+                    <span className="ct-goal-name"><strong>{g.title}</strong>{g.trades && <small className="muted">Trades {g.trades}</small>}
+                      {RUNNING.includes(g.status) && g.doing && <small className="ct-goal-doing">{g.doing}</small>}</span>
                     <span className={g.realised > 0 ? 'pnl-up' : g.realised < 0 ? 'pnl-down' : 'muted'}>{money(g.realised)}</span>
                   </Link>
                 ))}

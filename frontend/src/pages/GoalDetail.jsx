@@ -48,7 +48,7 @@ const KIND = {
   noop: { label: 'quiet', tone: 'quiet' },
   glance: { label: 'quick look', tone: 'quiet' },
   assess: { label: 'sat down', tone: '' },
-  view: { label: 'thinking', tone: 'learn' },
+  view: { label: 'decided', tone: 'learn' },
   read: { label: 'read the market', tone: 'plan' },
   setup: { label: 'setup', tone: 'plan' },
   plan: { label: 'planned', tone: 'plan' },
@@ -208,7 +208,7 @@ export default function GoalDetail() {
         {page.key === 'positions' && <Positions d={g.desk || {}} />}
         {page.key === 'market' && <Market d={g.desk || {}} />}
         {page.key === 'plan' && <Plan g={g} id={id} onSaved={load} />}
-        {page.key === 'activity' && <Journal id={id} />}
+        {page.key === 'activity' && <Journal id={id} g={g} />}
         {page.key === 'lessons' && <Learned id={id} onChange={load} />}
         {ask && <GoalActivateModal ask={ask} onClose={() => setAsk(null)} onDone={() => { setAsk(null); load() }}
                                    onChanged={() => load()} />}
@@ -901,7 +901,69 @@ const GROUP = {
   postmortem: 'reviews', report: 'reviews',
 }
 
-function Journal({ id }) {
+// What a sitting did, said plainly. "Sat down" with a list of tools read as a goal that
+// had stalled: the log has to say what it decided, why, what it now waits for and when
+// it looks again.
+const TRADE_TOOLS = {
+  place_order: ['placed a trade', 'placed {n} trades'], pending_order: ['placed an order', 'placed {n} orders'],
+  close: ['closed a position', 'closed {n} positions'], modify_position: ['moved a stop or target', 'moved {n} stops or targets'],
+  cancel_orders: ['cancelled an order', 'cancelled {n} orders'],
+}
+const listOf = (v) => (Array.isArray(v) ? v : v ? [String(v)] : []).filter(Boolean)
+const clockTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+function outcomeOf(r, rows) {
+  const tools = r.detail?.tools || []
+  const did = Object.entries(TRADE_TOOLS).map(([t, [one, many]]) => {
+    const n = tools.filter((x) => x === t).length
+    return n === 0 ? null : n === 1 ? one : many.replace('{n}', n)
+  }).filter(Boolean)
+  const alarms = tools.filter((x) => x === 'watch').length
+  const t0 = new Date(r.created_at).getTime()
+  const view = rows.find((x) => x.kind === 'view' && Math.abs(new Date(x.created_at).getTime() - t0) <= 4 * 60000)
+  return { did, alarms, view }
+}
+
+function Outcome({ r, rows }) {
+  const { did, alarms, view } = outcomeOf(r, rows)
+  const passed = listOf(view?.detail?.passed)
+  const waiting = listOf(view?.detail?.waiting_for)
+  return (
+    <div className="goal-outcome">
+      <p><strong>Outcome:</strong> {did.length ? `it ${did.join(', ')}.` : 'no trade.'}
+        {alarms ? ` Set ${alarms} price alarm${alarms > 1 ? 's' : ''} to wake it.` : ''}</p>
+      {!did.length && passed.length > 0 && <p><span>Why not:</span> <FlaggedText>{passed.join('; ')}</FlaggedText></p>}
+      {waiting.length > 0 && <p><span>Waiting for:</span> <FlaggedText>{waiting.join('; ')}</FlaggedText></p>}
+      {view?.detail?.next_look_at && <p><span>Next full look:</span> {clockTime(view.detail.next_look_at)}</p>}
+      {!view && !did.length && <p><span>It wrote no decision this sitting.</span></p>}
+    </div>
+  )
+}
+
+// The top of the log: what it is doing now, what it is waiting for, and when it looks
+// next, so a quiet stretch reads as waiting on purpose, not as stalled.
+function JournalNow({ g }) {
+  const goal = g?.goal || {}
+  const why = goal.why || {}
+  if (!['live', 'thinking', 'needs_user', 'paused', 'scheduled'].includes(goal.status)) return null
+  const waiting = listOf(why.waiting_for)
+  const next = goal.next_review_at ? new Date(goal.next_review_at) : null
+  const mins = next ? Math.round((next - Date.now()) / 60000) : null
+  return (
+    <section className="goal-now goal-now--log">
+      <span className="goal-eyebrow">Right now</span>
+      {why.summary && <p className="goal-now-sub goal-now-sub--strong"><FlaggedText>{why.summary}</FlaggedText></p>}
+      {waiting.length > 0 && <p className="goal-now-sub"><strong>Waiting for:</strong> <FlaggedText>{waiting.join('; ')}</FlaggedText></p>}
+      <p className="goal-now-sub">
+        {next ? (mins > 0 ? `Next full look in ${timeLeft(mins)}, at ${clockTime(next)}.` : 'Its next full look is due now.') : ''}
+        {why.watching ? ` ${why.watching} price alarm${why.watching > 1 ? 's' : ''} can wake it sooner.` : ''}
+        {why.last_glance?.why ? ` Last quick look: ${why.last_glance.why}` : ''}
+      </p>
+    </section>
+  )
+}
+
+function Journal({ id, g }) {
   const [rows, setRows] = useState(null)
   const [owner, setOwner] = useState(false)
   const [totals, setTotals] = useState({})
@@ -931,6 +993,7 @@ function Journal({ id }) {
 
   return (
     <>
+      <JournalNow g={g} />
       <div className="goal-kpis goal-kpis--bare">
         <Kpi label="Times at the desk" value={turns} />
         <Kpi label="Quick looks" value={glances} />
@@ -957,6 +1020,18 @@ function Journal({ id }) {
                   <span className={'goal-kind' + (k.tone ? ` goal-kind--${k.tone}` : '')}>{k.label}</span>
                   <div className="goal-timeline-body">
                     <p><FlaggedText>{r.note}</FlaggedText></p>
+                    {(r.kind === 'assess' || (r.kind === 'plan' && (r.detail?.tools || []).length > 0)) && (
+                      <Outcome r={r} rows={rows} />
+                    )}
+                    {r.kind === 'glance' && (
+                      <p className="goal-timeline-meta">
+                        {r.detail?.because && <span>Woken by: <FlaggedText>{r.detail.because}</FlaggedText></span>}
+                        <span>{r.detail?.sit_down ? 'so it sat down' : 'nothing worth sitting down for'}</span>
+                      </p>
+                    )}
+                    {r.kind === 'view' && r.detail?.bias && (
+                      <p className="goal-timeline-meta"><span>Its read: <FlaggedText>{r.detail.bias}</FlaggedText></span></p>
+                    )}
                     {((r.detail?.tools || []).length > 0 || r.detail?.shadow || r.cost_usd) && (
                       <p className="goal-timeline-meta">
                         {/* Collapsed: a turn that called list_symbols six times buried

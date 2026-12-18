@@ -11,7 +11,8 @@ import { ask, promptForAlert } from '../services/askAgent.js'
 // market-moving arrives it opens itself and pulses, the one thing this is for
 // is the case where you were not looking at the app.
 //
-// Closing it is honoured for the post you closed, not for ever: dismissing
+// Dismissing it (the X on the card, or the one on his face) hides the whole
+// thing, face included, until a DIFFERENT market-moving post lands: dismissing
 // today's post must not silence tomorrow's, which is the difference between a
 // control and a mute button nobody remembers pressing.
 const POS_KEY = 'arrissa.potus.pos'
@@ -64,8 +65,8 @@ export default function TruthPill() {
         setPost((prev) => {
           // A DIFFERENT post is the event. It opens itself and pulses, even if
           // the last one was closed, that dismissal was about that post.
-          if (!prev || prev.post_id !== p.post_id) {
-            if (p.post_id !== dismissed) {
+          if (!prev || String(prev.post_id) !== String(p.post_id)) {
+            if (String(p.post_id) !== String(dismissed)) {
               setOpenCard(true)
               setWaving(true)
               clearTimeout(waveTimer.current)
@@ -111,13 +112,15 @@ export default function TruthPill() {
     () => (!mobile && pos ? { left: pos.left, top: pos.top, right: 'auto', bottom: 'auto' } : undefined),
     [mobile, pos])
 
-  if (!has || !user || !post) return null
+  // Ids compared as text: one that arrived as a number never matched the stored
+  // (string) dismissal after a reload, so a dismissed post kept coming back.
+  if (!has || !user || !post || String(post.post_id) === String(dismissed)) return null
 
   const close = () => {
     setOpenCard(false)
     setWaving(false)
-    setDismissed(post.post_id)
-    localStorage.setItem(SEEN_KEY, post.post_id)
+    setDismissed(String(post.post_id))
+    localStorage.setItem(SEEN_KEY, String(post.post_id))
   }
 
   const analyse = () => {
@@ -134,16 +137,22 @@ export default function TruthPill() {
   return (
     <div className={'potus' + (openCard ? ' potus--open' : '')
                     + (waving ? ' potus--wave' : '')
-                    + (post.post_id !== dismissed ? ' potus--unread' : '')}
+                    + ' potus--unread'}
          ref={cardRef} style={style} onMouseDown={onDragStart}>
-      <button className="potus-face"
-              title={openCard ? 'Hide the post' : 'A market-moving post'}
-              onClick={() => { if (!dragged.current) setOpenCard((v) => !v) }}>
-        {/* One ring animates; the others are shape kept in reserve. A pulse
-            beside live prices has to be noticeable, not insistent. */}
-        <span className="potus-ring" /><span className="potus-ring" /><span className="potus-ring" />
-        <img src="/img/potus.jpg" alt="" draggable="false" />
-      </button>
+      <span className="potus-face-wrap">
+        <button className="potus-face"
+                title={openCard ? 'Hide the post' : 'A market-moving post'}
+                onClick={() => { if (!dragged.current) setOpenCard((v) => !v) }}>
+          {/* One ring animates; the others are shape kept in reserve. A pulse
+              beside live prices has to be noticeable, not insistent. */}
+          <span className="potus-ring" /><span className="potus-ring" /><span className="potus-ring" />
+          <img src="/img/potus.jpg" alt="" draggable="false" />
+        </button>
+        <button className="potus-hide" onClick={close} title="Dismiss until the next market-moving post"
+                aria-label="Dismiss">
+          <X size={11} strokeWidth={2.6} />
+        </button>
+      </span>
 
       {openCard && (
         <div className="potus-card">

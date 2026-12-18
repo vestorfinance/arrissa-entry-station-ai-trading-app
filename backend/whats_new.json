@@ -2,6 +2,27 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.205",
+      "items": [
+        {
+          "title": "Every sitting says what it decided",
+          "text": "A goal's activity log now shows the outcome of each sitting: what it traded, or why it did not, what it is waiting for and when it looks again. Quick looks say what woke them, and the top of the log says what the goal is doing right now.",
+          "link": "/goals"
+        },
+        {
+          "title": "Continuum shows what it is doing",
+          "text": "The Continuum page shows its latest decision and what each running goal is doing, so a quiet stretch reads as a choice, not a stall.",
+          "link": "/continuum"
+        },
+        {
+          "title": "Dismiss the Truth Social face",
+          "text": "The floating face for market-moving Truth Social posts can now be dismissed. It stays away until the next market-moving post arrives.",
+          "link": "/"
+        }
+      ],
+      "date": "2026-12-18T07:45:18Z"
+    },
+    {
       "version": "1.4.204",
       "items": [
         {

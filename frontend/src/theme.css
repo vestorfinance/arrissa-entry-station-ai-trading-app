@@ -7604,6 +7604,19 @@ a.dv-card-title:hover { text-decoration: underline; }
   width: 100%; height: 100%; border-radius: 50%; display: block; object-fit: cover;
   position: relative; z-index: 2;
 }
+/* Dismiss: hides the face too, until a different post lands. Shown on hover with
+   a mouse, always on touch screens where there is no hover. */
+.potus-face-wrap { position: relative; flex: none; display: block; }
+.potus-hide {
+  position: absolute; top: -5px; left: -5px; z-index: 4;
+  width: 20px; height: 20px; padding: 0; border: none; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--card-bg); color: var(--text-secondary); cursor: pointer;
+  opacity: 0; transition: opacity 0.15s ease;
+}
+.potus:hover .potus-hide, .potus-hide:focus-visible { opacity: 1; }
+.potus-hide:hover { color: var(--text-primary); }
+@media (hover: none), (max-width: 860px) { .potus-hide { opacity: 1; } }
 /* One slow, soft ring, not three racing ones. The pill has to be noticeable
    from the corner of an eye, not compete with the chart somebody is reading;
    a loud animation beside live prices is something you end up closing. The
@@ -8222,6 +8235,13 @@ button.subnav-item.nav-item--active:hover,
   display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px;
   font-size: 12px; color: var(--text-secondary);
 }
+/* A sitting's outcome: what it did or why not, what it waits for, when it looks again. */
+.goal-outcome { margin-top: 6px; padding: 8px 11px; border-radius: 12px; background: var(--surface-2);
+  display: flex; flex-direction: column; gap: 3px; }
+.goal-timeline-body .goal-outcome p { padding-top: 0; font-size: 12.5px; line-height: 1.5; }
+.goal-outcome p > span:first-child { color: var(--text-secondary); }
+.goal-now--log { margin-bottom: 12px; }
+.goal-now-sub--strong { color: var(--text-primary); font-weight: 550; }
 
 /* trades: open rows first, and a figure the broker has not given yet */
 .goal-open-word { color: var(--text-primary); font-weight: 600; }
@@ -9305,3 +9325,10 @@ a.auth-topbrand:hover { opacity: 0.8; }
   .credits-licence { text-align: left; }
   .credits-defs > div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* Continuum: what it decided last, and what each running goal is doing now. */
+.ct-now { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; }
+.ct-now > span:first-child { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 650;
+  color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.ct-goal-name .ct-goal-doing { display: -webkit-box; margin-top: 2px; font-size: 12px; line-height: 1.45;
+  color: var(--text-secondary); white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
