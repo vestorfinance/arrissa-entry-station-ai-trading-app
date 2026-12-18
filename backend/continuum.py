@@ -208,13 +208,45 @@ def _traded_classes(goal_ids) -> dict:
     return {k: sorted(v) for k, v in out.items()}
 
 
-def _streak(finished, traded) -> tuple:
-    """(class, how many) when the latest finished goals that traded all traded that one class."""
+def _plain_symbols(text) -> str:
+    """'BTCUSDm and ETHUSDm' -> 'BTCUSD and ETHUSD': the broker's suffix hid the focus from the
+    constraint reader, so the goal was given nothing to keep to ("Trades everything...")."""
+    import re
+    import autopilot_hunt as hunt
+    return re.sub(r"\b([A-Z][A-Z0-9]{2,})(?:\.[A-Za-z]+|[a-z]{1,4})\b",
+                  lambda m: m.group(1) if hunt.class_of(m.group(1)) else m.group(0), str(text or ""))
+
+
+def _classes_in(focus) -> list:
+    """The classes a focus names: 'crypto', 'USDJPY and gold' -> ['fx', 'metals']."""
+    import autopilot_hunt as hunt
+    import autopilot_plan as planner
+    c = planner.parse_constraints(planner.everything_read(_plain_symbols(focus)))
+    got = set(c["allow_classes"]) | {hunt.class_of(a) for a in c["allow"]}
+    return sorted(x for x in got if x)
+
+
+def _aims(goal_ids) -> dict:
+    """goal id -> the classes it was aimed at, from the focus it was started with. Goals 17 to 20
+    sat 90 minutes on BTC and ETH with nothing to trade and were stopped: with no trades they were
+    counted nowhere, so crypto's record showed only its wins."""
+    if not goal_ids:
+        return {}
+    with db.connect() as conn:
+        rows = conn.execute("SELECT detail->>'goal_id' AS gid, detail->>'focus' AS focus FROM continuum_log "
+                            "WHERE kind = 'goal' AND detail->>'goal_id' = ANY(%s) AND detail ? 'focus'",
+                            ([str(g) for g in goal_ids],)).fetchall()
+    return {r["gid"]: _classes_in(r["focus"]) for r in rows if _classes_in(r["focus"])}
+
+
+def _streak(finished, traded, aims=None) -> tuple:
+    """(class, how many) when the latest finished goals were all in that one class: where they
+    traded, or where they were aimed when they traded nothing."""
     cls, n = None, 0
     for g in finished:
-        got = traded.get(str(g["id"]))
+        got = traded.get(str(g["id"])) or (aims or {}).get(str(g["id"]))
         if not got:
-            continue                          # traded nothing: says nothing either way
+            continue                          # aimed nowhere known, traded nothing: says nothing
         if len(got) != 1 or (cls and got[0] != cls):
             break
         cls, n = got[0], n + 1
@@ -227,13 +259,15 @@ STREAK_ASK = 3
 def _record_by_class(ctx) -> dict:
     """How the recent goals did, class by class, and which classes the mandate allows that were
     never tried: so a one-class record reads as one class tried, not one class proven."""
-    traded = ctx.get("traded") or {}
+    traded, aims = ctx.get("traded") or {}, ctx.get("aims") or {}
     out = {}
     for g in ctx["finished"][:10]:
-        for c in traded.get(str(g["id"])) or []:
-            r = out.setdefault(c, {"goals": 0, "net": 0.0})
+        did = traded.get(str(g["id"]))
+        for c in did or aims.get(str(g["id"])) or []:
+            r = out.setdefault(c, {"goals": 0, "net": 0.0, "ended_with_no_trade": 0})
             r["goals"] += 1
             r["net"] = round(r["net"] + float(g["realised"] or 0), 2)
+            r["ended_with_no_trade"] += 0 if did else 1
     allowed = list(((ctx.get("instruments") or {}).get("by_class") or {}).keys())
     return {"tried": out, "never_tried": [c for c in allowed if c not in out]}
 
@@ -448,7 +482,7 @@ def goal_constraints(mandate, focus) -> str:
     import autopilot_hunt as hunt
     import autopilot_plan as planner
     m = planner.parse_constraints(planner.everything_read(str(mandate or "all")))
-    f = planner.parse_constraints(planner.everything_read(str(focus or "all")))
+    f = planner.parse_constraints(planner.everything_read(_plain_symbols(focus or "all")))
     allow, classes = list(f["allow"]), list(f["allow_classes"])
     if m["allow"] or m["allow_classes"]:
         mh = {"instruments_allow": m["allow"], "allow_classes": m["allow_classes"]}
@@ -607,7 +641,7 @@ Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, week
 
 `markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Choose each goal's focus from the evidence across all of them; currency pairs are not the default, and a goal given 'all' screens every class it may trade. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` why this focus and not the others.
 
-`markets.movement` measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. It is the evidence for "where is the movement". Your record only shows what you chose to try: if past goals all traded one class, that says nothing about the classes never tried, so never pick a class because earlier goals traded it. Aim each goal where the movement is now, and in `why` compare the focus with the busiest instruments of the other classes. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Compare classes only with the numbers measured against each instrument's own normal (`activity_vs_normal`, `move_4h`, `move_24h`, `busiest_by_class`); percent moves favour coins, which always move more. `record_by_class` shows what has been tried: winning in the only class ever tried is not evidence against the others. Title each goal by its own focus.
+`markets.movement` measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. It is the evidence for "where is the movement". Your record only shows what you chose to try: if past goals all traded one class, that says nothing about the classes never tried, so never pick a class because earlier goals traded it. Aim each goal where the movement is now, and in `why` compare the focus with the busiest instruments of the other classes. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Compare classes only with the numbers measured against each instrument's own normal (`activity_vs_normal`, `move_4h`, `move_24h`, `busiest_by_class`); percent moves favour coins, which always move more. `record_by_class` shows what has been tried: winning in the only class ever tried is not evidence against the others, and a goal that ended with no trade found nothing where it was aimed, which counts against that focus. The client's `style` is how long trades last, not where: every class can be scalped, and liquid currency pairs, gold and indices in their sessions are the usual scalping markets. `your_recent_decisions` are your own earlier words, not evidence: a goal is never aimed somewhere because the last one was. Title each goal by its own focus, never a numbered series.
 
 Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision.
 
@@ -631,15 +665,22 @@ def _questions(row, ctx) -> list:
     # One class over and over, chosen on its own record: put it to it, with the other classes'
     # numbers, before anything else. Still its decision.
     deciding = ctx["room"] > 0 or ctx["just_finished"]
-    cls, n = _streak(ctx["finished"], ctx.get("traded") or {})
+    cls, n = _streak(ctx["finished"], ctx.get("traded") or {}, ctx.get("aims"))
     if deciding and cls and n >= STREAK_ASK:
+        busiest = (ctx.get("movement") or {}).get("busiest_by_class") or {}
         others = [f"{v['symbol']} ({k}, activity {v['activity_vs_normal']}, 4h move {v['move_4h']})"
-                  for k, v in ((ctx.get("movement") or {}).get("busiest_by_class") or {}).items() if k != cls]
-        asked.append(f"The last {n} goals all traded {cls}, and nothing else has been tried. "
-                     + (f"The busiest outside {cls} right now: {'; '.join(others)}. " if others else "")
-                     + f"Measured against each instrument's own normal (not percent moves, not past wins, "
-                       f"which only show what was tried), is {cls} really where the movement is now? If the "
-                       f"next goal is {cls} again, name what it has that these do not.")
+                  for k, v in busiest.items() if k != cls]
+        mine = busiest.get(cls)
+        dry = ((_record_by_class(ctx)["tried"]).get(cls) or {}).get("ended_with_no_trade") or 0
+        asked.append(f"The last {n} goals were all {cls}, and nothing else has been tried"
+                     + (f"; {dry} of the recent ones ended with no trade at all" if dry else "") + ". "
+                     + (f"The busiest {cls} now: {mine['symbol']} (activity {mine['activity_vs_normal']}, 4h move "
+                        f"{mine['move_4h']}). " if mine else "")
+                     + (f"The busiest outside {cls}: {'; '.join(others)}. " if others else "")
+                     + f"Measured against each instrument's own normal, is {cls} really where the movement is "
+                       f"now? Past wins only show what was tried, and the client's style says how long trades "
+                       f"last, not where: every class can be scalped. If the next goal is {cls} again, name the "
+                       f"number that puts it ahead of these.")
     obj = str(st.get("objective") or "")
     if obj and _names_instruments(obj):
         asked.append(f"The account's objective names instruments (\"{obj[:120]}\"). An objective is about "
@@ -722,11 +763,15 @@ def _board(row, ctx) -> dict:
                 "AND event_time BETWEEN now() AND now() + interval '6 hours' ORDER BY event_time LIMIT 6").fetchall()]
     except Exception:
         events = []
+    # Its own earlier words, read back every look, kept it on one class: ten notes in a row saying
+    # "the crypto scalp on BTC and ETH". Choosing the next goal, it gets the last few, no answers.
+    choosing = ctx["room"] > 0 or ctx["just_finished"]
     with db.connect() as conn:
-        recent = [{"kind": r["kind"], "note": r["note"], "at": str(r["created_at"])[:16]} for r in conn.execute(
-            "SELECT kind, note, created_at FROM continuum_log WHERE continuum_id = %s AND kind IN "
-            "('decision', 'goal', 'stop', 'answer', 'objective') ORDER BY created_at DESC LIMIT 10",
-            (row["id"],)).fetchall()]
+        recent = [{"kind": r["kind"], "note": r["note"][:240], "at": str(r["created_at"])[:16]} for r in conn.execute(
+            "SELECT kind, note, created_at FROM continuum_log WHERE continuum_id = %s AND kind = ANY(%s) "
+            "ORDER BY created_at DESC LIMIT %s",
+            (row["id"], ["decision", "goal", "stop", "objective"] if choosing
+             else ["decision", "goal", "stop", "answer", "objective"], 4 if choosing else 10)).fetchall()]
     return {
         "client_set": {k: s[k] for k in ("target_pct", "max_loss_pct", "style", "period", "max_goals",
                                           "instruments", "goal_mode", "daily_loss_pct", "drawdown_pct")},
@@ -741,8 +786,10 @@ def _board(row, ctx) -> dict:
         "why_not": ctx["gov"].get("why_not") or (None if ctx["room"] > 0 else "the goals it may run are all running"),
         "running_goals": [{k: g[k] for k in ("id", "title", "status", "realised", "target", "doing")}
                           | {"ends": str(g["ends"])[:16], **(g.get("health") or {})} for g in ctx["running"]],
-        "finished_goals": [{k: g[k] for k in ("title", "outcome", "realised")}
-                           | {"traded": (ctx.get("traded") or {}).get(str(g["id"])) or "nothing",
+        # No titles: "Crypto Scalp 13..20" read as a series to carry on.
+        "finished_goals": [{k: g[k] for k in ("outcome", "realised")}
+                           | {"aimed_at": (ctx.get("aims") or {}).get(str(g["id"])) or "not recorded",
+                              "traded": (ctx.get("traded") or {}).get(str(g["id"])) or "nothing",
                               "note": str(g["outcome_note"] or "")[:160], "ended": str(g["updated_at"])[:16]}
                            for g in ctx["finished"][:8]],
         "record_by_class": _record_by_class(ctx),
@@ -1036,6 +1083,10 @@ def _cycle(cid, force):
         ctx["traded"] = _traded_classes([g["id"] for g in finished[:10]])
     except Exception:
         ctx["traded"] = {}
+    try:
+        ctx["aims"] = _aims([g["id"] for g in finished[:10]])
+    except Exception:
+        ctx["aims"] = {}
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:
         log(cid, "question", q)

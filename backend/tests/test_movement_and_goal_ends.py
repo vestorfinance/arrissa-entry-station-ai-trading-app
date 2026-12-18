@@ -108,8 +108,26 @@ class OneClassOverAndOver(unittest.TestCase):
         ctx = {"finished": goals, "traded": traded,
                "instruments": {"by_class": {"fx": ["EURUSD"], "crypto": ["BTCUSD"], "metals": ["XAUUSD"]}}}
         r = continuum._record_by_class(ctx)
-        self.assertEqual(r["tried"], {"crypto": {"goals": 3, "net": 300.0}})
+        self.assertEqual(r["tried"], {"crypto": {"goals": 3, "net": 300.0, "ended_with_no_trade": 0}})
         self.assertEqual(r["never_tried"], ["fx", "metals"])
+
+    def test_a_goal_that_traded_nothing_counts_where_it_was_aimed(self):
+        """Goals 17 to 20 sat on BTC and ETH with nothing to trade: counted nowhere, crypto's
+        record showed only its wins."""
+        goals, traded = self.finished([None, None, ["crypto"], ["crypto"]])
+        aims = {"g0": ["crypto"], "g1": ["crypto"]}
+        ctx = {"finished": goals, "traded": traded, "aims": aims, "instruments": {"by_class": {"crypto": []}}}
+        self.assertEqual(continuum._record_by_class(ctx)["tried"]["crypto"],
+                         {"goals": 4, "net": 400.0, "ended_with_no_trade": 2})
+        self.assertEqual(continuum._streak(goals, traded, aims), ("crypto", 4))
+        self.assertEqual(continuum._streak(goals, traded), ("crypto", 2))
+
+    def test_the_focus_reaches_the_goal_with_the_broker_suffix(self):
+        """'BTCUSDm and ETHUSDm' gave the goal nothing to keep to: it traded whatever its words said."""
+        self.assertEqual(continuum.goal_constraints("all", "BTCUSDm and ETHUSDm"), "BTCUSD, ETHUSD")
+        self.assertEqual(continuum.goal_constraints("all", "USDJPYm and GBPJPYm"), "GBPJPY, USDJPY")
+        self.assertEqual(continuum._classes_in("EURUSD.r and gold"), ["fx", "metals"])
+        self.assertEqual(continuum._plain_symbols("crypto and the rest"), "crypto and the rest")
 
     def test_it_is_challenged_with_the_other_classes_numbers(self):
         goals, traded = self.finished([["crypto"]] * 4)
@@ -122,9 +140,10 @@ class OneClassOverAndOver(unittest.TestCase):
         row = {"id": "d", "state": {"questions_at": 9e12, "objective": "Grow it 1% a day"},
                "settings": {"questions_every_h": 1, "drawdown_pct": 10}}
         q = continuum._questions(row, ctx)
-        self.assertTrue(q[0].startswith("The last 4 goals all traded crypto"), q)
+        self.assertTrue(q[0].startswith("The last 4 goals were all crypto"), q)
         self.assertIn("EURGBP (fx, activity 2.7", q[0])
-        self.assertNotIn("ETHUSD (crypto", q[0])
+        self.assertIn("The busiest crypto now: ETHUSD (activity 2.2", q[0])
+        self.assertIn("every class can be scalped", q[0])
 
     def test_an_objective_naming_instruments_is_put_back(self):
         self.assertTrue(continuum._names_instruments("Generate consistent profits by scalping BTCUSD and ETHUSD"))

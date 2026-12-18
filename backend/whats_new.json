@@ -2,6 +2,17 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.203",
+      "items": [
+        {
+          "title": "Continuum follows the market, not its habit",
+          "text": "Continuum no longer keeps choosing the same market because the last goals did. A goal that found nothing to trade now counts against the market it was aimed at, scalping is treated as a holding time that suits every market, and each goal keeps to the instruments Continuum chose for it.",
+          "link": "/continuum"
+        }
+      ],
+      "date": "2026-12-18T07:09:21Z"
+    },
+    {
       "version": "1.4.202",
       "items": [
         {
