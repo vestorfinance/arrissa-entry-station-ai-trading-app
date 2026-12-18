@@ -116,6 +116,68 @@ class OtherBrokersNames(unittest.TestCase):
         self.assertIn("BTCUSD", o["not_on_this_broker"])
 
 
+EXNESS_ALL = Broker([n + "m" for n in list(hunt.DEFAULT_UNIVERSE)
+                     + [x for c in hunt.CLASS_EXTRAS.values() for x in c]])
+
+
+class NeverNarrowOnAll(unittest.TestCase):
+    """Owner, 18 Dec: "once the autopilot is fixated on a certain set of instruments it stops
+    looking at other potential markets when the rule says all"."""
+
+    def picked(self, *names, **hard):
+        return {"plan": {"hard": hard, "soft": {"watch_instruments": list(names)}}}
+
+    def test_its_own_picks_stay_and_the_rest_is_screened_in_turns(self):
+        g = self.picked("EURUSD", "GBPUSD")
+        seen = set()
+        for turn in range(12):
+            rep = hunt.universe_report(g, EXNESS_ALL, turn=turn)
+            syms = [w["symbol"] for w in rep["watching"]]
+            self.assertEqual(syms[:2], ["EURUSDm", "GBPUSDm"])
+            self.assertEqual(len(syms), hunt.MAX_SYMBOLS)
+            seen |= set(syms)
+        for sym in ("BTCUSDm", "SOLUSDm", "XRPUSDm", "EURJPYm", "UK100m", "XNGUSDm", "XAUUSDm"):
+            self.assertIn(sym, seen)
+        self.assertEqual(len(seen), len(EXNESS_ALL.names))
+
+    def test_many_picks_still_leave_room_for_the_rest(self):
+        names = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "NZDUSD", "USDCHF", "EURJPY", "GBPJPY",
+                 "EURGBP", "AUDJPY", "EURAUD"]
+        rep = hunt.universe_report(self.picked(*names), EXNESS_ALL, turn=0)
+        self.assertEqual(len(rep["own_picks"]), hunt.MAX_SYMBOLS - hunt.ROTATE_MIN_SLOTS)
+        self.assertTrue(any(w["class"] != "fx" for w in rep["watching"]))
+
+    def test_the_clients_own_limit_still_binds(self):
+        seen = set()
+        for turn in range(6):
+            rep = hunt.universe_report(self.picked("EURUSD", allow_classes=["fx"]), EXNESS_ALL, turn=turn)
+            seen |= {w["class"] for w in rep["watching"]}
+        self.assertEqual(seen, {"fx"})
+
+    def test_a_continuum_focus_is_where_it_starts_not_a_limit(self):
+        said = {}
+        replies = iter([{"question": {"key": "objective"}}, {"question": {"key": "constraints"}},
+                        {"plan": {"x": 1}}])
+
+        def intake(gid, body, user):
+            said[body["key"]] = body["value"]
+            return {} if body["key"] == "target" else next(replies)
+        row = {"id": "d", "user_id": "u", "settings": {**continuum.DEFAULTS, "account": "1", "instruments": "all",
+                                                         "start_goals": "ask"}}
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.execute.return_value.fetchone.return_value = {"plan_hash": "h", "status": "proposed"}
+        import autopilot_api
+        with mock.patch.object(continuum, "_user", return_value={"id": "u"}), \
+                mock.patch.object(autopilot_api, "create", return_value={"goal": {"id": "g"}}), \
+                mock.patch.object(autopilot_api, "intake", side_effect=intake), \
+                mock.patch.object(continuum.db, "connect", return_value=conn):
+            continuum._make_goal(row, "USDJPYm and GBPJPYm", "Scalp the yen crosses", "Yen scalp")
+        self.assertEqual(said["constraints"], "nothing")
+        self.assertIn("Starting focus: USDJPY and GBPJPY", said["objective"])
+        self.assertIn("anything the client allows stays open to it", said["objective"])
+
+
 class ContinuumMandate(unittest.TestCase):
     def read(self, text):
         return planner.parse_constraints(text)

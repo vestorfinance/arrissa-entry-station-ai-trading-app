@@ -457,10 +457,16 @@ def _make_goal(row, focus, objective, title) -> dict:
     cid, user_id, s = row["id"], row["user_id"], row["settings"]
     user = _user(user_id)
     target, loss = f"{float(s['target_pct']):g}%", f"{float(s['max_loss_pct']):g}%"
-    constraints = goal_constraints(s.get("instruments"), focus)
+    # A goal may trade everything the client's mandate allows: the focus is where it starts
+    # looking, told to it in its objective, never a limit. Written as a limit, a focus of "fx"
+    # kept a goal off crypto, gold and indices for its whole life on a mandate of "all".
+    constraints = goal_constraints(s.get("instruments"), "all")
     words = str(objective or "").strip() or f"make {target}"
     if target not in words:
         words = f"{words} (target {target})"
+    start = _plain_symbols(str(focus or "").strip())
+    if start and start.lower() not in ("all", "everything", "anything"):
+        words = f"{words}. Starting focus: {start}; anything the client allows stays open to it"
     answers = {"objective": words, "max_loss_money": loss, "horizon": s["period"], "constraints": constraints,
                "style": s["style"], "approval_mode": s["approval_mode"], "updates": s["updates"],
                "manage_existing": "no"}
@@ -721,7 +727,7 @@ The client may limit when you work (`working_time`); you are only asked inside i
 
 Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, weekends included. Tokyo, London and New York are FX sessions; crypto does not wait for them. `markets.tradable_now` says what the client allows that trades right now. When FX is shut and crypto is allowed, the market is open for crypto: that narrows what the next goal trades (give it a crypto focus), it is not a reason to wait. Waiting for FX or a session to open while crypto is allowed and there is room is idling, unless something specific about crypto right now says stay out, and then name it.
 
-`markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Every class is open to you and none is preferred: choose each goal's focus from the evidence, and a goal given 'all' screens every class it may trade. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` what decided this focus.
+`markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Every class is open to you and none is preferred. A goal may trade anything the client's mandate allows and keeps screening all of it; the focus you give it is where it starts looking, not a limit. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` what decided this focus.
 
 `markets.movement`, shown only when the Trading Sessions read is missing, measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Percent moves are not comparable across classes (coins always move more in percent), so the numbers given are each against the instrument's own normal. `record_by_class` shows what has been tried and how it went: a class never tried has no record, which is neither for nor against it, and a goal that ended with no trade found nothing to trade where it was aimed. The client's `style` is how long trades last; it does not pick the market. `your_recent_decisions` are your own earlier words, not evidence. Title each goal by its own focus, never a numbered series.
 
@@ -736,7 +742,7 @@ LOCKED = """Whatever is written above: you never trade yourself, Autopilot does.
 Answer with JSON:
 {"answers": [{"q": "...", "a": "..."}],
  "objective": "the account's objective now, one sentence (only when you set or change it)",
- "actions": [ {"type": "create_goal", "focus": "what to trade, e.g. 'EURUSD and gold' or 'all'", "objective": "the goal's objective in words", "title": "short name", "why": "..."},
+ "actions": [ {"type": "create_goal", "focus": "where it starts looking, e.g. 'EURUSD and gold' or 'all'; it may trade anything the mandate allows", "objective": "the goal's objective in words", "title": "short name", "why": "..."},
               {"type": "stop_goal", "goal_id": "...", "close_positions": true|false, "why": "..."},
               {"type": "wait", "for": "what you are waiting for", "why": "..."} ],
  "next_check_minutes": number,

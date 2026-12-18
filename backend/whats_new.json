@@ -2,6 +2,22 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.211",
+      "items": [
+        {
+          "title": "Goals keep looking everywhere",
+          "text": "A goal keeps its own picks on its screen and now screens everything else you allow in turns, every few minutes: crypto, metals, indices, energy and the less common pairs and coins included. It no longer stops looking once it has picked a few instruments.",
+          "link": "/goals"
+        },
+        {
+          "title": "Continuum's focus is a starting point",
+          "text": "When Continuum starts a goal, the market it points at is where the goal starts looking, not a limit. On a mandate of all, every goal may trade anything your account offers.",
+          "link": "/continuum"
+        }
+      ],
+      "date": "2026-12-18T13:17:49Z"
+    },
+    {
       "version": "1.4.210",
       "items": [
         {

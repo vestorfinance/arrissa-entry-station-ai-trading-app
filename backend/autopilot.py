@@ -1364,7 +1364,7 @@ AUTOPILOT_TOOLS = [
          "required": ["expression", "note"]}},
     {"name": "unwatch", "description": "Remove a watch by id, or all with all=true.",
      "input_schema": {"type": "object", "properties": {"id": {"type": "string"}, "all": {"type": "boolean"}}}},
-    {"name": "update_plan", "description": "Change your approach or steps, and say why. `soft` can set style, target_rr, watch_instruments (what the board shows). Limits cannot change here.",
+    {"name": "update_plan", "description": "Change your approach or steps, and say why. `soft` can set style, target_rr, watch_instruments (kept on your screen every scan; everything else the client allows is screened in turns). Limits cannot change here.",
      "input_schema": {"type": "object", "properties": {
          "soft": {"type": "object"}, "steps": {"type": "array", "items": {"type": "string"}}, "why": {"type": "string"}}, "required": ["why"]}},
     {"name": "learn", "description": "Record something that should change a future decision, as ONE sentence about behaviour. scope 'user' only if true of this client whatever they trade.",
@@ -1611,9 +1611,12 @@ def _desk_full(goal, verdict=None) -> dict:
                    "left_out": [f"{x.get('name')}: {x.get('why')}"
                                 for x in ((view.get("universe") or {}).get("left_out") or [])[:12]],
                    "can_trade": _can_trade_words(plan.get("hard") or {}),
-                   "to_change_it": "update_plan with soft.watch_instruments lists what your screen scans, up to "
-                                   f"{hunt.MAX_SYMBOLS} at once; any instrument the broker offers that the client "
-                                   "allows. use_tool with search_symbols or list_symbols finds them."},
+                   "screened_in_turns": (view.get("universe") or {}).get("in_turns") or [],
+                   "how_it_works": "soft.watch_instruments (update_plan) are the ones you keep on the screen every "
+                                   "scan. The other places go round everything else the client allows, a few at a "
+                                   "time, so the rest is screened every few minutes and nothing you may trade is "
+                                   "out of sight. use_tool with search_symbols or list_symbols finds anything else "
+                                   "the broker offers."},
         "my_reads": _my_reads(goal, now),
         "analysis_runs": _analysis_runs(goal, now),
         "my_last_view": {k: view.get(k) for k in ("doing", "bias", "waiting_for", "passed") if view.get(k)},

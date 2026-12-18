@@ -11,6 +11,7 @@ job, with everything else the platform knows in front of it.
 It is plain arithmetic and costs nothing, so it can run every minute or two all session.
 """
 import re
+import time
 from datetime import datetime, timezone
 
 import market_hours
@@ -26,6 +27,7 @@ SCAN_EVERY = {"scalp": 60, "intraday": 120, "swing": 600, "position": 1800}
 DEFAULT_UNIVERSE = ("XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD",
                     "US500", "USTEC", "US30", "DE30", "USOIL", "BTCUSD", "ETHUSD")
 MAX_SYMBOLS = 14
+ROTATE_MIN_SLOTS = 6     # screen places always kept for the rest of what it may trade, in turns
 BARS = 120
 
 # More of each class, screened only when the plan allows that class by name ("indices").
@@ -166,38 +168,53 @@ def resolve(t, name, instruments=None):
     return r if str(r).upper() in have else None
 
 
-def universe_report(goal, t) -> dict:
-    """What this goal watches, as this broker names it, and what it left out and why.
-    The client sees this: "why only currency pairs?" deserves an answer on the page."""
+def universe_report(goal, t, turn=None) -> dict:
+    """What this goal screens now, as this broker names it, and what it cannot trade and why.
+    The client sees this: "why only currency pairs?" deserves an answer on the page.
+
+    Its own picks (watch_instruments, and instruments the client named) stay on the screen every
+    scan. The places left go round everything else it may trade, every class and the second-tier
+    markets too, a few at a time, so nothing it may trade is ever out of sight. Once a goal named
+    EURUSD and GBPUSD it saw only those two for hours, and SOL, XRP, EURJPY or the other indices
+    were never screened on "all" (owner, 18 Dec: "it must continuously look for other better
+    things to trade, including crypto, just about anything, because we said all")."""
     plan = goal.get("plan") or {}
     hard, soft = plan.get("hard") or {}, plan.get("soft") or {}
-    names = list(hard.get("instruments_allow") or []) + list(soft.get("watch_instruments") or [])
-    classes = [c for c in (hard.get("allow_classes") or []) if c in CLASS_EXTRAS]
-    if not names or classes:
-        names = names + list(DEFAULT_UNIVERSE)
-        for c in classes:
-            names += list(CLASS_EXTRAS[c])
+    picks = list(hard.get("instruments_allow") or []) + list(soft.get("watch_instruments") or [])
+    extras = [x for c in CLASS_EXTRAS.values() for x in c]
     rows = t.instruments() or []
-    watching, left, seen = [], [], set()
-    for n in names:
+    mine, rest, left, seen = [], [], [], set()
+    for n in picks + list(DEFAULT_UNIVERSE) + extras:
         key = _FAMILY.get(core(n), (core(n),))[0]
         if key in seen:
             continue
         seen.add(key)
+        said = n in picks or n in DEFAULT_UNIVERSE      # the extras are skipped quietly
         r = resolve(t, n, rows)
         if not r:
-            left.append({"name": n, "why": "this broker does not offer it under any name we know"})
+            if said:
+                left.append({"name": n, "why": "this broker does not offer it under any name we know"})
             continue
-        if r in watching:
+        if r in mine or r in rest:
             continue
         if not allowed(r, hard):
-            left.append({"name": r, "why": "outside what this goal may trade"})
+            if said:
+                left.append({"name": r, "why": "outside what this goal may trade"})
             continue
-        watching.append(r)
-    for r in watching[MAX_SYMBOLS:]:
-        left.append({"name": r, "why": f"it keeps {MAX_SYMBOLS} instruments on its screen at once"})
-    watching = watching[:MAX_SYMBOLS]
-    return {"watching": [{"symbol": r, "class": class_of(r)} for r in watching], "left_out": left}
+        (mine if n in picks else rest).append(r)
+    keep = MAX_SYMBOLS - min(ROTATE_MIN_SLOTS, len(rest))
+    for r in mine[keep:]:
+        left.append({"name": r, "why": f"it keeps {keep} of its own picks on screen at once"})
+    mine = mine[:keep]
+    slots = MAX_SYMBOLS - len(mine)
+    if len(rest) > slots:
+        turn = int(time.time() // 60) if turn is None else int(turn)
+        start = (turn * slots) % len(rest)
+        now = [rest[(start + i) % len(rest)] for i in range(slots)]
+    else:
+        now = rest
+    return {"watching": [{"symbol": r, "class": class_of(r)} for r in mine + now], "left_out": left,
+            "own_picks": mine, "in_turns": [r for r in rest if r not in now]}
 
 
 def universe(goal, t) -> list:
