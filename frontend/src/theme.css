@@ -8422,7 +8422,7 @@ button.subnav-item.nav-item--active:hover,
 .goal-reads-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .goal-watchlist { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
 .goal-pos .goal-pos-levels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.goal-card .goal-card-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.goal-card .goal-card-facts { grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); }
 .goal-table-head > *, .goal-table-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .goal-table--board .goal-table-head, .goal-table--board .goal-table-row {
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .8fr) minmax(0, 1.2fr);
