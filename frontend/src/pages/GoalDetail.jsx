@@ -469,8 +469,10 @@ function Overview({ g, busy, canGoLive, onGoLive }) {
   const goal = g.goal
   const why = goal.why
   const pl = goal.pl || {}
-  const waiting = why?.waiting_for || []
-  const passed = why?.passed || []
+  // Lists, though a goal saved before 1.4.202 may hold one sentence: that drew nothing but a crash.
+  const asList = (v) => (Array.isArray(v) ? v : v ? [String(v)] : []).filter(Boolean)
+  const waiting = asList(why?.waiting_for)
+  const passed = asList(why?.passed)
   return (
     <>
       {d.paper && (

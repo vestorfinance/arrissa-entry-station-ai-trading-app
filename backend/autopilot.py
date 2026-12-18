@@ -272,7 +272,8 @@ def _say_hello(goal, view):
     if view.get("doing"):
         lines.append(_plain(view["doing"])[:400])
     if view.get("waiting_for"):
-        lines.append("Waiting for: " + "; ".join(_plain(x) for x in view["waiting_for"] if x)[:300])
+        wf = view["waiting_for"]
+        lines.append("Waiting for: " + "; ".join(_plain(x) for x in ([wf] if isinstance(wf, str) else wf) if x)[:300])
     lines.append("You get a message here when it trades, changes its mind or needs you.")
     guard.tell(goal, goal.get("user_id"), f"{goal.get('title') or 'Your goal'} reports here", "\n".join(lines))
 
@@ -1812,6 +1813,11 @@ def execute_goal_tool(name, args, user_id, ctx) -> dict:
             pass
         patch = {k: ([_plain(x) for x in args[k]] if isinstance(args[k], list) else _plain(args[k]))
                  for k in ("doing", "bias", "waiting_for", "passed") if k in args}
+        # Lists, as the tool asks, even when the model writes one sentence: a string here broke the
+        # goal page ("waiting.map is not a function") and was joined letter by letter in its brief.
+        for k in ("waiting_for", "passed"):
+            if isinstance(patch.get(k), str):
+                patch[k] = [patch[k]] if patch[k].strip() else []
         patch["view_at"] = _now().isoformat()
         _save_view(gid, patch)
         if args.get("doing"):

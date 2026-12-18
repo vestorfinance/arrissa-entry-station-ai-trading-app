@@ -48,7 +48,7 @@ class Movement(unittest.TestCase):
     def test_a_normal_hour_reads_one(self):
         m = continuum.measure(bars([1.0] * 120))
         self.assertAlmostEqual(m["activity_vs_normal"], 1.0, places=1)
-        self.assertEqual(m["change_4h_pct"], 0.0)
+        self.assertEqual(m["move_4h"], 0.0)
 
     def test_busy_last_hours_read_as_busy(self):
         m = continuum.measure(bars([1.0] * 116 + [3.0] * 4))
@@ -61,10 +61,19 @@ class Movement(unittest.TestCase):
         pair = continuum.measure(bars([0.001] * 116 + [0.003] * 4, start=1.08))
         self.assertGreater(pair["activity_vs_normal"], coin["activity_vs_normal"])
 
-    def test_changes_are_measured(self):
+    def test_changes_are_measured_in_normal_hours(self):
         m = continuum.measure(bars([0.5] * 120, start=100, step=0.1))
-        self.assertGreater(m["change_4h_pct"], 0)
-        self.assertGreater(m["change_24h_pct"], m["change_4h_pct"])
+        self.assertGreater(m["move_4h"], 0)
+        self.assertGreater(m["move_24h"], m["move_4h"])
+
+    def test_a_coin_big_percent_is_not_a_big_move_for_a_coin(self):
+        """A coin swinging 1% an hour that went 4% in four hours did an ordinary day's work; a
+        pair that went 0.4% where 0.05% is its normal hour did eight hours' worth. Percent moves
+        put the coin first every time; moves in its own normal hours do not."""
+        coin = continuum.measure(bars([900.0] * 116 + [900.0] * 4, start=90000, step=0) [:-4]
+                                 + bars([900.0] * 4, start=90000, step=900))
+        pair = continuum.measure(bars([0.0005] * 116, start=1.08) + bars([0.0005] * 4, start=1.08, step=0.0011))
+        self.assertGreater(pair["move_4h"], coin["move_4h"])
 
     def test_too_few_or_broken_bars_are_not_guessed(self):
         self.assertIsNone(continuum.measure(bars([1.0] * 10)))
@@ -77,6 +86,49 @@ class Movement(unittest.TestCase):
         self.assertIn("never pick a class because earlier goals traded it", s)
         self.assertIn("never about particular instruments", s)
         self.assertNotIn("—", s)
+
+
+class OneClassOverAndOver(unittest.TestCase):
+    """Crypto Scalp 1 to 15: each chosen because the last ones were crypto and won."""
+
+    def finished(self, classes):
+        goals = [{"id": f"g{i}", "realised": 100.0} for i in range(len(classes))]
+        return goals, {f"g{i}": c for i, c in enumerate(classes) if c}
+
+    def test_a_streak_is_counted(self):
+        goals, traded = self.finished([["crypto"]] * 4)
+        self.assertEqual(continuum._streak(goals, traded), ("crypto", 4))
+
+    def test_another_class_ends_it_and_empty_goals_are_skipped(self):
+        goals, traded = self.finished([["crypto"], None, ["crypto"], ["fx"], ["crypto"]])
+        self.assertEqual(continuum._streak(goals, traded), ("crypto", 2))
+
+    def test_the_record_says_what_was_never_tried(self):
+        goals, traded = self.finished([["crypto"]] * 3)
+        ctx = {"finished": goals, "traded": traded,
+               "instruments": {"by_class": {"fx": ["EURUSD"], "crypto": ["BTCUSD"], "metals": ["XAUUSD"]}}}
+        r = continuum._record_by_class(ctx)
+        self.assertEqual(r["tried"], {"crypto": {"goals": 3, "net": 300.0}})
+        self.assertEqual(r["never_tried"], ["fx", "metals"])
+
+    def test_it_is_challenged_with_the_other_classes_numbers(self):
+        goals, traded = self.finished([["crypto"]] * 4)
+        ctx = {"room": 1, "running": [], "just_finished": True, "finished": goals, "traded": traded,
+               "idle_min": None, "market_open": True, "fx_open": True, "crypto_allowed": True,
+               "stalled": [], "gov": {"drawdown_pct": 0},
+               "movement": {"busiest_by_class": {
+                   "crypto": {"symbol": "ETHUSD", "activity_vs_normal": 2.2, "move_4h": 3.1},
+                   "fx": {"symbol": "EURGBP", "activity_vs_normal": 2.7, "move_4h": -1.2}}}}
+        row = {"id": "d", "state": {"questions_at": 9e12, "objective": "Grow it 1% a day"},
+               "settings": {"questions_every_h": 1, "drawdown_pct": 10}}
+        q = continuum._questions(row, ctx)
+        self.assertTrue(q[0].startswith("The last 4 goals all traded crypto"), q)
+        self.assertIn("EURGBP (fx, activity 2.7", q[0])
+        self.assertNotIn("ETHUSD (crypto", q[0])
+
+    def test_an_objective_naming_instruments_is_put_back(self):
+        self.assertTrue(continuum._names_instruments("Generate consistent profits by scalping BTCUSD and ETHUSD"))
+        self.assertFalse(continuum._names_instruments("Grow the account 1% a day with small drawdowns on M5"))
 
 
 class GoalEnds(unittest.TestCase):

@@ -2,6 +2,22 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.202",
+      "items": [
+        {
+          "title": "Continuum compares markets fairly",
+          "text": "Continuum now measures every market against its own normal, so a coin's ordinary swing no longer looks bigger than a currency pair's real move. It also sees which classes it has never tried, and has to justify itself when it keeps choosing the same one.",
+          "link": "/continuum"
+        },
+        {
+          "title": "Every goal page opens",
+          "text": "A goal that had written what it was waiting for as a single sentence could not open its page. It opens now, with that sentence shown.",
+          "link": "/goals"
+        }
+      ],
+      "date": "2026-12-18T06:55:43Z"
+    },
+    {
       "version": "1.4.201",
       "items": [
         {
