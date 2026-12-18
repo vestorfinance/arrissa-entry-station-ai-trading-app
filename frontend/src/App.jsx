@@ -52,6 +52,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard.jsx'))
 const Settings = lazy(() => import('./pages/Settings.jsx'))
 const Billing = lazy(() => import('./pages/Billing.jsx'))
 const AgentPrompt = lazy(() => import('./pages/AgentPrompt.jsx'))
+const ContinuumPrompt = lazy(() => import('./pages/ContinuumPrompt.jsx'))
 const Connections = lazy(() => import('./pages/Connections.jsx'))
 const Proxies = lazy(() => import('./pages/Proxies.jsx'))
 const LicenceTerms = lazy(() => import('./pages/LicenceTerms.jsx'))
@@ -151,6 +152,7 @@ const APP_PAGES = [
   () => import('./pages/Settings.jsx'), () => import('./pages/Connections.jsx'),
   () => import('./pages/Billing.jsx'), () => import('./pages/Memory.jsx'),
   () => import('./pages/AgentPrompt.jsx'), () => import('./pages/ScheduledActions.jsx'),
+  () => import('./pages/ContinuumPrompt.jsx'),
   () => import('./pages/ModuleGuide.jsx'), () => import('./pages/Modules.jsx'),
 ]
 function PrefetchApp() {
@@ -359,6 +361,7 @@ export default function App() {
       <Route path="/goals" element={<ProtectedRoute><Goals /></ProtectedRoute>} />
       <Route path="/goals/:id" element={<ProtectedRoute><GoalDetail /></ProtectedRoute>} />
       <Route path="/continuum" element={<ProtectedRoute><Continuum /></ProtectedRoute>} />
+      <Route path="/continuum/prompt" element={<ProtectedRoute><ContinuumPrompt /></ProtectedRoute>} />
       <Route path="/connections" element={<ProtectedRoute><Connections /></ProtectedRoute>} />
       <Route path="/proxies" element={<ProtectedRoute><OwnerOnly><Proxies /></OwnerOnly></ProtectedRoute>} />
       <Route path="/licence-terms" element={<ProtectedRoute><LicenceTerms /></ProtectedRoute>} />

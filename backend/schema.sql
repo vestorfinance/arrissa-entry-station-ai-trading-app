@@ -842,6 +842,10 @@ BEGIN
   END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_continuum_user ON continuum(user_id, created_at);
+-- The client's own prompt for a desk (NULL = the default, so improvements reach it) and their
+-- standing instructions, read after it.
+ALTER TABLE continuum ADD COLUMN IF NOT EXISTS prompt TEXT;
+ALTER TABLE continuum ADD COLUMN IF NOT EXISTS instructions TEXT;
 -- One Continuum per account: two running one account would fight over it.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_continuum_account ON continuum (user_id, (settings->>'account'))
   WHERE COALESCE(settings->>'account', '') <> '';

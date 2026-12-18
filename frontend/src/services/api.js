@@ -789,6 +789,9 @@ export const continuumResume = (desk) => req('/continuum/resume' + ctDesk(desk),
 export const continuumCheck = (desk) => req('/continuum/check' + ctDesk(desk), { method: 'POST' })
 export const addContinuum = (account) => req('/continuum/desks', { method: 'POST', body: JSON.stringify({ account }) })
 export const removeContinuum = (desk) => req(`/continuum/desks/${encodeURIComponent(desk)}`, { method: 'DELETE' })
+export const getContinuumPrompt = (desk) => req('/continuum/prompt' + ctDesk(desk))
+export const saveContinuumPrompt = (body, desk) =>
+  req('/continuum/prompt' + ctDesk(desk), { method: 'PUT', body: JSON.stringify(body) })
 export const goalJournal = (id, limit = 80, before) =>
   req(`/goals/${id}/journal?limit=${limit}` + (before ? `&before=${encodeURIComponent(before)}` : ''))
 export const goalLessons = (id, all = false) => req(`/goals/${id}/lessons?all=${all ? 'true' : 'false'}`)

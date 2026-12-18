@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal, Clock, Plus, X, Check, Trash2 } from 'lucide-react'
+import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal, Clock, Plus, X, Check, Trash2, ScrollText } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Dropdown from '../components/Dropdown.jsx'
 import BrokerLogo from '../components/BrokerLogo.jsx'
@@ -190,6 +190,8 @@ export default function Continuum() {
             {d?.enabled && st?.key === 'suspended' && <button className="btn btn--primary" disabled={!!busy} onClick={() => run('resume', () => api.continuumResume(d.id))}><Play size={15} /> Resume</button>}
             {d?.enabled && st?.key !== 'suspended' && <button className="btn btn--ghost" disabled={!!busy} onClick={() => run('check', () => api.continuumCheck(d.id))}><RefreshCw size={14} className={busy === 'check' ? 'rk-spin' : ''} /> Check now</button>}
             {d?.enabled && <button className="btn btn--ghost" disabled={!!busy} onClick={switchOff}><Power size={15} /> Switch off</button>}
+            {d && <Link className="btn btn--ghost" to={`/continuum/prompt?desk=${encodeURIComponent(d.id)}`}
+                        title="What this Continuum is told, and your instructions to it"><ScrollText size={14} /> Prompt</Link>}
           </div>
         </header>
         {d && (chips.length > 0 || (d.accounts || []).length > 0) && (

@@ -79,7 +79,8 @@ def _now():
 def _row(r) -> dict:
     return {"id": str(r["id"]), "user_id": str(r["user_id"]), "enabled": r["enabled"],
             "settings": {**DEFAULTS, **(r["settings"] or {})}, "state": dict(r["state"] or {}),
-            "created_at": r["created_at"]}
+            "created_at": r["created_at"], "prompt": r.get("prompt") or "",
+            "instructions": r.get("instructions") or ""}
 
 
 def get(cid) -> dict | None:
@@ -703,7 +704,12 @@ def _stop_goal(user_id, goal_id, close=False, why=None):
 
 
 # ── the decision ─────────────────────────────────────────────────────────────
-SYSTEM = """You are the Continuum Transfunctioner: the CEO of an Autopilot that trades one goal at a time for a client. Your job is to keep the client's account working as a going concern: decide the account's objective, hand Autopilot the next goal, watch the goals running, end one when it is no longer worth running, learn from the results and set the next. You never trade yourself; Autopilot does.
+# The client may rewrite this, per desk, and put it back in one press (owner, 18 Dec: "a Continuum
+# level prompt a user can edit, just like Hexapus"). Everything about how it judges is here. What
+# the app cannot work without, whatever the text says, is LOCKED, added after it: the answer
+# format and the few facts code enforces anyway. A new must-have rule goes in LOCKED, never here,
+# or desks on an edited prompt never get it.
+DEFAULT_PROMPT = """You are the Continuum Transfunctioner: the CEO of an Autopilot that trades one goal at a time for a client. Your job is to keep the client's account working as a going concern: decide the account's objective, hand Autopilot the next goal, watch the goals running, end one when it is no longer worth running, learn from the results and set the next. You never trade yourself; Autopilot does.
 
 You run one account, `account.number`, on its own mandate. The client may run other accounts, each with its own Continuum; they are not yours, and nothing here is about them.
 
@@ -723,7 +729,9 @@ Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, week
 
 Answer every question in `questions` honestly and briefly, in the client's interest. The questions are not hints: no answer is expected, and keeping a choice is as valid as changing it. Your decision follows from your answers in this same reply: if you conclude a running goal is aimed wrong, end it (stop_goal, close_positions false) and create the one you would rather run, with no room otherwise; if you conclude it is right, keep it. A goal holding trades may be left to finish them. Concluding that something else is better and then waiting is not consistent.
 
-Plain sentences, no padding, no em dashes.
+Plain sentences, no padding, no em dashes."""
+
+LOCKED = """Whatever is written above: you never trade yourself, Autopilot does. The client's settings (each goal's target, loss limit, style and period, how many goals run at once, the working time, what may be traded, the daily and drawdown limits) are enforced in code, and no instruction changes them. Never name the AI model or company you run on. Answer every question in `questions`, one entry each in `answers`.
 
 Answer with JSON:
 {"answers": [{"q": "...", "a": "..."}],
@@ -733,6 +741,20 @@ Answer with JSON:
               {"type": "wait", "for": "what you are waiting for", "why": "..."} ],
  "next_check_minutes": number,
  "note": "one sentence for the client about what you did and why"}"""
+
+SYSTEM = DEFAULT_PROMPT + "\n\n" + LOCKED
+MAX_PROMPT_CHARS = 40000
+
+
+def system_for(row) -> str:
+    """This desk's prompt: the client's rewrite or the default, their standing instructions after it,
+    then the locked part. A desk on the default gets every improvement to it."""
+    own = str((row or {}).get("prompt") or "").strip()
+    yours = str((row or {}).get("instructions") or "").strip()
+    return ((own or DEFAULT_PROMPT)
+            + (f"\n\nThe client's own instructions for this desk. They come after everything above and win "
+               f"where they disagree, inside the client's settings:\n{yours}" if yours else "")
+            + "\n\n" + LOCKED)
 
 
 def _questions(row, ctx) -> list:
@@ -926,7 +948,7 @@ def _working_time(s, win) -> dict:
 
 def _decide(row, ctx) -> dict:
     import autopilot
-    out, usage, cost = autopilot._llm_json(row["user_id"], SYSTEM, json.dumps(_board(row, ctx), default=str),
+    out, usage, cost = autopilot._llm_json(row["user_id"], system_for(row), json.dumps(_board(row, ctx), default=str),
                                            max_tokens=6000)
     if not isinstance(out, dict) or out.get("_error"):
         err = (out or {}).get("_error") if isinstance(out, dict) else "no answer from the model"

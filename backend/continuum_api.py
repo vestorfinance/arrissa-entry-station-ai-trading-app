@@ -159,6 +159,52 @@ def read(desk: str | None = Query(None), user: dict = Depends(current_user)):
     return _view(user["id"], desk)
 
 
+def _prompt_view(row) -> dict:
+    return {"desk": row["id"], "account": row["settings"].get("account"),
+            "prompt": row["prompt"] or ct.DEFAULT_PROMPT, "default_prompt": ct.DEFAULT_PROMPT,
+            "edited": bool(row["prompt"]), "instructions": row["instructions"],
+            "locked": ct.LOCKED.split("\n\nAnswer with JSON:")[0], "max_chars": ct.MAX_PROMPT_CHARS}
+
+
+@router.get("/prompt")
+def read_prompt(desk: str | None = Query(None), user: dict = Depends(current_user)):
+    """The prompt this desk works from, whether it is the default, the default itself, and the
+    client's standing instructions, so the page can show them and put the default back."""
+    return _prompt_view(_desk(user["id"], desk))
+
+
+@router.put("/prompt")
+def save_prompt(body: dict = Body(...), desk: str | None = Query(None), user: dict = Depends(current_user)):
+    """Save the client's rewrite of this desk's prompt, their instructions, or put the default back.
+    Text matching the default is stored as no edit, so later improvements still reach this desk.
+    Applies from its next look."""
+    row = _desk(user["id"], desk)
+    body = body or {}
+    sets, args = [], []
+    if body.get("instructions") is not None:
+        sets.append("instructions = %s"); args.append(str(body["instructions"]).strip()[:8000] or None)
+    if body.get("reset_prompt"):
+        sets.append("prompt = NULL")
+    elif body.get("prompt") is not None:
+        text = str(body["prompt"]).strip()
+        if not text:
+            raise HTTPException(422, "An empty prompt would leave Continuum with no instructions. "
+                                     "Use Reset to default to put the original back.")
+        if len(text) > ct.MAX_PROMPT_CHARS:
+            raise HTTPException(422, f"That prompt is {len(text):,} characters. The most it can be is "
+                                     f"{ct.MAX_PROMPT_CHARS:,}.")
+        sets.append("prompt = %s"); args.append(None if text == ct.DEFAULT_PROMPT.strip() else text)
+    if sets:
+        with db.connect() as conn:
+            conn.execute(f"UPDATE continuum SET {', '.join(sets)}, updated_at = now() WHERE id = %s AND user_id = %s",
+                         (*args, row["id"], user["id"]))
+            conn.commit()
+        what = ("put its prompt back to the default" if body.get("reset_prompt") else
+                "changed its prompt" if body.get("prompt") is not None else "changed your instructions to it")
+        ct.log(row["id"], "switch", f"You {what}. It applies from its next look.")
+    return _prompt_view(ct.get(row["id"]))
+
+
 @router.post("/desks")
 def add(body: dict = Body(...), user: dict = Depends(current_user)):
     """One more account, with its own mandate, starting from the defaults and switched off."""
