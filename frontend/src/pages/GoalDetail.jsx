@@ -585,7 +585,8 @@ function DeskTiles({ d }) {
         <span className="goal-tile-label"><Shield size={14} /> Risk room</span>
         <strong>{num(r.max_next_trade_risk)}</strong>
         <span className="goal-meter goal-meter--warn"><span style={{ width: `${roomUsed}%` }} /></span>
-        <small>The most the next trade may risk at its stop{r.loss_limit ? `, out of a ${num(r.loss_limit)} limit` : ''}</small>
+        <small>The most the next trade may risk at its stop{r.loss_limit ? `, out of a ${num(r.loss_limit)} limit` : ''}
+          {r.per_trade_limit != null ? `. One trade: at most ${num(r.per_trade_limit)}` : ''}</small>
       </div>
     </div>
   )

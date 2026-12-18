@@ -660,6 +660,10 @@ def _room_words(room, best) -> str:
     """How much of the loss limit is left, and what holds the rest, so "10.42 more" is never read as
     the whole budget: it is 226.42, with 216 of it at the stop of an order already working."""
     cap = (room or {}).get("loss_limit")
+    one = (room or {}).get("per_trade_limit")
+    if one is not None and best >= one - 0.005:
+        return (f"one trade may risk at most {one:,.2f} ({(room or {}).get('per_trade_basis') or 'the per-trade limit'}"
+                f"{f' of {cap:,.2f}' if cap and (room or {}).get('per_trade_basis') == 'a quarter of the loss limit' else ''})")
     if not cap or best >= cap:
         return f"this goal can only put {best:,.2f} more at risk"
     held = []
@@ -756,12 +760,20 @@ def _on_instrument(goal_id, pid, args) -> dict:
     return out
 
 
+# With no per-trade limit set by the client, one trade may risk at most this share of the goal's
+# loss limit. FX Scalp Active (18 Dec) put 1,108 of its 1,111.74 limit on one EURUSD sell at
+# conviction 3 of 5: a single stop-out would have ended the goal. A quarter means four straight
+# losers, not one, reach the limit. The client's own per-trade % replaces it.
+ONE_TRADE_SHARE = 0.25
+
+
 def risk_room(goal, pl, t) -> dict:
     """How much more this goal may put at risk, measured at the stops.
 
     Realised, plus what every open trade would come to at its own stop. A stop already
     past entry counts in the goal's favour, so protecting a trade frees up room to take
-    the next one, which is how a trader actually thinks about it."""
+    the next one, which is how a trader actually thinks about it. One trade never takes
+    more than the client's per-trade limit, or a quarter of the loss limit without one."""
     hard = (goal.get("plan") or {}).get("hard") or {}
     cap, day = _money(hard.get("max_loss_money")), _money(hard.get("daily_loss_stop_money"))
     at_stops, unbounded = 0.0, False
@@ -788,13 +800,15 @@ def risk_room(goal, pl, t) -> dict:
     room = cap + realised + at_stops if cap else None
     day_room = day + realised_today(goal["id"], bool(pl.get("paper"))) + at_stops if day else None
     per_trade = None
+    pct = _num(hard.get("max_risk_per_trade_pct"))
     try:
-        pct = _num(hard.get("max_risk_per_trade_pct"))
         if pct:
             b = t.balance() or {}
             per_trade = float(b.get("equity") or b.get("balance") or 0) * pct / 100.0
     except Exception:
         pass
+    if per_trade is None and cap:
+        per_trade = cap * ONE_TRADE_SHARE
     limits = [x for x in (room, day_room, per_trade) if x is not None]
     best = max(0.0, min(limits)) if limits else None
     return {"loss_limit": cap, "day_limit": day, "realised": round(realised, 2),
@@ -802,6 +816,8 @@ def risk_room(goal, pl, t) -> dict:
             "room": round(max(room, 0), 2) if room is not None else None,
             "day_room": round(max(day_room, 0), 2) if day_room is not None else None,
             "per_trade_limit": round(per_trade, 2) if per_trade is not None else None,
+            "per_trade_basis": ("the client's per-trade limit" if pct else
+                                "a quarter of the loss limit" if per_trade is not None else None),
             "max_next_trade_risk": round(best, 2) if best is not None else None,
             "open_position_without_stop": unbounded}
 

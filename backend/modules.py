@@ -53,7 +53,7 @@ MANIFEST = "module.json"
 # nothing to notice.
 #
 # Raise it in the same commit as the change. See FINDINGS.md.
-CORE_VERSION = "1.4.205"
+CORE_VERSION = "1.4.206"
 
 # Loaded this boot: id -> {"manifest", "path", "status", "error"}
 _loaded: dict = {}
@@ -276,6 +276,38 @@ def _run_schema(path: Path, manifest: dict):
     return manifest["version"]
 
 
+def catch_up_counters(tables) -> list:
+    """A row copied in from the store keeps the id it had there, and the table's own counter does
+    not move past it. Fed Watch stopped saving at 05:43 on 18 Dec: every insert was refused as a
+    duplicate id, because the history fill had brought in 20,000 rows above the counter. Moves
+    each serial counter on these tables past its highest id. Never moves one back, never raises,
+    safe on every start."""
+    import re
+    name_ok = re.compile(r"^[a-z_][a-z0-9_]*$")
+    seq_ok = re.compile(r"^[a-z_][a-z0-9_.]*$")
+    moved = []
+    try:
+        with db.connect() as conn:
+            for t in tables or []:
+                if not name_ok.match(str(t)) or not conn.execute("SELECT to_regclass(%s) AS r", (t,)).fetchone()["r"]:
+                    continue
+                cols = conn.execute(
+                    "SELECT a.attname AS col, pg_get_serial_sequence(%s, a.attname) AS seq FROM pg_attribute a "
+                    "WHERE a.attrelid = to_regclass(%s) AND a.attnum > 0 AND NOT a.attisdropped", (t, t)).fetchall()
+                for c in cols:
+                    if not c["seq"] or not name_ok.match(c["col"]) or not seq_ok.match(c["seq"]):
+                        continue
+                    top = conn.execute(f"SELECT max({c['col']}) AS m FROM {t}").fetchone()["m"]
+                    now = conn.execute(f"SELECT last_value AS v FROM {c['seq']}").fetchone()["v"]
+                    if top is not None and now < top:
+                        conn.execute("SELECT setval(%s, %s)", (c["seq"], top))
+                        moved.append(f"{t}.{c['col']} {now} -> {top}")
+            conn.commit()
+    except Exception as e:
+        print(f"[modules] could not check the id counters of {tables}: {e!r}"[:300], flush=True)
+    return moved
+
+
 def _import(path: Path, module_id: str, dotted: str):
     """Import `backend/x.py` from a module directory under a namespaced package,
     so two modules may both have a `routes.py` without colliding."""
@@ -346,6 +378,9 @@ def load_one(path: Path, installed_ids: set) -> dict:
 
     try:
         schema_version = _run_schema(path, manifest)
+        filled = [t.get("table") for t in ((manifest.get("backfill") or {}).get("tables") or []) if t.get("table")]
+        for m in catch_up_counters(filled) if filled else []:
+            print(f"[modules] {mid}: id counter moved past copied-in rows ({m})", flush=True)
         provides = manifest.get("provides") or {}
 
         # An entry point either registers itself when imported, or exposes a

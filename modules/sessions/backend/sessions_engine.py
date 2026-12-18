@@ -841,6 +841,84 @@ def now_state(bars, prof, now=None) -> dict | None:
                       f"by this point)" if head and head.get("verdict") else None)}
 
 
+AHEAD_HOURS = 4
+WEEKDAY_CLAMP = (0.5, 1.5)
+TODAY_WEIGHT = 0.5          # how much today's pace moves the usual: 1.4x today lifts the usual 20%
+
+
+def pace(bars, prof, now=None, hours=3) -> dict | None:
+    """How it is running today against ITS USUAL FOR THE SAME HOURS of the day: its last few
+    closed hours against what those hours usually bring. A London open as busy as London opens
+    usually are is 1.0, not "moving a lot"; a quiet Tokyo morning in a pair that is usually
+    busy then is below 1. `bars` include the forming hour, which is left out (half an hour)."""
+    now = _utc(now)
+    rows = _rows(bars)
+    normal = float((prof or {}).get("normal_hour") or 0)
+    usual = {h["hour_utc"]: h["activity"] for h in (prof or {}).get("hours_utc", [])}
+    if len(rows) < 2 or normal <= 0 or not usual:
+        return None
+    got = exp = 0.0
+    n = 0
+    for i in range(1, len(rows)):
+        t, _o, h, lo, _c = rows[i]
+        if not (now - timedelta(hours=hours + 1) <= t <= now - timedelta(hours=1)):
+            continue
+        u = usual.get(t.hour)
+        if not u:
+            continue
+        pc = rows[i - 1][4]
+        got += max(h - lo, abs(h - pc), abs(lo - pc))
+        exp += u * normal
+        n += 1
+    if not n or exp <= 0:
+        return None
+    return {"vs_usual_same_hours": round(got / exp, 2), "hours": n}
+
+
+def ahead(prof, now=None, hours=AHEAD_HOURS, always_open=False, today=None) -> dict | None:
+    """What it usually does in the hours AHEAD, not what it just did: its usual activity hour by
+    hour from now (by UTC hour of day, and day of week, against its own normal hour; nothing
+    where its market is shut), then that moved by today's pace. A market leaving its busy hours
+    quietens whatever it just did; one heading into them picks up. Pure."""
+    now = _utc(now)
+    usual = {h["hour_utc"]: h["activity"] for h in (prof or {}).get("hours_utc", [])}
+    if not usual:
+        return None
+    names = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    wd = {k: v for k, v in ((prof or {}).get("weekdays") or {}).items() if v}
+    wd_mean = _mean(list(wd.values())) or 1.0
+    hours = max(1, min(int(round(float(hours or AHEAD_HOURS))), 24))
+    start = now.replace(minute=0, second=0, microsecond=0)
+    first = 1 - (now - start).total_seconds() / 3600       # what is left of the hour we are in
+    slots, shut = [], 0
+    for k in range(hours + 1):
+        t = start + timedelta(hours=k)
+        weight = first if k == 0 else (1.0 if k < hours else 1 - first)
+        if weight <= 0:
+            continue
+        mid = t + timedelta(minutes=30)
+        if not always_open and not fx_open(mid):
+            a = 0.0
+            shut += 1
+        else:
+            f = wd.get(names[mid.weekday()])
+            f = min(max(f / wd_mean, WEEKDAY_CLAMP[0]), WEEKDAY_CLAMP[1]) if f else 1.0
+            a = usual.get(mid.hour, 0.0) * f
+        slots.append((a, weight))
+    total = sum(w for _a, w in slots)
+    usual_ahead = sum(a * w for a, w in slots) / total if total else 0.0
+    ratio = (today or {}).get("vs_usual_same_hours") if isinstance(today, dict) else today
+    lift = 1 + TODAY_WEIGHT * (min(max(float(ratio), 0.4), 2.5) - 1) if ratio else 1.0
+    shape = [round(a, 1) for a, _w in slots][:6]
+    now_a = shape[0] if shape else 0
+    later = _mean(shape[1:4]) if len(shape) > 1 else now_a
+    trend = ("picking up" if later > max(now_a * 1.25, now_a + 0.2) else
+             "fading" if later < min(now_a * 0.8, now_a - 0.2) else "steady")
+    return {"hours": hours, "usual_ahead": round(usual_ahead, 2), "today_vs_usual_same_hours": ratio,
+            "expected_ahead": round(usual_ahead * lift, 2), "next_hours": shape, "trend": trend,
+            "shut_hours": shut}
+
+
 def row(symbol, cls, prof, state, bucket) -> dict:
     """One instrument in one session, for a ranking."""
     stat = ((prof or {}).get("sessions") or {}).get(bucket) or {}

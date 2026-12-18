@@ -152,6 +152,39 @@ class Proven(unittest.TestCase):
         self.assertIsNone(ts.detect_offset([{"t": (hour - 30 * 3600) * 1000}]))
 
 
+class Ahead(unittest.TestCase):
+    """Chosen by the hours ahead, not the hours just gone: USDJPY was picked on a busy hour it
+    was leaving."""
+
+    def setUp(self):
+        self.p = E.profile(bars())             # busy 09-12 UTC on weekdays, quiet otherwise
+
+    def test_leaving_the_busy_hours_reads_quieter_than_heading_into_them(self):
+        into = E.ahead(self.p, at("2026-12-16T07:30"), 4)
+        leaving = E.ahead(self.p, at("2026-12-16T12:30"), 4)
+        self.assertGreater(into["usual_ahead"], 1.5 * leaving["usual_ahead"])
+        self.assertEqual(into["trend"], "picking up")
+        self.assertEqual(leaving["trend"], "fading")
+
+    def test_an_ordinary_busy_open_is_an_ordinary_day(self):
+        now = at("2026-12-16T11:30")
+        same = [b for b in bars(days=1, start="2026-12-16T00:00") if b["t"] <= now.timestamp() * 1000]
+        self.assertAlmostEqual(E.pace(same, self.p, now)["vs_usual_same_hours"], 1.0, places=1)
+
+    def test_today_running_hot_lifts_the_usual_halfway(self):
+        now = at("2026-12-16T12:30")                  # its last three closed hours were all London
+        hot = [b for b in bars(days=1, start="2026-12-16T00:00", big=6.0) if b["t"] <= now.timestamp() * 1000]
+        today = E.pace(hot, self.p, now)
+        self.assertAlmostEqual(today["vs_usual_same_hours"], 2.0, places=1)
+        a = E.ahead(self.p, now, 4, today=today)
+        self.assertAlmostEqual(a["expected_ahead"], round(a["usual_ahead"] * 1.5, 2), places=1)
+
+    def test_shut_hours_bring_nothing_except_for_coins(self):
+        fri = at("2026-12-18T20:00")                                         # FX shuts 22:00 UTC
+        self.assertEqual(E.ahead(self.p, fri, 4)["shut_hours"], 2)
+        self.assertEqual(E.ahead(self.p, fri, 4, always_open=True)["shut_hours"], 0)
+
+
 class Ranking(unittest.TestCase):
     def setUp(self):
         for d in (ts._prof, ts._recent, ts._brief, ts._offset):
@@ -184,6 +217,12 @@ class Ranking(unittest.TestCase):
         self.assertEqual(b["columns"][0], "symbol")
         self.assertEqual(len(b["rows"]), 2)
         self.assertIn("Trading Sessions", b["read"])
+        self.assertEqual(b["hours_ahead"], 4)
+        self.assertEqual(set(b["best_ahead_by_class"]), {"fx"})
+        self.assertIn("expected_ahead", b["columns"])
+        with mock.patch.object(ts, "_read", side_effect=self.fake_read), \
+                mock.patch.object(ts, "_db_get", return_value=None), mock.patch.object(ts, "_db_put"):
+            self.assertEqual(ts.desk_brief(None, "123", ["EURUSD"], hours=6)["hours_ahead"], 6)
 
     def test_an_unknown_session_is_refused_plainly(self):
         with self.assertRaises(ValueError):

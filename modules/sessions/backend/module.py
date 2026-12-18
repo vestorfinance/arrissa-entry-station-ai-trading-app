@@ -59,19 +59,21 @@ def sessions_known(api_key: str = Query(...), symbol: str = Query(...)):
 
 @router.get("/sessions/instrument")
 def sessions_instrument(api_key: str = Query(...), symbol: str = Query(...), days: int = Query(ts.DEFAULT_DAYS),
-                        account: str = Query(None)):
-    """One instrument: known behaviour, measured behaviour per session, and how it moves now."""
+                        account: str = Query(None), hours: int = Query(None)):
+    """One instrument: known behaviour, measured behaviour per session, how it moves now, and
+    what its next `hours` usually bring."""
     row = _api_user(api_key)
-    return _run(ts.instrument, row["user_id"], symbol, account, days)
+    return _run(ts.instrument, row["user_id"], symbol, account, days, hours)
 
 
 @router.get("/sessions/instruments")
 def sessions_instruments(api_key: str = Query(...), session: str = Query("now"), symbols: str = Query(None),
                          days: int = Query(ts.DEFAULT_DAYS), account: str = Query(None),
-                         limit: int = Query(None)):
-    """Which instruments move in a session, and which are moving as usual in it right now."""
+                         limit: int = Query(None), hours: int = Query(None)):
+    """Which instruments move in a session, which are moving as usual in it right now, and which
+    have the most movement in their next `hours`."""
     row = _api_user(api_key)
-    return _run(ts.instruments, row["user_id"], symbols, session, account, days, limit=limit)
+    return _run(ts.instruments, row["user_id"], symbols, session, account, days, limit=limit, hours=hours)
 
 
 @router.get("/sessions/status")
@@ -93,7 +95,8 @@ TOOL_SCHEMA = {
         "session": {"type": "string", "description": "For instruments: now (default), Sydney, Tokyo, London, "
                                                      "New York, an overlap such as 'London New York', Weekend."},
         "days": {"type": "integer", "description": "How many past days to measure, 5 to 60 (default 20)."},
-        "hours": {"type": "integer", "description": "For schedule: how far ahead, up to 168."},
+        "hours": {"type": "integer", "description": "For schedule: how far ahead, up to 168. For instrument and "
+                                                    "instruments: how many hours ahead to read (default 4, up to 24)."},
         "account": {"type": "string", "description": "Which account to read bars through (default: active)."},
     },
     "required": [],
@@ -119,7 +122,7 @@ def _tool(args, user_id=None, **_kw):
         if view == "known":
             return ts.known(args.get("symbol") or "")
         if view == "instrument":
-            out = ts.instrument(user_id, args.get("symbol"), args.get("account"), args.get("days"))
+            out = ts.instrument(user_id, args.get("symbol"), args.get("account"), args.get("days"), args.get("hours"))
             prof = out.pop("proven")
             out.pop("sessions_table", None)
             out["proven"] = {"sessions": {b: {k: v for k, v in s.items() if k != "usual_range_after_hours"}
@@ -130,7 +133,7 @@ def _tool(args, user_id=None, **_kw):
             return out
         if view == "instruments":
             out = ts.instruments(user_id, args.get("symbols"), args.get("session") or "now",
-                                 args.get("account"), args.get("days"), budget=25)
+                                 args.get("account"), args.get("days"), budget=25, hours=args.get("hours"))
             out["rows"] = out["rows"][:25]
             return out
         if view == "digest":
@@ -147,7 +150,7 @@ def _node(text, context, ctx, nv):
     p = eng._params(ctx, nv, "Trading Sessions",
                     "Fields: view (now | instrument | instruments | schedule | known); symbol (for instrument or "
                     "known); symbols (comma list, for instruments); session (now, Sydney, Tokyo, London, New York, "
-                    "an overlap, Weekend); days (5 to 60); hours (for schedule).",
+                    "an overlap, Weekend); days (5 to 60); hours (for schedule, or the hours ahead for instrument(s)).",
                     text, context, {"view": "now"})
     return _tool(p, user_id=(ctx or {}).get("user_id"))
 

@@ -171,7 +171,7 @@
       "id": "movers",
       "type": "table",
       "title": "Which instruments move in a session",
-      "sub": "Usual activity is how busy its hours in that session are against its own average hour: above 1 is one of its active sessions. So far against usual compares today's range with its usual range by this point in the session. A first look measures weeks of bars, so a long list can take a moment.",
+      "sub": "Usual activity is how busy its hours in that session are against its own average hour: above 1 is one of its active sessions. So far against usual compares today's range with its usual range by this point in the session. Next hours, expected is what its next 4 hours usually bring from now against its own average hour, moved halfway by how today is running against its usual for the same hours; Heading into says whether busier or quieter hours are coming. A first look measures weeks of bars, so a long list can take a moment.",
       "icon": "Radar",
       "endpoint": "/api/v1/sessions/instruments",
       "inputs": [
@@ -202,6 +202,8 @@
         {"key": "so_far_vs_usual", "label": "So far vs usual", "format": "number", "digits": 2},
         {"key": "verdict", "label": "Now", "format": "badge"},
         {"key": "move_so_far_in_normal_hours", "label": "Move so far", "format": "signed"},
+        {"key": "expected_ahead", "label": "Next hours, expected", "format": "number", "digits": 2},
+        {"key": "ahead_trend", "label": "Heading into", "format": "text"},
         {"key": "busiest_session", "label": "Its busiest session", "muted": true}
       ]
     },

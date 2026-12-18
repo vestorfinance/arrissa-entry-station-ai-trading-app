@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -199,6 +200,97 @@ class AnswersAreActedOn(unittest.TestCase):
                 mock.patch.object(continuum, "_tell"):
             continuum._act(row, ctx, out)
         self.assertEqual(done, ["stop", "start"])
+
+
+class ChoosesByTheHoursAhead(unittest.TestCase):
+    """With the Trading Sessions read, classes are compared on what the goal's hours usually bring
+    from now, and a goal it just started is not replaced on the same numbers."""
+
+    def ctx(self, room=0, made=None, just=False, aimed="fx"):
+        g = {"id": "g1", "title": "FX Scalp Active", "status": "live", "health": {"open_trades_and_orders": 0},
+             "created_at": made or (datetime.now(timezone.utc) - timedelta(hours=2))}
+        return {"room": room, "running": [g] if not room else [], "just_finished": just, "finished": [],
+                "traded": {}, "aims_running": {"g1": [aimed]}, "idle_min": None, "market_open": True,
+                "stalled": [], "gov": {"drawdown_pct": 0, "may_start": True},
+                # the hours just gone say FX; the hours ahead say crypto
+                "movement": {"busiest_by_class": {
+                    "fx": {"symbol": "USDJPYm", "activity_vs_normal": 1.84, "move_4h": 1.0},
+                    "crypto": {"symbol": "BTCUSDm", "activity_vs_normal": 0.7, "move_4h": 0.1}}},
+                "session": {"hours_ahead": 6, "best_ahead_by_class": {
+                    "fx": {"symbol": "USDJPYm", "expected_ahead": 0.62, "usual_ahead": 0.7, "today": 0.8,
+                           "trend": "fading", "next_hours": [1.2, 0.6, 0.5]},
+                    "crypto": {"symbol": "BTCUSDm", "expected_ahead": 1.1, "usual_ahead": 1.0, "today": 1.2,
+                               "trend": "steady", "next_hours": [1.0, 1.1, 1.0]}}}}
+
+    def row(self):
+        return {"id": "d", "state": {"questions_at": 9e12}, "settings": {"questions_every_h": 1, "drawdown_pct": 10}}
+
+    def test_the_hours_ahead_decide_not_the_hours_gone(self):
+        got = continuum._misaimed(self.ctx())
+        self.assertEqual([(g["id"], cls, other[0]) for g, cls, _m, other in got], [("g1", "fx", "crypto")])
+        q = continuum._questions(self.row(), self.ctx())
+        self.assertIn("expects 0.62 of its normal over the next 6h", q[0])
+        self.assertIn("fading", q[0])
+
+    def test_a_goal_it_just_started_is_left_to_work(self):
+        self.assertEqual(continuum._misaimed(self.ctx(made=datetime.now(timezone.utc) - timedelta(minutes=5))), [])
+
+    def test_choosing_lists_every_class_by_the_hours_ahead(self):
+        q = continuum._questions(self.row(), self.ctx(room=1))
+        pick = [x for x in q if x.startswith("Where should the next goal aim?")]
+        self.assertTrue(pick, q)
+        self.assertLess(pick[0].index("BTCUSDm"), pick[0].index("USDJPYm"))
+
+    def test_an_end_already_replaced_does_not_ask_for_a_next_goal(self):
+        q = continuum._questions(self.row(), self.ctx(just=True, made=datetime.now(timezone.utc)))
+        self.assertFalse([x for x in q if "what should the next goal be" in x], q)
+        self.assertTrue([x for x in q if "not a reason to replace one" in x], q)
+
+    def test_a_young_goal_is_kept_when_asked_to_replace_it(self):
+        done = []
+        row = {"id": "d", "user_id": "u", "state": {}, "settings": {"max_goals": 1, "objective_mode": "own"}}
+        ctx = self.ctx(made=datetime.now(timezone.utc) - timedelta(minutes=2))
+        out = {"actions": [{"type": "stop_goal", "goal_id": "g1"},
+                           {"type": "create_goal", "focus": "fx", "title": "FX Scalp Active"}]}
+        with mock.patch.object(continuum, "_stop_goal", side_effect=lambda *a, **k: done.append("stop")), \
+                mock.patch.object(continuum, "_make_goal",
+                                  side_effect=lambda *a, **k: done.append("start") or {"goal_id": "g2", "started": True}), \
+                mock.patch.object(continuum, "_goals", return_value=[{"status": "live"}]), \
+                mock.patch.object(continuum, "log") as log, mock.patch.object(continuum, "save_state"), \
+                mock.patch.object(continuum, "_tell"):
+            continuum._act(row, ctx, out)
+        self.assertEqual(done, [])
+        self.assertTrue(any("has not had time to work" in str(c) for c in log.call_args_list))
+
+
+class OneTradeCannotTakeTheWholeRoom(unittest.TestCase):
+    """FX Scalp Active put 1,108 of its 1,111.74 loss limit on one EURUSD sell."""
+
+    class T:
+        def balance(self):
+            return {"equity": 55587.0}
+
+        def point_value(self, sym, vol):
+            return {"money_per_price_unit": 100000.0 * vol}
+
+    def goal(self, pct=None):
+        return {"id": "g", "plan": {"hard": {"max_loss_money": 1111.74, "max_risk_per_trade_pct": pct}}}
+
+    def test_a_quarter_of_the_limit_when_the_client_set_none(self):
+        r = guard.risk_room(self.goal(), {"rows": [], "realised": 0}, self.T())
+        self.assertAlmostEqual(r["max_next_trade_risk"], 277.94, places=1)
+        self.assertEqual(r["per_trade_basis"], "a quarter of the loss limit")
+        self.assertIn("one trade may risk at most 277.9", guard._room_words(r, r["max_next_trade_risk"]))
+
+    def test_the_clients_own_per_trade_limit_wins(self):
+        r = guard.risk_room(self.goal(pct=1.0), {"rows": [], "realised": 0}, self.T())
+        self.assertAlmostEqual(r["max_next_trade_risk"], 555.87, places=1)
+
+    def test_the_overall_room_still_binds_below_it(self):
+        held = {"rows": [{"sl": 1.075, "open_price": 1.07162, "type": 1, "volume": 3.28, "instrument": "EURUSD"}],
+                "realised": 0}
+        r = guard.risk_room(self.goal(), held, self.T())
+        self.assertAlmostEqual(r["max_next_trade_risk"], 1111.74 - 1108.64, places=1)
 
 
 class GoalEnds(unittest.TestCase):

@@ -572,6 +572,11 @@ def backfill(module_id: str, log=print) -> dict:
                     failed += 1
                     first_error = first_error or f"{name}: {type(e).__name__}: {str(e)[:200]}"
         conn.commit()
+    # The rows came with the store's ids: move this instance's counters past them, or its own
+    # next save collides with one (Fed Watch stopped saving for good that way).
+    import modules as module_system
+    for m in module_system.catch_up_counters(list(tables)):
+        log(f"[backfill] {module_id}: id counter moved past copied-in rows ({m})")
     if failed:
         log(f"[backfill] {module_id}: {failed} row(s) refused, first: {first_error}")
     log(f"[backfill] {module_id}: {written} row(s) from the store")

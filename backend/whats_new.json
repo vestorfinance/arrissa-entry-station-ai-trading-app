@@ -2,6 +2,32 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.206",
+      "items": [
+        {
+          "title": "One trade can no longer use the whole loss limit",
+          "text": "Unless you set your own risk per trade, a single trade may now risk at most a quarter of the goal's loss limit, so one stop-out can never end a goal. The Risk room tile shows the most one trade may take.",
+          "link": "/goals"
+        },
+        {
+          "title": "Continuum chooses by the hours ahead",
+          "text": "With Trading Sessions installed, Continuum compares markets on what the goal's coming hours usually bring, by hour of day and weekday, adjusted by how each market is running today against its usual for those same hours. A market leaving its busy hours no longer wins on what it just did. The Trading Sessions page and API show each instrument's next hours too.",
+          "link": "/continuum"
+        },
+        {
+          "title": "No more start, then stop",
+          "text": "A goal Continuum has just started is given time to work. It is no longer stopped minutes later and replaced with the same goal.",
+          "link": "/continuum"
+        },
+        {
+          "title": "Fed Watch keeps updating",
+          "text": "Fixed Fed Watch stopping on some installs after its history was filled in. The app now repairs this by itself on start.",
+          "link": "/"
+        }
+      ],
+      "date": "2026-12-18T07:59:18Z"
+    },
+    {
       "version": "1.4.205",
       "items": [
         {

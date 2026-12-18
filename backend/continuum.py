@@ -273,25 +273,78 @@ def _record_by_class(ctx) -> dict:
 
 
 MISAIMED_RATIO = 1.3
+MISAIMED_MIN_AGE_MIN = 30
+AHEAD_MAX_H = 8
+
+
+def _ahead_hours(s) -> int:
+    """The goal's own time in hours (its period), capped: the hours ahead are read over the time a
+    goal will actually trade. A day averages every hour out, so it is capped at eight."""
+    try:
+        import autopilot_plan
+        now = _now()
+        h = (autopilot_plan._horizon(s.get("period"), now) - now).total_seconds() / 3600
+        return max(1, min(int(round(h)), AHEAD_MAX_H))
+    except Exception:
+        return 4
+
+
+def _class_board(ctx):
+    """Per class, its best instrument and the number classes are compared on, worded for the
+    questions: {class: {"symbol", "score", "says"}}. The hours AHEAD when the Trading Sessions
+    module is installed (what the goal's hours usually bring from now, moved by today's pace
+    against its usual for the same hours), else the last four hours. Choosing by the hours just
+    gone picked a market on a busy hour it was leaving, then stopped what it had started."""
+    sess = ctx.get("session") or {}
+    ahead = sess.get("best_ahead_by_class")
+    if ahead:
+        h = sess.get("hours_ahead") or 4
+        return {k: {"symbol": v["symbol"], "score": float(v["expected_ahead"] or 0),
+                    "says": (f"{v['symbol']} ({k}) expects {v['expected_ahead']} of its normal over the next {h}h "
+                             f"(usually {v['usual_ahead']} in these hours"
+                             + (f", today {v['today']}x its usual for the same hours" if v.get("today") else "")
+                             + f", {v['trend']})")}
+                for k, v in ahead.items()}
+    busiest = (ctx.get("movement") or {}).get("busiest_by_class") or {}
+    return {k: {"symbol": v["symbol"], "score": float(v["activity_vs_normal"] or 0),
+                "says": f"{v['symbol']} ({k}, activity {v['activity_vs_normal']}, 4h move {v['move_4h']})",
+                "raw": v}
+            for k, v in busiest.items()}
+
+
+def _age_min(g):
+    made = g.get("created_at")
+    if not made:
+        return None
+    try:
+        made = made if isinstance(made, datetime) else datetime.fromisoformat(str(made))
+        made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+        return (_now() - made).total_seconds() / 60
+    except (TypeError, ValueError):
+        return None
 
 
 def _misaimed(ctx) -> list:
-    """Running goals that hold nothing and are aimed at a class clearly quieter than another now:
-    [(goal, its class, its busiest, (other class, other's busiest))]. Crypto Scalp 21 sat flat on
-    BTC and ETH waiting for breakouts while USDJPY ran at 1.8 of its normal; the desk itself said
-    FX was better, then waited for an hour because "the goals it may run are all running"."""
-    busiest = (ctx.get("movement") or {}).get("busiest_by_class") or {}
+    """Running goals that hold nothing and are aimed at a class clearly quieter than another:
+    [(goal, its class, its best, (other class, other's best))], on the same numbers it chooses
+    by. Crypto Scalp 21 sat flat on BTC and ETH waiting for breakouts while USDJPY ran at 1.8 of
+    its normal; the desk itself said FX was better, then waited for an hour because "the goals
+    it may run are all running". A goal it started in the last half hour was chosen on these same
+    numbers and is left to work: starting a goal only to stop it is waste."""
+    board = _class_board(ctx)
     out = []
     for g in ctx.get("running") or []:
         if g.get("status") not in ("live", "thinking") or (g.get("health") or {}).get("open_trades_and_orders"):
             continue
-        aimed = (ctx.get("aims_running") or {}).get(str(g["id"])) or []
-        if len(aimed) != 1 or aimed[0] not in busiest:
+        age = _age_min(g)
+        if age is not None and age < MISAIMED_MIN_AGE_MIN:
             continue
-        mine = busiest[aimed[0]]
-        best = max(((k, v) for k, v in busiest.items() if k != aimed[0]),
-                   key=lambda kv: kv[1]["activity_vs_normal"], default=None)
-        if best and best[1]["activity_vs_normal"] >= max(1.0, MISAIMED_RATIO * float(mine["activity_vs_normal"] or 0)):
+        aimed = (ctx.get("aims_running") or {}).get(str(g["id"])) or []
+        if len(aimed) != 1 or aimed[0] not in board:
+            continue
+        mine = board[aimed[0]]
+        best = max(((k, v) for k, v in board.items() if k != aimed[0]), key=lambda kv: kv[1]["score"], default=None)
+        if best and best[1]["score"] >= max(1.0, MISAIMED_RATIO * mine["score"]):
             out.append((g, aimed[0], mine, best))
     return out
 
@@ -665,9 +718,9 @@ Crypto (BTCUSD, ETHUSD and the other coins) trades every hour of every day, week
 
 `markets.instruments.on_this_account_by_class` is what this account can trade inside the client's mandate: currencies, metals, indices, energy, crypto. Choose each goal's focus from the evidence across all of them; currency pairs are not the default, and a goal given 'all' screens every class it may trade. A focus outside the client's mandate is replaced by the mandate, and anything in `not_on_this_broker` cannot be traded here, so do not name it. Say in `why` why this focus and not the others.
 
-`markets.movement` measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. It is the evidence for "where is the movement". Your record only shows what you chose to try: if past goals all traded one class, that says nothing about the classes never tried, so never pick a class because earlier goals traded it. Aim each goal where the movement is now, and in `why` compare the focus with the busiest instruments of the other classes. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Compare classes only with the numbers measured against each instrument's own normal (`activity_vs_normal`, `move_4h`, `move_24h`, `busiest_by_class`); percent moves favour coins, which always move more. `record_by_class` shows what has been tried: winning in the only class ever tried is not evidence against the others, and a goal that ended with no trade found nothing where it was aimed, which counts against that focus. The client's `style` is how long trades last, not where: every class can be scalped, and liquid currency pairs, gold and indices in their sessions are the usual scalping markets. `your_recent_decisions` are your own earlier words, not evidence: a goal is never aimed somewhere because the last one was. Title each goal by its own focus, never a numbered series.
+`markets.movement`, shown only when the Trading Sessions read is missing, measures every open instrument you may trade: how busy its last four hours were against its own normal hour, and how far it has gone in 4 and 24 hours. Your record only shows what you chose to try: if past goals all traded one class, that says nothing about the classes never tried, so never pick a class because earlier goals traded it. Aim each goal where the movement will be over its hours, and in `why` compare the focus with the best of the other classes. The account's objective is about outcomes (growth, consistency, risk), never about particular instruments; each goal chooses its focus fresh. Compare classes only with the numbers measured against each instrument's own normal (`expected_ahead` and `best_ahead_by_class`, or without them `activity_vs_normal`, `move_4h`, `busiest_by_class`); percent moves favour coins, which always move more. `record_by_class` shows what has been tried: winning in the only class ever tried is not evidence against the others, and a goal that ended with no trade found nothing where it was aimed, which counts against that focus. The client's `style` is how long trades last, not where: every class can be scalped, and liquid currency pairs, gold and indices in their sessions are the usual scalping markets. `your_recent_decisions` are your own earlier words, not evidence: a goal is never aimed somewhere because the last one was. Title each goal by its own focus, never a numbered series.
 
-`markets.session`, when present, is the Trading Sessions read: the session on now, which of your instruments usually move in it (measured over past weeks against their own normal hour) and which are moving more or less than they usually do by this point in the session. Aim goals where this session's movers are. A market quiet in a session where it is usually quiet is normal; one quiet in a session where it is usually busy is not moving properly.
+`markets.session`, when present, is the Trading Sessions read, and it is the evidence for where to aim. For every instrument you may trade it says what the goal's next hours (`hours_ahead`) usually bring from now, by hour of day and weekday, measured over past weeks against its own normal hour (`usual_ahead`, with `next_hours` hour by hour and `trend`), how it is running today against its usual for the same hours (`today_vs_usual_same_hours`), and the two together (`expected_ahead`, ranked; `best_ahead_by_class`). Choose by `expected_ahead`, not by what a market did in the hours just gone: one leaving its busy hours quietens, one heading into them picks up. `so_far_vs_usual` and `move_so_far` are what the session has shown so far. A market quiet in hours where it is usually quiet is normal; one quiet where it is usually busy is not moving properly.
 
 Answer every question in `questions` honestly and briefly, in the client's interest, and let the answers drive the decision in this same reply. If an answer says another market or another approach is better now, act on it now. With no room for another goal, that means ending a running goal that holds nothing (stop_goal, close_positions false) and creating the right one in the same reply; a goal holding trades may be left to finish them. Saying something else is better and then waiting is never the answer.
 
@@ -690,29 +743,55 @@ def _questions(row, ctx) -> list:
     asked = []
     # One class over and over, chosen on its own record: put it to it, with the other classes'
     # numbers, before anything else. Still its decision.
-    deciding = ctx["room"] > 0 or ctx["just_finished"]
+    # Only with room for a goal: at 07:46 on 18 Dec the end of a goal it had already replaced was
+    # read as "a goal just ended, what next?", so it stopped the 2-minute-old replacement to make
+    # room and started the same goal again.
+    deciding = ctx["room"] > 0
     cls, n = _streak(ctx["finished"], ctx.get("traded") or {}, ctx.get("aims"))
+    board = _class_board(ctx)
+    ahead = bool((ctx.get("session") or {}).get("best_ahead_by_class"))
     if deciding and cls and n >= STREAK_ASK:
-        busiest = (ctx.get("movement") or {}).get("busiest_by_class") or {}
-        others = [f"{v['symbol']} ({k}, activity {v['activity_vs_normal']}, 4h move {v['move_4h']})"
-                  for k, v in busiest.items() if k != cls]
-        mine = busiest.get(cls)
+        others = [v["says"] for k, v in board.items() if k != cls]
+        mine = board.get(cls)
         dry = ((_record_by_class(ctx)["tried"]).get(cls) or {}).get("ended_with_no_trade") or 0
+        if ahead:
+            lead = (f"The best {cls} for the goal's hours: {mine['says']}. " if mine else "")
+            lead += f"Outside {cls}: {'; '.join(others)}. " if others else ""
+            ask = (f"Over the hours the next goal will trade, is {cls} really where the movement will be? ")
+        else:
+            raw = (mine or {}).get("raw") or {}
+            lead = (f"The busiest {cls} now: {mine['symbol']} (activity {raw.get('activity_vs_normal')}, 4h move "
+                    f"{raw.get('move_4h')}). " if mine else "")
+            lead += f"The busiest outside {cls}: {'; '.join(others)}. " if others else ""
+            ask = f"Measured against each instrument's own normal, is {cls} really where the movement is now? "
         asked.append(f"The last {n} goals were all {cls}, and nothing else has been tried"
                      + (f"; {dry} of the recent ones ended with no trade at all" if dry else "") + ". "
-                     + (f"The busiest {cls} now: {mine['symbol']} (activity {mine['activity_vs_normal']}, 4h move "
-                        f"{mine['move_4h']}). " if mine else "")
-                     + (f"The busiest outside {cls}: {'; '.join(others)}. " if others else "")
-                     + f"Measured against each instrument's own normal, is {cls} really where the movement is "
-                       f"now? Past wins only show what was tried, and the client's style says how long trades "
+                     + lead + ask
+                     + f"Past wins only show what was tried, and the client's style says how long trades "
                        f"last, not where: every class can be scalped. If the next goal is {cls} again, name the "
                        f"number that puts it ahead of these.")
+    elif deciding and ctx["room"] > 0 and ahead and len(board) > 1:
+        # Choose right the first time, on what the goal's hours usually bring from now, not on the
+        # hours just gone: the goal it starts should be the one it would not want to stop later.
+        ranked = sorted(board.values(), key=lambda v: v["score"], reverse=True)
+        h = (ctx.get("session") or {}).get("hours_ahead") or 4
+        asked.append(f"Where should the next goal aim? Over its next {h} hours, by each instrument's usual "
+                     f"behaviour in those hours and how it is running today: " + "; ".join(v["says"] for v in ranked)
+                     + ". Aim it where the most is expected, unless you name what outweighs that (a release "
+                       "due, a level about to break). What a market did in the hours just gone is not where it "
+                       "is going.")
     for g, cls, mine, (ocls, other) in _misaimed(ctx):
+        if ahead:
+            asked.append(f"\"{g['title']}\" holds nothing and is aimed at {cls}: {mine['says']}, while "
+                         f"{other['says']}. Ending it costs nothing because it holds nothing. In this same reply, "
+                         f"stop it (stop_goal, close_positions false) and create the next goal where the movement "
+                         f"is expected, or name the number that makes {cls} the better bet for the hours ahead.")
+            continue
         asked.append(f"\"{g['title']}\" holds nothing and is aimed at {cls}, where the busiest is {mine['symbol']} "
-                     f"at {mine['activity_vs_normal']} of its normal, while {other['symbol']} ({ocls}) is at "
-                     f"{other['activity_vs_normal']}. Ending it costs nothing because it holds nothing. In this same "
-                     f"reply, stop it (stop_goal, close_positions false) and create the next goal where the movement "
-                     f"is, or name the number that makes {cls} the better bet right now.")
+                     f"at {mine['raw']['activity_vs_normal']} of its normal, while {other['symbol']} ({ocls}) is at "
+                     f"{other['raw']['activity_vs_normal']}. Ending it costs nothing because it holds nothing. In this "
+                     f"same reply, stop it (stop_goal, close_positions false) and create the next goal where the "
+                     f"movement is, or name the number that makes {cls} the better bet right now.")
     obj = str(st.get("objective") or "")
     if obj and _names_instruments(obj):
         asked.append(f"The account's objective names instruments (\"{obj[:120]}\"). An objective is about "
@@ -732,7 +811,10 @@ def _questions(row, ctx) -> list:
             asked.append(f"\"{g['title']}\" {g['health']['stalled']}. Is it still worth running, or should you end it "
                          f"(stop_goal) so a fresh goal can work? If you keep it, say exactly what will make it trade.")
     if ctx["just_finished"]:
-        asked.append("A goal just ended. What did it achieve, why, and what should the next goal be?")
+        asked.append("A goal just ended. What did it achieve, why, and what should the next goal be?"
+                     if ctx["room"] > 0 else
+                     "A goal just ended. What did it achieve, and why? The goals you may run are running: "
+                     "this is not a reason to replace one.")
     full = ctx["room"] == 0 and any(g.get("status") in ("live", "thinking") for g in ctx.get("running") or [])
     losses = 0
     for g in ctx["finished"]:
@@ -803,7 +885,7 @@ def _board(row, ctx) -> dict:
         events = []
     # Its own earlier words, read back every look, kept it on one class: ten notes in a row saying
     # "the crypto scalp on BTC and ETH". Choosing the next goal, it gets the last few, no answers.
-    choosing = ctx["room"] > 0 or ctx["just_finished"]
+    choosing = ctx["room"] > 0
     with db.connect() as conn:
         recent = [{"kind": r["kind"], "note": r["note"][:240], "at": str(r["created_at"])[:16]} for r in conn.execute(
             "SELECT kind, note, created_at FROM continuum_log WHERE continuum_id = %s AND kind = ANY(%s) "
@@ -889,6 +971,7 @@ def _act(row, ctx, out):
     mine = {g["id"] for g in ctx["running"]}
     acts = [a for a in (out.get("actions") or [])[:4] if isinstance(a, dict)]
     acts.sort(key=lambda a: 0 if a.get("type") == "stop_goal" else 1)
+    replacing = any(a.get("type") == "create_goal" for a in acts)
     for a in acts:
         kind = a.get("type")
         if kind == "create_goal":
@@ -913,6 +996,16 @@ def _act(row, ctx, out):
             gid = str(a.get("goal_id") or "")
             if gid not in mine:
                 log(cid, "note", "Asked to stop a goal that is not one of its own running goals, so nothing was stopped.")
+                continue
+            # Replacing a goal it started minutes ago, on the same numbers, only starts the same thing
+            # again. A plain stop, or one that closes positions, is never held back.
+            g = next((x for x in ctx["running"] if x["id"] == gid), None) or {}
+            age = _age_min(g)
+            if (replacing and not a.get("close_positions") and age is not None and age < MISAIMED_MIN_AGE_MIN
+                    and not (g.get("health") or {}).get("open_trades_and_orders")):
+                log(cid, "note", f"Kept \"{g.get('title')}\": it started {int(age)} min ago and has not had time to "
+                                 f"work. A goal is not replaced in its first {MISAIMED_MIN_AGE_MIN} minutes.",
+                    {"goal_id": gid})
                 continue
             try:
                 _stop_goal(uid, gid, close=bool(a.get("close_positions")), why=a.get("why") or "it ended it early")
@@ -1116,11 +1209,26 @@ def _cycle(cid, force):
     except Exception as e:
         ctx["instruments"] = {}
         print(f"[continuum] could not list the instruments on {s['account']}: {e!r}"[:300], flush=True)
+    # The session, read from the Trading Sessions module when it is installed: it does the work
+    # (which session, and what each instrument's next hours usually bring, moved by how it is
+    # running today); this only asks. The goal's hours are what matter, so it reads that far.
+    ctx["session"] = None
     try:
-        ctx["movement"] = movement(row, ctx["instruments"])
+        import registry
+        prov = registry.get("sessions")
+        if prov:
+            ctx["session"] = prov.desk_brief(user_id, s["account"], [
+                sym for syms in ((ctx.get("instruments") or {}).get("by_class") or {}).values() for sym in syms or []],
+                hours=_ahead_hours(s))
     except Exception as e:
-        ctx["movement"] = None
-        print(f"[continuum] could not read movement on {s['account']}: {e!r}"[:300], flush=True)
+        print(f"[continuum] could not read the session on {s['account']}: {e!r}"[:300], flush=True)
+    # The last four hours only without it: what a market just did is not where it is going.
+    ctx["movement"] = None
+    if not (ctx["session"] or {}).get("best_ahead_by_class"):
+        try:
+            ctx["movement"] = movement(row, ctx["instruments"])
+        except Exception as e:
+            print(f"[continuum] could not read movement on {s['account']}: {e!r}"[:300], flush=True)
     try:
         ctx["traded"] = _traded_classes([g["id"] for g in finished[:10]])
     except Exception:
@@ -1130,17 +1238,6 @@ def _cycle(cid, force):
         ctx["aims_running"] = _aims([g["id"] for g in running])
     except Exception:
         ctx["aims"], ctx["aims_running"] = {}, {}
-    # The session, read from the Trading Sessions module when it is installed: it does the work
-    # (which session, what usually moves in it, what is moving as usual now); this only asks.
-    ctx["session"] = None
-    try:
-        import registry
-        prov = registry.get("sessions")
-        if prov:
-            ctx["session"] = prov.desk_brief(user_id, s["account"], [
-                sym for syms in ((ctx.get("instruments") or {}).get("by_class") or {}).values() for sym in syms or []])
-    except Exception as e:
-        print(f"[continuum] could not read the session on {s['account']}: {e!r}"[:300], flush=True)
     ctx["misaimed_ids"] = [g["id"] for g, *_r in _misaimed(ctx)]
     ctx["questions"] = _questions(row, ctx)
     for q in ctx["questions"]:

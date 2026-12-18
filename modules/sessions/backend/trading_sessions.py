@@ -192,7 +192,13 @@ READ = ("Every number is against this instrument's OWN normal hour, so instrumen
         "compare fairly. activity: how busy its hours in that session are against its average hour "
         "(1.0 usual, 1.6 = 60% busier, 0.5 = half). so_far_vs_usual: its range since the session "
         "began against its usual range by the same point in that session (1.0 = moving as it usually "
-        "does). Measured on hourly bars over the past `days`; times are UTC.")
+        "does). ahead: what its next `hours` usually bring from now, by hour of day and weekday "
+        "(usual_ahead, against its average hour; 0 while its market is shut), today_vs_usual_same_hours "
+        "(its last closed hours against what those same hours usually bring), and expected_ahead (the "
+        "usual moved halfway by today's pace). next_hours is the hour-by-hour shape; trend says whether "
+        "it is heading into busier or quieter hours. Choose by the hours ahead, not by what it just did: "
+        "a market leaving its busy hours quietens. Measured on hourly bars over the past `days`; times "
+        "are UTC.")
 
 
 def clock(at=None):
@@ -242,15 +248,32 @@ def _table(prof):
     return rows
 
 
-def instrument(user_id, symbol, account=None, days=DEFAULT_DAYS):
-    """Everything about one instrument and sessions: known behaviour, measured behaviour and how
-    it is moving in the session on now."""
+def _hours(v):
+    try:
+        return max(1, min(int(float(v)), 24)) if v not in (None, "") else E.AHEAD_HOURS
+    except (TypeError, ValueError):
+        return E.AHEAD_HOURS
+
+
+def _ahead(prof, bars, cls, hours):
+    """The hours ahead for one instrument: its usual from now, moved by today's pace."""
+    try:
+        today = E.pace(bars, prof) if bars else None
+        return E.ahead(prof, None, hours, always_open=cls == "crypto", today=today)
+    except Exception:
+        return None
+
+
+def instrument(user_id, symbol, account=None, days=DEFAULT_DAYS, hours=None):
+    """Everything about one instrument and sessions: known behaviour, measured behaviour, how
+    it is moving in the session on now, and what the hours ahead usually bring."""
     if not str(symbol or "").strip():
         raise ValueError("`symbol` is required, e.g. USDJPY")
     days = _days(days)
     with _as(user_id):
         e = _profile(user_id, symbol, account, days)
-        state = E.now_state(_recent_bars(user_id, symbol, account), e["prof"])
+        bars = _recent_bars(user_id, symbol, account)
+        state = E.now_state(bars, e["prof"])
     cls = _class(e["symbol"])
     clk = E.clock()
     return {"symbol": e["symbol"], "account": e["account"], "class": cls, "days": days,
@@ -258,7 +281,7 @@ def instrument(user_id, symbol, account=None, days=DEFAULT_DAYS):
             "known": E.known(e["symbol"], cls),
             "proven": {k: v for k, v in e["prof"].items()},
             "sessions_table": _table(e["prof"]),
-            "now": state, "read": READ}
+            "now": state, "ahead": _ahead(e["prof"], bars, cls, _hours(hours)), "read": READ}
 
 
 def _resolve_session(session):
@@ -271,10 +294,12 @@ def _resolve_session(session):
 
 
 def instruments(user_id, symbols=None, session="now", account=None, days=DEFAULT_DAYS, budget=BUDGET_S,
-                limit=None):
+                limit=None, hours=None):
     """Which instruments move in a session: each one's usual activity there (measured) and, when
-    that session is on now, how it is moving so far against its usual by this point."""
+    that session is on now, how it is moving so far against its usual by this point, and what
+    its next `hours` usually bring from now."""
     days = _days(days)
+    hours = _hours(hours)
     clk, bucket = _resolve_session(session)
     live = bucket in clk["in"]
     names = [s.strip() for s in (symbols.split(",") if isinstance(symbols, str) else symbols or []) if s and s.strip()]
@@ -297,16 +322,25 @@ def instruments(user_id, symbols=None, session="now", account=None, days=DEFAULT
                 missing.append({"symbol": s, "why": why})
                 continue
             try:
-                st = E.now_state(_recent_bars(user_id, used, account), e["prof"]) if live else None
+                bars = _recent_bars(user_id, used, account) if live else None
+                st = E.now_state(bars, e["prof"]) if live else None
             except Exception:
-                st = None
-            rows.append(E.row(e["symbol"], _class(e["symbol"]), e["prof"], st, bucket))
+                bars = st = None
+            cls = _class(e["symbol"])
+            r = E.row(e["symbol"], cls, e["prof"], st, bucket)
+            if live:
+                r["ahead"] = _ahead(e["prof"], bars, cls, hours)
+                r["expected_ahead"] = (r["ahead"] or {}).get("expected_ahead")
+                r["ahead_trend"] = (r["ahead"] or {}).get("trend")
+            rows.append(r)
     if waiting:
         _fill_later(user_id, waiting, account, days)
     rows.sort(key=lambda r: (r["usual_activity"] is not None, r["usual_activity"] or 0), reverse=True)
     moving = sorted((r for r in rows if r.get("so_far_vs_usual") is not None),
                     key=lambda r: r["so_far_vs_usual"], reverse=True)
-    return {"session": bucket, "on_now": live, "clock": clk["label"], "days": days,
+    by_ahead = sorted((r for r in rows if r.get("ahead")), key=lambda r: r["ahead"]["expected_ahead"], reverse=True)
+    return {"session": bucket, "on_now": live, "clock": clk["label"], "days": days, "hours_ahead": hours if live else None,
+            "most_ahead": [r["symbol"] for r in by_ahead[:8]],
             "expected_movers": [r["symbol"] for r in rows[:8] if (r["usual_activity"] or 0) > 1],
             "moving_now": [r["symbol"] for r in moving[:8] if r["so_far_vs_usual"] > 1],
             "quiet_now": [r["symbol"] for r in moving[::-1][:5] if r["so_far_vs_usual"] < 0.85],
@@ -319,35 +353,53 @@ def schedule(hours=24):
             "Exchange holidays are not included; the Economic Calendar has the actual events."}
 
 
-def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS):
-    """For a desk that chooses what to trade (Continuum): the session on now, which of its
-    instruments usually move in it, and which are moving as they usually do so far. Compact."""
+def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS, hours=None):
+    """For a desk that chooses what to trade (Continuum): the session on now, and for each of its
+    instruments what the next `hours` (the goal's time) usually bring from now, moved by how it
+    is running today against its usual for the same hours. Choosing by what an instrument just
+    did picked USDJPY on a busy hour it was leaving. Compact, ranked by the hours ahead."""
     names = tuple(sorted({str(s) for s in symbols or [] if s}))
-    key = (str(user_id or ""), str(account or ""), names)
+    hours = _hours(hours)
+    key = (str(user_id or ""), str(account or ""), names, hours)
     hit = _brief.get(key)
     if hit and time.time() - hit["at"] < BRIEF_TTL_S:
         return hit["out"]
-    got = instruments(user_id, list(names) or None, "now", account, days, budget=25)
+    got = instruments(user_id, list(names) or None, "now", account, days, budget=25, hours=hours)
     clk = E.clock()
+    rows = sorted(got["rows"], key=lambda r: (r.get("ahead") or {}).get("expected_ahead", -1), reverse=True)
+    best = {}
+    for r in rows:                     # ranked: the first of each class has the most ahead of it
+        a = r.get("ahead")
+        if a and r["class"] and r["class"] not in best:
+            best[r["class"]] = {"symbol": r["symbol"], "expected_ahead": a["expected_ahead"],
+                                "usual_ahead": a["usual_ahead"], "today": a["today_vs_usual_same_hours"],
+                                "trend": a["trend"], "next_hours": a["next_hours"]}
     out = {"session": got["session"], "now": clk["label"],
            "open": [{"name": o["name"], "phase": o["phase"], "closes_in_minutes": o["closes_in_minutes"]}
                     for o in clk["open"]],
            "next": [{"name": n["name"], "in_minutes": n["in_minutes"]} for n in clk["next"][:2]],
            "coming_up": [f"{c['what']} in {c['in_minutes']} min" for c in clk["coming_up"]
                          if c["kind"] in ("release", "fix", "rollover")][:5],
-           "usually_move_in_this_session": got["expected_movers"],
+           "hours_ahead": hours,
+           "best_ahead_by_class": best,
+           "most_ahead": got["most_ahead"],
            "moving_more_than_usual_now": got["moving_now"],
            "quieter_than_usual_now": got["quiet_now"],
-           "columns": ["symbol", "class", "usual_activity_this_session", "so_far_vs_usual", "move_so_far", "busiest_session"],
-           "rows": [[r["symbol"], r["class"], r["usual_activity"], r["so_far_vs_usual"],
-                     r["move_so_far_in_normal_hours"], r["busiest_session"]] for r in got["rows"]],
+           "columns": ["symbol", "class", "expected_ahead", "usual_ahead", "today_vs_usual_same_hours", "trend",
+                       "next_hours", "so_far_vs_usual", "move_so_far"],
+           "rows": [[r["symbol"], r["class"], (r.get("ahead") or {}).get("expected_ahead"),
+                     (r.get("ahead") or {}).get("usual_ahead"), (r.get("ahead") or {}).get("today_vs_usual_same_hours"),
+                     (r.get("ahead") or {}).get("trend"), (r.get("ahead") or {}).get("next_hours"),
+                     r["so_far_vs_usual"], r["move_so_far_in_normal_hours"]] for r in rows],
            "still_measuring": len(got["still_measuring"]),
-           "read": "From the Trading Sessions module. usual_activity_this_session: how busy the instrument's hours "
-                   "in this session usually are against its own average hour (above 1 = this is one of its active "
-                   "sessions). so_far_vs_usual: its range since the session began against its usual range by the "
-                   "same point (1.0 = moving as it usually does). move_so_far: net move in its own typical hours. "
-                   "A market quiet in a session where it is usually quiet is normal; one quiet where it is usually "
-                   "busy is not moving properly."}
+           "read": f"From the Trading Sessions module, ranked by the next {hours} hours. Every number is against the "
+                   "instrument's OWN average hour, so classes compare fairly. usual_ahead: what its next hours usually "
+                   "bring from now, by hour of day and weekday (0 while its market is shut). today_vs_usual_same_hours: "
+                   "its last closed hours against what those same hours usually bring (1.0 = an ordinary day for "
+                   "it). expected_ahead: the usual moved halfway by today's pace, the number to choose by. "
+                   "next_hours: hour by hour from now; trend: heading into busier or quieter hours. so_far_vs_usual "
+                   "and move_so_far: the session so far, what it is showing. What an instrument did in the hours "
+                   "just gone is not where it is going: a market leaving its busy hours quietens."}
     _brief[key] = {"at": time.time(), "out": out}
     return out
 
@@ -360,9 +412,11 @@ def digest(user_id, symbols, account=None):
     out = {"now": clk["label"]}
     if names:
         got = instruments(user_id, names[:8], "now", account, budget=12)
-        out["columns"] = ["symbol", "usual_activity_this_session", "so_far_vs_usual", "busiest_session"]
-        out["rows"] = [[r["symbol"], r["usual_activity"], r["so_far_vs_usual"], r["busiest_session"]]
-                       for r in got["rows"]]
+        out["columns"] = ["symbol", "usual_activity_this_session", "so_far_vs_usual", "expected_next_4h",
+                          "trend", "busiest_session"]
+        out["rows"] = [[r["symbol"], r["usual_activity"], r["so_far_vs_usual"],
+                        (r.get("ahead") or {}).get("expected_ahead"), (r.get("ahead") or {}).get("trend"),
+                        r["busiest_session"]] for r in got["rows"]]
     return out
 
 
