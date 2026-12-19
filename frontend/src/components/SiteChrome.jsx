@@ -139,6 +139,7 @@ export function SiteFooter({ name }) {
               <SectionLink to="autopilot">Autopilot</SectionLink>
               <SectionLink to="analysts">Analysts</SectionLink>
               <SectionLink to="pricing">Pricing</SectionLink>
+              <Link to="/contact">Contact</Link>
             </div>
             <div>
               <h4>Modules</h4>

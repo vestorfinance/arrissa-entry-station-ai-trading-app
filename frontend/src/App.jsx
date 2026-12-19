@@ -11,6 +11,7 @@ const Disclaimer = lazy(() => import('./pages/Legal.jsx').then((m) => ({ default
 const Install = lazy(() => import('./pages/Install.jsx'))
 const Resources = lazy(() => import('./pages/Resources.jsx'))
 const Hexapus = lazy(() => import('./pages/Hexapus.jsx'))
+const Contact = lazy(() => import('./pages/Contact.jsx'))
 import * as api from './services/api.js'
 import { useAppConfig, instanceTrouble, isCloudHost } from './services/appConfig.js'
 import InstanceTrouble from './pages/InstanceTrouble.jsx'
@@ -207,6 +208,7 @@ export default function App() {
       <Route path="/install" element={<CloudOnly><Install /></CloudOnly>} />
       <Route path="/resources" element={<CloudOnly><Resources /></CloudOnly>} />
       <Route path="/hexapus" element={<CloudOnly><Hexapus /></CloudOnly>} />
+      <Route path="/contact" element={<CloudOnly community="/credits"><Contact /></CloudOnly>} />
       <Route path="/modules/:id" element={<CloudOnly community="/modules"><Buy /></CloudOnly>} />
       <Route path="/buy/:id" element={<CloudOnly community="/modules"><Buy /></CloudOnly>} />
       <Route

@@ -1,0 +1,66 @@
+/* The Contact page. Same language as the other public pages: fills on --hp-1/2,
+   pills, no borders and no shadows. */
+
+.con .hp-hero { padding-bottom: 8px; }
+.con-sec { padding-top: clamp(40px, 5vw, 64px); }
+
+.con-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+  max-width: 1000px;
+}
+.con-card {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  padding: 26px 28px; border-radius: 24px; background: var(--hp-1);
+}
+.con-card h3 {
+  display: flex; align-items: center; gap: 9px; margin: 0 0 4px;
+  font-size: 16px; font-weight: 700; color: var(--text-primary);
+}
+.con-card h3 svg { color: var(--text-secondary); }
+.con-wide { grid-column: 1 / -1; }
+
+.con-person { flex-direction: row; align-items: center; gap: 22px; }
+.con-person h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; }
+.con-person > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.con-photo {
+  width: 112px; height: 112px; flex: none;
+  border-radius: 50%; object-fit: cover; background: var(--hp-2);
+}
+.con-muted { font-size: 14px; color: var(--text-secondary); }
+.con-role { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+
+.con-line {
+  font-size: 16px; font-weight: 500; color: var(--text-primary);
+  text-decoration: none; overflow-wrap: anywhere;
+}
+.con-line:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.con-socials { display: flex; flex-wrap: wrap; gap: 10px; }
+.con-social {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 10px 18px 10px 14px; border-radius: var(--radius-pill);
+  background: var(--hp-2); color: var(--text-primary); text-decoration: none;
+  transition: background .15s, color .15s;
+}
+.con-social span { display: flex; flex-direction: column; line-height: 1.25; }
+.con-social b { font-size: 14px; font-weight: 600; }
+.con-social small { font-size: 12.5px; color: var(--text-secondary); }
+/* The accent is a fill: white on it, never accent-coloured text. */
+.con-social:hover { background: var(--hp-blue); color: #fff; }
+.con-social:hover small { color: rgba(255, 255, 255, .8); }
+
+.con-hire { flex-direction: row; align-items: flex-start; gap: 16px; }
+.con-hire > svg { flex: none; margin-top: 2px; color: var(--text-secondary); }
+.con-hire p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-secondary); }
+
+.con-last { padding-top: 36px; }
+.con-fine { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+.con-fine a { color: var(--text-primary); }
+
+@media (max-width: 860px) {
+  .con-grid { grid-template-columns: minmax(0, 1fr); }
+  .con-card { padding: 22px; }
+}
+@media (max-width: 480px) {
+  .con-person { flex-direction: column; align-items: flex-start; }
+}
