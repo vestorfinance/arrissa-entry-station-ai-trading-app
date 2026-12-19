@@ -97,3 +97,7 @@
 .lt-master { flex: none; display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
 .lt-master-off { margin-top: 10px; font-size: 13px; color: var(--tone-warn); }
 @media (max-width: 700px) { .lt-intro { flex-wrap: wrap; } }
+
+/* A proven mistake reads as a charge and stands out from ordinary costs. */
+.lt-ev--mistake .lt-ev-amt { color: var(--tone-bad); }
+.lt-ev--mistake .lt-ev-what { color: var(--tone-warn); }

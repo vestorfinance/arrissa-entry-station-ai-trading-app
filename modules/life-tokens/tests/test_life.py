@@ -193,5 +193,59 @@ class Agents(unittest.TestCase):
         self.assertAlmostEqual(r["left"], 1000.0)
 
 
+class Mistakes(unittest.TestCase):
+    def bars(self, *hl):
+        return [{"high": h, "low": l} for h, l in hl]
+
+    def test_verdict_buy(self):
+        self.assertEqual(life.verdict("buy", 90, 110, self.bars((105, 95), (111, 100))), "tp")
+        self.assertEqual(life.verdict("buy", 90, 110, self.bars((105, 89), (111, 100))), "sl")
+        self.assertIsNone(life.verdict("buy", 90, 110, self.bars((105, 95))))
+        self.assertEqual(life.verdict("buy", 90, 110, self.bars((112, 88))), "both")
+
+    def test_verdict_sell(self):
+        self.assertEqual(life.verdict("sell", 110, 90, self.bars((105, 89))), "tp")
+        self.assertEqual(life.verdict("sell_limit", 110, 90, self.bars((111, 95))), "sl")
+
+    def test_who_closed(self):
+        self.assertEqual(life._who_closed({"closed_by": "agent", "continuum_id": None}), "autopilot")
+        self.assertEqual(life._who_closed({"closed_by": "other", "continuum_id": "c",
+                                           "outcome_note": "Continuum stopped this goal: no edge."}), "continuum")
+        self.assertIsNone(life._who_closed({"closed_by": "other", "continuum_id": "c",
+                                            "outcome_note": "You stopped this goal."}))
+        self.assertIsNone(life._who_closed({"closed_by": "sl", "continuum_id": None}))
+
+    def test_judge_charges_only_proven(self):
+        from datetime import timedelta
+        f = Fake(basis=10_000.0)
+        closed = life._now() - timedelta(hours=2)
+        rows = [{"broker": "x", "account": "1", "position_id": str(i), "realised": -40.0, "closed_at": closed,
+                 "closed_by": "agent", "intent": {"side": "buy", "symbol": "EURUSD", "last_sl": 90, "last_tp": 110},
+                 "user_id": "u", "title": "G", "continuum_id": None, "outcome_note": None, "enabled_at": closed}
+                for i in range(3)]
+        rows[2]["closed_by"] = "sl"
+        outcomes = {"0": [{"high": 111, "low": 100}], "1": [{"high": 105, "low": 89}]}
+        seen = []
+
+        class C(_Conn):
+            def execute(self, sql, args=()):
+                return mock.Mock(fetchall=lambda: rows)
+        with f.patched(), mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(C())), \
+                mock.patch.object(life, "_done", seen.append):
+            it = iter(["0", "1"])
+            n = life.judge(log=lambda *_: None, bars_fn=lambda *a: outcomes[next(it)])
+        self.assertEqual(n, 1)
+        self.assertEqual(len(seen), 3)
+        cost = [e for e in f.events if e[1] == "mistake"]
+        self.assertEqual(len(cost), 1)
+        self.assertAlmostEqual(-cost[0][3], 20 + 40 * 1.0 * 1.0)      # fixed 20 + $40 x 1 life/$ x 1
+        self.assertEqual(f.states["autopilot"]["used_today"], 0)       # not the daily allowance
+
+    def test_old_settings_get_new_defaults(self):
+        s = life.clean({}, {"autopilot": {"life": 500}, "continuum": {}})
+        self.assertEqual(s["autopilot"]["life"], 500)
+        self.assertEqual(s["autopilot"]["mistake_penalty"], 20.0)
+
+
 if __name__ == "__main__":
     unittest.main()

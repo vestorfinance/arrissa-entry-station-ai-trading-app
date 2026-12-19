@@ -23,6 +23,8 @@ const FIELDS = [
   ['heal_pct', 'Profit heals (%)', 'Each dollar won gives back this share of what a dollar lost costs.'],
   ['target_bonus', 'Target reached heals', 'Life given back when a goal reaches its target.'],
   ['failure_penalty', 'Failed goal costs', 'Life taken when a goal fails: it hits its loss limit, runs out of time or gives up. Stopping one yourself costs nothing.'],
+  ['mistake_penalty', 'Proven mistake costs', 'It closed a trade at a loss (Autopilot by hand, the Continuum by ending its goal and closing it) and price then reached that trade\'s own take-profit before its stop-loss within 48 hours. This much life, plus the loss counted again.'],
+  ['mistake_multiplier', 'Loss counted again (times)', 'On a proven mistake the loss is charged again this many times on top. 0 = only the fixed cost.'],
 ]
 const money = (v, cur) => (v == null ? '' : `${cur === 'USD' || !cur ? '$' : ''}${Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}${cur && cur !== 'USD' ? ` ${cur}` : ''}`)
 const tone = (pct) => (pct > 60 ? 'ok' : pct > 25 ? 'warn' : 'bad')
@@ -254,7 +256,7 @@ function AccountCard({ a, meta, onChanged, onSaved }) {
         <div className="lt-history">
           {!history.length && <p className="muted">Nothing yet.</p>}
           {history.map((e, i) => (
-            <div key={i} className={'lt-ev lt-ev--' + (e.amount > 0 ? 'up' : e.kind === 'death' ? 'dead' : 'down')}>
+            <div key={i} className={'lt-ev lt-ev--' + (e.amount > 0 ? 'up' : e.kind === 'death' ? 'dead' : e.kind === 'mistake' ? 'mistake' : 'down')}>
               <span className="lt-ev-who">{AGENT[e.agent]?.label}</span>
               <span className="lt-ev-what">{e.note || e.action || e.kind}</span>
               <span className="lt-ev-amt">{e.kind === 'death' ? 'died' : `${e.amount > 0 ? '+' : ''}${e.amount.toFixed(2)}`}</span>

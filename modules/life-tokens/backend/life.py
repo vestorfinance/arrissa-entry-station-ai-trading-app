@@ -54,12 +54,20 @@ NEVER_REFUSED = {"close", "cancel", "modify", "end_goal"}
 
 DEFAULTS = {
     "autopilot": {"life": 1000.0, "death_loss_pct": 10.0, "daily_allowance": 300.0, "heal_pct": 50.0,
-                  "target_bonus": 25.0, "failure_penalty": 25.0},
+                  "target_bonus": 25.0, "failure_penalty": 25.0, "mistake_penalty": 20.0, "mistake_multiplier": 1.0},
     "continuum": {"life": 1000.0, "death_loss_pct": 15.0, "daily_allowance": 300.0, "heal_pct": 50.0,
-                  "target_bonus": 40.0, "failure_penalty": 40.0},
+                  "target_bonus": 40.0, "failure_penalty": 40.0, "mistake_penalty": 30.0, "mistake_multiplier": 1.0},
 }
 LIMITS = {"life": (10, 1_000_000), "death_loss_pct": (0.5, 100), "daily_allowance": (0, 1_000_000),
-          "heal_pct": (0, 100), "target_bonus": (0, 100_000), "failure_penalty": (0, 100_000)}
+          "heal_pct": (0, 100), "target_bonus": (0, 100_000), "failure_penalty": (0, 100_000),
+          "mistake_penalty": (0, 100_000), "mistake_multiplier": (0, 10)}
+
+# A proven mistake: the agent closed a trade at a loss (Autopilot by hand, the Continuum by ending its
+# goal and closing), and price then went on to that trade's own take-profit before its stop-loss. The
+# agent threw a win away. It pays `mistake_penalty` plus the loss counted again `mistake_multiplier`
+# times. Judged only on the levels the trade had when it was closed, within MISTAKE_HOURS after.
+MISTAKE_HOURS = 48
+JUDGE_EVERY = 10        # loops of 30 s: candles are read every 5 minutes, not every pass
 
 # Which tool is which action. analysis_* is any analysis agent.
 TOOL_ACTION = {
@@ -100,7 +108,8 @@ def clean(raw: dict, current: dict | None = None) -> dict:
     base = current or default_settings()
     out = {}
     for agent in AGENTS:
-        a = dict(base.get(agent) or default_settings()[agent])
+        # Settings saved before a newer setting existed get its default.
+        a = {**default_settings()[agent], **(base.get(agent) or {})}
         given = (raw or {}).get(agent) or {}
         for k, (lo, hi) in LIMITS.items():
             if k in given:
@@ -409,15 +418,34 @@ def brief(user_id, account, agent) -> dict | None:
                   f"would on its own take all your life") if pd else "money lost or won does not count yet: no balance set",
         "goals": (f"a goal that reaches its target gives back {s['target_bonus']:g}; one that fails (hits its loss limit, runs out of time or gives up) costs "
                   f"{s['failure_penalty']:g}"),
+        "mistakes": (f"if you close a trade at a loss ({'by hand' if agent == 'autopilot' else 'by ending its goal and closing its positions'}) "
+                     f"and price then reaches that trade's take-profit before its stop-loss within {MISTAKE_HOURS} hours, "
+                     f"that is a proven mistake: it costs {s['mistake_penalty']:g} plus the loss counted again"
+                     + (f" {s['mistake_multiplier']:g} times" if s['mistake_multiplier'] != 1 else "")
+                     + ". Closing at a loss when price would have gone on to the stop is not a mistake."),
         "rules": ("A part that is empty passes its costs to your heart. Healing fills your heart first, then the "
                   "other parts. Past today's allowance you cannot open trades, run analysis or start goals "
                   "until 00:00 UTC; closing, cancelling and protecting positions are always allowed. If your "
                   f"life reaches 0 you die on account {account}: your goals there stop, their positions keep "
                   f"their stops, and you can do nothing on this account until the client revives you."),
     }
+    mistakes = _recent_mistakes(user_id, account, agent)
+    if mistakes:
+        out["your_recent_mistakes"] = mistakes
     if not st["alive"]:
         out["dead"] = "You are dead on this account. Only the client can revive you."
     return out
+
+
+def _recent_mistakes(user_id, account, agent, days=7, n=3) -> list:
+    try:
+        with db.connect() as conn:
+            rows = conn.execute("SELECT note FROM life_events WHERE user_id = %s AND account = %s AND agent = %s "
+                                "AND kind = 'mistake' AND at > now() - make_interval(days => %s) "
+                                "ORDER BY at DESC LIMIT %s", (str(user_id), str(account), agent, days, n)).fetchall()
+        return [r["note"] for r in rows]
+    except Exception:
+        return []
 
 
 def line(result: dict | None) -> str | None:
@@ -560,17 +588,133 @@ def settle(log=print) -> int:
     return done
 
 
+# ── proven mistakes ──────────────────────────────────────────────────────────
+def _f(v):
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def verdict(side, sl, tp, bars) -> str | None:
+    """'tp' when price reached the take-profit before the stop, 'sl' the other way, None while neither
+    (or when one bar touched both, which cannot be told apart: no proof, no penalty). `bars` are the
+    candles after the close, oldest first, on the price the position would have closed at."""
+    buy = str(side).lower().startswith("buy")
+    for b in bars:
+        hi, lo = _f(b.get("high")), _f(b.get("low"))
+        if hi is None or lo is None:
+            continue
+        hit_tp = hi >= tp if buy else lo <= tp
+        hit_sl = lo <= sl if buy else hi >= sl
+        if hit_tp and hit_sl:
+            return "both"
+        if hit_tp:
+            return "tp"
+        if hit_sl:
+            return "sl"
+    return None
+
+
+def _bars_after(user_id, account, symbol, side, closed_at):
+    import agent as core_agent
+    mins = max(1.0, (_now() - closed_at).total_seconds() / 60.0)
+    tf, tf_min = ("M5", 5) if mins <= 2400 else ("M15", 15)
+    count = min(500, int(mins / tf_min) + 3)
+    r = core_agent.execute_tool("candles", {"symbol": symbol, "timeframe": tf, "count": count, "account": account,
+                                            "price": "bid" if str(side).lower().startswith("buy") else "ask"},
+                                user_id)
+    if not isinstance(r, dict) or r.get("error"):
+        raise RuntimeError(str((r or {}).get("error") or "no candles")[:200])
+    start = closed_at.timestamp() * 1000
+    return [c for c in r.get("candles") or [] if float(c.get("epoch_ms") or 0) > start]
+
+
+def _who_closed(p) -> str | None:
+    """Which agent chose this close: Autopilot closing by hand, or the Continuum ending the goal with
+    its positions closed. A close by the client, a stop or a target is nobody's mistake."""
+    if p["closed_by"] == "agent":
+        return "autopilot"
+    if p["closed_by"] == "other" and p["continuum_id"] and \
+            str(p.get("outcome_note") or "").startswith("Continuum stopped this goal"):
+        return "continuum"
+    return None
+
+
+def judge(log=print, bars_fn=None) -> int:
+    """Losing closes the agents chose, checked against what price did next. Each judged once: on the
+    first touch of its target or stop, or with no penalty after MISTAKE_HOURS."""
+    bars_fn = bars_fn or _bars_after
+    found = 0
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT p.broker, p.account::text AS account, p.position_id, p.realised, p.closed_at, p.closed_by, "
+            "p.intent, g.user_id::text AS user_id, g.title, g.continuum_id, g.outcome_note, a.enabled_at "
+            "FROM goal_positions p JOIN goals g ON g.id = p.goal_id "
+            "JOIN life_accounts a ON a.user_id = g.user_id AND a.account = p.account::text AND a.enabled "
+            "WHERE p.closed_at IS NOT NULL AND p.realised < 0 AND p.closed_by IN ('agent','other') "
+            "AND p.closed_at >= a.enabled_at AND p.closed_at > now() - make_interval(hours => %s) "
+            "AND NOT EXISTS (SELECT 1 FROM life_seen s WHERE s.key = 'mistake:' || p.broker || ':' || "
+            "p.account::text || ':' || p.position_id)", (MISTAKE_HOURS + 24,)).fetchall()
+    for p in rows:
+        key = f"mistake:{p['broker']}:{p['account']}:{p['position_id']}"
+        who = _who_closed(p)
+        it = p["intent"] or {}
+        sl = _f(it.get("last_sl")) or _f(it.get("sl"))
+        tp = _f(it.get("last_tp")) or _f(it.get("tp"))
+        side, symbol = it.get("side"), it.get("symbol")
+        if not who or not sl or not tp or not side or not symbol or not active(p["user_id"], p["account"]):
+            _done(key)
+            continue
+        try:
+            v = verdict(side, sl, tp, bars_fn(p["user_id"], p["account"], symbol, side, p["closed_at"]))
+        except Exception as e:
+            log(f"[life-tokens] could not judge {symbol} {p['position_id']}: {e!r}")
+            continue
+        over = (_now() - p["closed_at"]).total_seconds() > MISTAKE_HOURS * 3600
+        if v is None and not over:
+            continue                     # not yet decided: look again later
+        _done(key)
+        if v != "tp":
+            continue
+        row = active(p["user_id"], p["account"])
+        s = row["settings"][who]
+        pd = per_dollar(s, float(row.get("basis_balance") or 0)) or 0.0
+        loss = -float(p["realised"])
+        cost = float(s["mistake_penalty"]) + loss * pd * float(s["mistake_multiplier"])
+        when = p["closed_at"].strftime("%d %b %H:%M UTC")
+        how = "closed it" if who == "autopilot" else "ended the goal and closed it"
+        note = (f"Proven mistake: you {how} ({symbol} {side}, {p['title']}) at -${loss:,.2f} on {when}; price then "
+                f"reached its take-profit {tp:g} before its stop-loss {sl:g}.")
+        charge(p["user_id"], p["account"], who, "mistake", note=note, amount=cost, kind="mistake")
+        found += 1
+    return found
+
+
+def _done(key):
+    with db.connect() as conn:
+        _seen(conn, key)
+        conn.commit()
+
+
 # ── background ───────────────────────────────────────────────────────────────
 _stop = threading.Event()
 _started = False
 
 
 def _loop():
+    n = 0
     while not _stop.wait(30):
         try:
             settle()
         except Exception as e:
             print(f"[life-tokens] settling failed: {e!r}", flush=True)
+        n += 1
+        if n % JUDGE_EVERY == 0:
+            try:
+                judge()
+            except Exception as e:
+                print(f"[life-tokens] judging failed: {e!r}", flush=True)
 
 
 def start():
