@@ -326,6 +326,34 @@ def _loads(text):
     return None
 
 
+_TRIGGER_KINDS = ("trigger-agent-call", "trigger", "trigger-interval", "triggerInterval")
+_COMPOSE_CHARS = 16000  # the final write-up reads EVERY node, so it gets more room
+
+
+def _all_steps_json(context, extra=None):
+    """Every data node's result, for the final write-up.
+
+    The running context keeps only the last 6 steps, which is right for a node
+    deciding its own parameters but wrong for the summary: Full Market Analysis
+    has nine nodes before its Respond, so price and indicators, the first two,
+    never reached it. It then wrote "no indicator data" beside a made-up price.
+    Here every step is kept, and when they do not all fit each gets an equal
+    share rather than the earliest being cut off."""
+    steps = [s for s in context.get("steps", []) if s.get("kind") not in _TRIGGER_KINDS]
+    parts = [(s.get("node"), s.get("kind"), _short(s.get("result"))) for s in steps]
+    gathered = {k: _short(v) for k, v in (extra or {}).items()}
+    head = len(json.dumps({"request": context.get("request"), "gathered": gathered}, default=str))
+    room = max(_COMPOSE_CHARS - head, 2000)
+    if parts and sum(len(p[2]) for p in parts) > room:
+        share = room // len(parts)
+        parts = [(n, k, r if len(r) <= share else r[:share] + "…") for n, k, r in parts]
+    blob = {"request": context.get("request"),
+            "steps": [{"node": n, "kind": k, "result": r} for n, k, r in parts]}
+    if gathered:
+        blob["gathered"] = gathered
+    return json.dumps(blob, default=str)
+
+
 def _ctx_json(context, extra=None):
     """Compact JSON of the running context for an LLM prompt."""
     blob = {"request": context.get("request"),
@@ -630,6 +658,9 @@ def _compose(ctx, node_values, text, context, extra=None):
               "it, and do NOT penalise the instrument or lower confidence for it, treat it as if "
               "that node were not in the flow. Only flag a source as a problem if it actually "
               "ERRORED or is STALE. "
+              "Data stamped with an earlier time than now (the market is closed, e.g. the "
+              "weekend) is the last seen value and is the latest there is: use it as such and "
+              "say when it is from, never report it as missing. "
               "ALWAYS end with an actionable trade setup AND a confidence rating out of 5 "
               "(state it as 'Confidence: N/5', N an integer 1-5, where 5 = high-conviction, "
               "everything aligns and it's ripe to trade; 1 = weak/speculative). Base the "
@@ -649,7 +680,7 @@ def _compose(ctx, node_values, text, context, extra=None):
             + (f"Reasoning chain (step by step):\n{chain}\n\n" if use_chain else "")
             + f"Node instruction: {text or 'Summarise the analysis.'}\n\n"
             + (f"Anything gathered outside the chain: {_ctx_json({}, extra)}\n" if use_chain and extra
-               else f"Flow context: {_ctx_json(context, extra)}"))
+               else f"Flow context: {_all_steps_json(context, extra)}"))
     out = _llm(ctx, node_values, system, user)
     if out:
         return out
