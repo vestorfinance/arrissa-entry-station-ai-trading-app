@@ -12,7 +12,7 @@ const Install = lazy(() => import('./pages/Install.jsx'))
 const Resources = lazy(() => import('./pages/Resources.jsx'))
 const Hexapus = lazy(() => import('./pages/Hexapus.jsx'))
 import * as api from './services/api.js'
-import { useAppConfig, instanceTrouble } from './services/appConfig.js'
+import { useAppConfig, instanceTrouble, isCloudHost } from './services/appConfig.js'
 import InstanceTrouble from './pages/InstanceTrouble.jsx'
 import { useAuth } from './context/AuthContext.jsx'
 
@@ -82,6 +82,18 @@ function HomeOrApp() {
   // Nobody has an account on this box yet, so the front door is the sign-up.
   if (cfg.setup) return <Navigate to="/signup" replace />
   return cfg.edition === 'community' ? <Navigate to="/login" replace /> : <Home />
+}
+
+// The main site's own pages (the pitch, the install guide, the shop, our legal texts) belong to
+// entrystation.com only. A Community box serves its owner's app and nothing of the main site:
+// those pages there are stale copies at best, and an advert for what they already run.
+// Legal texts have in-app copies on Community, so those go there; the rest go to the front door.
+function CloudOnly({ children, community = '/' }) {
+  const cfg = useAppConfig()
+  if (cfg === null) return null
+  const isCommunity = cfg.edition ? cfg.edition === 'community' : !isCloudHost()
+  if (isCommunity) return <Navigate to={community} replace />
+  return children
 }
 
 // Plans and credits exist on the hosted service. On a Community instance nobody
@@ -184,19 +196,19 @@ export default function App() {
       <Route path="/signup" element={<SignupGate />} />
       {/* Public, and reachable without an account: somebody deciding whether to
           create one has to be able to read what they would be agreeing to. */}
-      <Route path="/terms" element={<Legal />} />
-      <Route path="/privacy" element={<Legal />} />
-      <Route path="/licence" element={<Licence />} />
+      <Route path="/terms" element={<CloudOnly><Legal /></CloudOnly>} />
+      <Route path="/privacy" element={<CloudOnly><Legal /></CloudOnly>} />
+      <Route path="/licence" element={<CloudOnly community="/licence-terms"><Licence /></CloudOnly>} />
       <Route path="/license" element={<Navigate to="/licence" replace />} />
-      <Route path="/disclaimer" element={<Disclaimer />} />
+      <Route path="/disclaimer" element={<CloudOnly community="/disclaimer-terms"><Disclaimer /></CloudOnly>} />
       {/* Public: the buyer has no account here and is not being asked to make one. */}
       {/* The Community install guide: public, like everything else somebody
           reads before they have an account. */}
-      <Route path="/install" element={<Install />} />
-      <Route path="/resources" element={<Resources />} />
-      <Route path="/hexapus" element={<Hexapus />} />
-      <Route path="/modules/:id" element={<Buy />} />
-      <Route path="/buy/:id" element={<Buy />} />
+      <Route path="/install" element={<CloudOnly><Install /></CloudOnly>} />
+      <Route path="/resources" element={<CloudOnly><Resources /></CloudOnly>} />
+      <Route path="/hexapus" element={<CloudOnly><Hexapus /></CloudOnly>} />
+      <Route path="/modules/:id" element={<CloudOnly community="/modules"><Buy /></CloudOnly>} />
+      <Route path="/buy/:id" element={<CloudOnly community="/modules"><Buy /></CloudOnly>} />
       <Route
         path="/dashboard"
         element={

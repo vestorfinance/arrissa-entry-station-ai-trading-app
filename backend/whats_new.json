@@ -2,6 +2,17 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.214",
+      "items": [
+        {
+          "title": "The set-up course, from the module store",
+          "text": "The module store now links to the complete Udemy course on setting up EntryStation, so it is one click away inside the app.",
+          "link": "/modules"
+        }
+      ],
+      "date": "2026-12-19T07:50:43Z"
+    },
+    {
       "version": "1.4.213",
       "items": [
         {

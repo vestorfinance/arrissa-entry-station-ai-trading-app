@@ -8,6 +8,8 @@ import DashboardLayout from '../components/DashboardLayout.jsx'
 import * as api from '../services/api.js'
 import * as moduleBus from '../services/moduleBus.js'
 import Loader from '../components/Loader.jsx'
+import { useAppName } from '../services/appConfig.js'
+import { UDEMY_COURSE, COURSE_IMAGE } from '../services/course.js'
 
 // The Modules page is a shop window and a control panel at once, and the two
 // jobs pull in opposite directions: a shop wants to show you what you do not
@@ -91,6 +93,7 @@ async function openCheckout(purchaseUrl) {
 }
 
 export default function Modules() {
+  const appName = useAppName()
   // Prefills the checkout so the operator confirms rather than types.
   useEffect(() => { api.me().then((p) => { operatorEmail = p?.email || '' }).catch(() => {}) }, [])
 
@@ -451,6 +454,18 @@ export default function Modules() {
             </div>
           )}
         </section>
+
+        {/* The full set-up course, for anyone who would rather watch it done. */}
+        <a className="card mod-course" href={UDEMY_COURSE} target="_blank" rel="noopener noreferrer">
+          <img src={COURSE_IMAGE} alt={`${appName} course on Udemy`} width="1280" height="720" loading="lazy" />
+          <span className="mod-course-text">
+            <span className="mod-course-kicker">Video course on Udemy</span>
+            <b>Enroll in the complete course on how to set up {appName}</b>
+          </span>
+          <span className="btn btn--primary btn--sm mod-course-btn">
+            Enroll on Udemy <ExternalLink size={13} strokeWidth={2} />
+          </span>
+        </a>
 
         {/* Everything, for less than the parts. Only worth showing to someone
             who does not already own it, an offer to buy what you have is an

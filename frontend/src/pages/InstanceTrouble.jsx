@@ -129,7 +129,7 @@ export default function InstanceTrouble({ problem: initial }) {
           <LoaderCircle size={15} className="trouble-spin" />
           This page moves on by itself once it is fixed.
         </p>
-        <a className="trouble-link" href="/install#trouble">Installation guide: when it goes wrong</a>
+        <a className="trouble-link" href="https://entrystation.com/install#trouble" target="_blank" rel="noreferrer">Installation guide: when it goes wrong</a>
       </div>
     </div>
   )

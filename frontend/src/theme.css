@@ -9339,3 +9339,18 @@ a.auth-topbrand:hover { opacity: 0.8; }
 /* Continuum Prompt: the way back, and which account's prompt this is. */
 .prompt-desk-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .prompt-desk-head .muted { font-size: 13px; }
+
+/* Module store: the Udemy set-up course. A card fill, no border or shadow. */
+.mod-course {
+  display: grid; grid-template-columns: 168px minmax(0, 1fr) auto; align-items: center; gap: 18px;
+  margin: 0 0 16px; padding: 12px 18px 12px 12px; color: var(--text-primary); text-decoration: none;
+}
+.mod-course img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.mod-course-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mod-course-kicker { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.mod-course-text b { font-size: 15px; line-height: 1.3; }
+.mod-course-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (max-width: 680px) {
+  .mod-course { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .mod-course-btn { justify-self: start; }
+}

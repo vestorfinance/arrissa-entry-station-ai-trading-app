@@ -5,6 +5,7 @@ import * as api from '../services/api.js'
 import EntryBot from '../components/EntryBot.jsx'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome.jsx'
 import { DB_SYNC, DB_SYNC_INSIDE } from '../services/selfHostFixes.js'
+import { UDEMY_COURSE, COURSE_IMAGE } from '../services/course.js'
 
 // The Community installation guide.
 //
@@ -22,7 +23,6 @@ import { DB_SYNC, DB_SYNC_INSIDE } from '../services/selfHostFixes.js'
 
 const REPO = 'https://github.com/vestorfinance/arrissa-entry-station-ai-trading-app.git'
 const DIR = '~/entrystation'
-const UDEMY_COURSE = 'https://www.udemy.com/course/automated-ai-trading-operating-system-entry-station/?referralCode=3264F213FD9E9510DBA9'
 
 // Windows has two shells and newcomers open either. Every Windows command is written
 // for both, as { ps, cmd }; <Code> shows a tab for each and the reader's pick applies
@@ -779,7 +779,7 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
           </div>
           {/* The full set-up course, for anyone who would rather watch it done. */}
           <a className="ins-course" href={UDEMY_COURSE} target="_blank" rel="noopener noreferrer">
-            <img src="/img/udemy-course-entry-station.jpg" alt={`${name} course on Udemy`}
+            <img src={COURSE_IMAGE} alt={`${name} course on Udemy`}
                  width="1280" height="720" loading="lazy" />
             <span className="ins-course-text">
               <span className="ins-course-kicker">Video course on Udemy</span>
