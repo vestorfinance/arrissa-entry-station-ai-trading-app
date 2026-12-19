@@ -53,7 +53,7 @@
 .con-hire p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-secondary); }
 
 .con-last { padding-top: 36px; padding-bottom: clamp(64px, 8vw, 104px); }
-.con-fine { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+.con-fine { margin: 0; text-align: center; font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
 .con-fine a { color: var(--text-primary); }
 
 @media (max-width: 860px) {
