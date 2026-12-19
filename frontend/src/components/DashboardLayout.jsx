@@ -4,7 +4,6 @@ import Topbar from './Topbar.jsx'
 import LivePanel from './LivePanel.jsx'
 import UpdateRibbon from './UpdateRibbon.jsx'
 import SetupModal from './SetupModal.jsx'
-import LifeHealth from './LifeHealth.jsx'
 
 // App shell: fixed sidebar + topbar, scrollable main content area.
 // On mobile the sidebar becomes an off-canvas drawer toggled from the topbar.
@@ -74,8 +73,6 @@ export default function DashboardLayout({ title, titleExtra = null, children, fl
         <main className={flush ? 'app-main app-main--flush' : 'app-main'}>{children}</main>
       </div>
       {!hideLive && <LivePanel />}
-      {/* Only where the Life Tokens module is installed and counts on an account. */}
-      <LifeHealth />
       {/* The Exness gate used to sit here, blocking the whole app until a
           broker was connected. A broker is a connection like any other now, made
           from Settings > Connections when the user wants one, an app that

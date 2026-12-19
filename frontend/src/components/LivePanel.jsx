@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import InstrumentFlag from './InstrumentFlag.jsx'
 import RiskModal from './RiskModal.jsx'
-import { Briefcase, X, Trash2, Scale, XCircle, AlertTriangle, CandlestickChart, ChevronDown } from 'lucide-react'
+import { Briefcase, X, Trash2, Scale, XCircle, AlertTriangle, CandlestickChart, ChevronDown, ChevronUp, HeartPulse, Skull } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useModule } from '../services/capabilities.js'
 import InstrumentPicker from './InstrumentPicker.jsx'
 import * as api from '../services/api.js'
 import BrokerLogo from './BrokerLogo.jsx'
@@ -11,6 +13,10 @@ import { getActiveAccount, setActiveAccount, useActiveAccount } from '../service
 import Loader from './Loader.jsx'
 
 const NO_CONFIRM_KEY = 'arrissa.live.closeNoConfirm'
+// Life Tokens, where installed: the selected account's agents' health, opened from the panel's foot.
+const LIFE_OPEN_KEY = 'arrissa.live.lifeOpen'
+export const LIFE_SHOW_EVENT = 'lt-health-show'
+const lifeTone = (pct) => (pct > 60 ? 'ok' : pct > 25 ? 'warn' : 'bad')
 const readJSON = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb } catch { return fb } }
 const CUR_SYMBOL = { USD: '$', ZAR: 'R', EUR: '€', GBP: '£', JPY: '¥', AUD: 'A$', NZD: 'NZ$', CAD: 'C$', CHF: 'CHF ', NGN: '₦', INR: '₹' }
 const curSymbol = (code) => CUR_SYMBOL[(code || 'USD').toUpperCase()] || ((code ? code + ' ' : '$'))
@@ -48,6 +54,9 @@ export default function LivePanel() {
   const wsRef = useRef(null)
   const modalRef = useRef(null)
   const dragRef = useRef(null)
+  const hasLife = useModule('life-tokens')
+  const [life, setLife] = useState(null)            // every agent where Life Tokens counts
+  const [lifeOpen, setLifeOpen] = useState(() => localStorage.getItem(LIFE_OPEN_KEY) === '1')
 
   // persist the floating state so a refresh restores it
   useEffect(() => { localStorage.setItem('arrissa.live.open', open ? '1' : '0') }, [open])
@@ -73,6 +82,23 @@ export default function LivePanel() {
     const onChange = () => setMobile(mq.matches)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => { localStorage.setItem(LIFE_OPEN_KEY, lifeOpen ? '1' : '0') }, [lifeOpen])
+  // Read often while the life section is showing, now and then otherwise (for the dot on the button).
+  useEffect(() => {
+    if (!hasLife) return
+    let dead = false
+    const load = () => api.lifeHealth().then((r) => { if (!dead) setLife(r) }).catch(() => {})
+    load()
+    const t = setInterval(load, open && lifeOpen ? 30000 : 120000)
+    return () => { dead = true; clearInterval(t) }
+  }, [hasLife, open, lifeOpen])
+  // The Life Tokens page's "Show agents' health" opens the panel on its life section.
+  useEffect(() => {
+    const show = () => { setOpen(true); setLifeOpen(true) }
+    window.addEventListener(LIFE_SHOW_EVENT, show)
+    return () => window.removeEventListener(LIFE_SHOW_EVENT, show)
   }, [])
 
   // drag the floating window by its header
@@ -303,6 +329,10 @@ export default function LivePanel() {
     <>
       <button className="live-fab" onClick={() => setOpen((o) => !o)} title="Live positions">
         <Briefcase size={22} strokeWidth={2} />
+        {/* An agent dead on any account shows here, on the button, before anything is opened. */}
+        {hasLife && life?.enabled && (life.agents || []).some((a) => !a.alive) && (
+          <span className="live-fab-dot" title="An agent has died (Life Tokens)" />
+        )}
       </button>
 
       {/* the remembered drag position is DESKTOP-only, applying it on a phone would
@@ -461,15 +491,31 @@ export default function LivePanel() {
           {ticketMsg && <p className="live-ticket-msg">{ticketMsg}</p>}
           </div>
 
-          {snap && snap.positions.length > 0 && (
+          {hasLife && lifeOpen && (
+            <LifeSection life={life} account={active} />
+          )}
+
+          {(hasLife || (snap && snap.positions.length > 0)) && (
             <div className="live-foot">
-              <button className="live-mini-btn" disabled={busy.all} onClick={() => doBreakEven(null)}>
-                <Scale size={14} strokeWidth={1.9} /> Break even all
-              </button>
-              <button className="live-mini-btn live-mini-btn--danger" disabled={busy.all}
-                      onClick={() => requestClose({ position_id: null, label: `all ${snap.positions.length} trades` })}>
-                <XCircle size={14} strokeWidth={1.9} /> Close all
-              </button>
+              {hasLife && (
+                <button className={'live-mini-btn live-life-btn' + (lifeOpen ? ' live-life-btn--on' : '')}
+                        onClick={() => setLifeOpen((v) => !v)} aria-expanded={lifeOpen}
+                        title="This account's agents' life (Life Tokens)">
+                  <HeartPulse size={14} strokeWidth={1.9} /> Life
+                  {lifeOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                </button>
+              )}
+              {snap && snap.positions.length > 0 && (
+                <>
+                  <button className="live-mini-btn" disabled={busy.all} onClick={() => doBreakEven(null)}>
+                    <Scale size={14} strokeWidth={1.9} /> Break even all
+                  </button>
+                  <button className="live-mini-btn live-mini-btn--danger" disabled={busy.all}
+                          onClick={() => requestClose({ position_id: null, label: `all ${snap.positions.length} trades` })}>
+                    <XCircle size={14} strokeWidth={1.9} /> Close all
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -540,6 +586,55 @@ function Stat({ label, value, cls }) {
       {value == null
         ? <span className="live-stat-value live-ghost" aria-hidden="true">&nbsp;</span>
         : <span className={'live-stat-value ' + (cls || '')}>{value}</span>}
+    </div>
+  )
+}
+
+// The selected account's agents, from Life Tokens: life left, today's spending, each body part.
+function LifeSection({ life, account }) {
+  if (!life) return <div className="live-life"><p className="live-life-note">Reading their life…</p></div>
+  const here = (life.agents || []).filter((a) => String(a.account) === String(account))
+  if (!life.enabled || !here.length) {
+    return (
+      <div className="live-life">
+        <p className="live-life-note">
+          {!life.enabled ? 'Life Tokens is switched off for every account.' : `Life Tokens is off for ${account}.`}{' '}
+          <Link to="/life-tokens">Switch it on</Link>
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="live-life">
+      {here.map((a) => (
+        <div key={a.agent} className="live-life-agent">
+          <div className="live-life-who">
+            <span>{a.who}</span>
+            {a.alive
+              ? <span className={'live-life-pct live-life-pct--' + lifeTone(a.health_pct)}>{Math.round(a.health_pct)}%</span>
+              : <span className="live-life-pct live-life-pct--bad"><Skull size={12} /> Dead</span>}
+          </div>
+          <div className="live-life-bar">
+            <span className={'live-life-fill live-life-fill--' + (a.alive ? lifeTone(a.health_pct) : 'bad')}
+                  style={{ width: `${a.alive ? Math.max(0, Math.min(100, a.health_pct)) : 0}%` }} />
+          </div>
+          <div className="live-life-sub">
+            {a.alive
+              ? <>{Math.round(a.life_left).toLocaleString()} of {Math.round(a.life_total).toLocaleString()} life
+                  {a.daily_allowance > 0 && a.left_today != null && <> · {Math.round(a.left_today).toLocaleString()} left today</>}</>
+              : <>Stopped on this account. <Link to="/life-tokens">Revive it</Link></>}
+          </div>
+          {a.alive && (
+            <div className="live-life-parts">
+              {Object.entries(a.parts || {}).map(([p, pct]) => (
+                <span key={p} className={'live-life-part live-life-part--' + lifeTone(pct)}>
+                  {p} {Math.round(pct)}%
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   )
 }

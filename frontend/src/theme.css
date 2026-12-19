@@ -2614,6 +2614,31 @@ a.dv-card-title:hover { text-decoration: underline; }
   margin-top: auto;
 }
 .live-foot .live-mini-btn { padding: 9px 12px; }
+/* Life Tokens in the panel: the Life button (narrower than the trade buttons) and the section it opens. */
+.live-foot .live-life-btn { flex: 0 0 auto; }
+.live-life-btn--on { background: color-mix(in srgb, var(--tone-bad) 18%, var(--surface-2)); }
+.live-fab-dot { position: absolute; top: 4px; right: 4px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--tone-bad); box-shadow: 0 0 0 2px var(--accent); }
+.live-life { display: flex; flex-direction: column; gap: 12px; padding: 10px 14px 4px; flex: none; max-height: 38vh; overflow-y: auto; }
+.live-life-note { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
+.live-life-note a, .live-life-sub a { color: var(--text-primary); text-decoration: underline; }
+.live-life-agent { display: flex; flex-direction: column; gap: 5px; }
+.live-life-who { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.live-life-pct { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.live-life-pct--ok { color: var(--tone-ok); }
+.live-life-pct--warn { color: var(--tone-warn); }
+.live-life-pct--bad { color: var(--tone-bad); }
+.live-life-bar { height: 6px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--text-primary) 12%, transparent); overflow: hidden; }
+.live-life-fill { display: block; height: 100%; border-radius: inherit; transition: width 0.4s ease; }
+.live-life-fill--ok { background: var(--tone-ok); }
+.live-life-fill--warn { background: var(--tone-warn); }
+.live-life-fill--bad { background: var(--tone-bad); }
+.live-life-sub { font-size: 11.5px; color: var(--text-secondary); }
+.live-life-parts { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-life-part { font-size: 11px; padding: 2px 8px; border-radius: var(--radius-pill); text-transform: capitalize;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.live-life-part--warn { color: var(--tone-warn); }
+.live-life-part--bad { color: var(--tone-bad); }
 
 .live-row-btns { display: flex; align-items: center; gap: 2px; justify-self: end; }
 .live-rowbtn {
