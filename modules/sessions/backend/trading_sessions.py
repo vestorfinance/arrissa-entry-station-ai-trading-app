@@ -9,7 +9,7 @@ decides what it means.
 import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import sessions_engine as E
 
@@ -209,7 +209,7 @@ def clock(at=None):
             t = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
         except ValueError:
             raise ValueError("`at` must be an ISO time, e.g. 2026-12-18T14:00Z")
-    return E.clock(t)
+    return _clock(t)
 
 
 def known(symbol, category=None):
@@ -249,6 +249,54 @@ def _table(prof):
     return rows
 
 
+def _in_words(mins) -> str:
+    h, m = divmod(max(0, int(mins)), 60)
+    d, h = divmod(h, 24)
+    if d:
+        return f"{d}d {h}h {m:02d} min"
+    return f"{h}h {m:02d} min" if h else f"{m} min"
+
+
+def market(symbol, cls, now=None) -> dict:
+    """Whether its market trades now and, when shut, when it opens to the minute. The same rule
+    the app trades by (market_hours: crypto always; the rest follow the FX week and its daily
+    rollover pause), so this page and the goals never disagree."""
+    import market_hours as mh
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    cat = "crypto" if cls == "crypto" else None
+    if mh.is_open(symbol, cat, now):
+        return {"market": "open", "opens_in_minutes": None, "opens_in": None, "opens_at": None}
+    t, found = now.replace(second=0, microsecond=0), None
+    for _ in range(8 * 24 * 4):                       # 15-minute steps, then back to the minute
+        t += timedelta(minutes=15)
+        if mh.is_open(symbol, cat, t):
+            found = t
+            break
+    if found is None:
+        return {"market": "closed", "opens_in_minutes": None, "opens_in": None, "opens_at": None}
+    for _ in range(15):
+        p = found - timedelta(minutes=1)
+        if p <= now or not mh.is_open(symbol, cat, p):
+            break
+        found = p
+    mins = max(1, int(-(-(found - now).total_seconds() // 60)))
+    return {"market": "closed", "opens_in_minutes": mins, "opens_in": _in_words(mins),
+            "opens_at": found.isoformat(timespec="minutes")}
+
+
+def _clock(t=None) -> dict:
+    """The session clock, with the weekend's reopening taken from the same rule as each row's
+    "Opens in" (the broker's rollover pause included), so the page shows one time, not two."""
+    clk = E.clock(t)
+    if clk.get("session") == E.WEEKEND:
+        m = market("EURUSD", "fx", t)
+        if m.get("opens_in"):
+            clk["label"] = (f"Weekend: FX is shut, crypto trades. Trading reopens in {m['opens_in']} "
+                            f"({m['opens_at'][11:16]} UTC Sunday), with Sydney.")
+            clk["reopens_at"] = m["opens_at"]
+    return clk
+
+
 def _hours(v):
     try:
         return max(1, min(int(float(v)), 24)) if v not in (None, "") else E.AHEAD_HOURS
@@ -276,17 +324,18 @@ def instrument(user_id, symbol, account=None, days=DEFAULT_DAYS, hours=None):
         bars = _recent_bars(user_id, symbol, account)
         state = E.now_state(bars, e["prof"])
     cls = _class(e["symbol"])
-    clk = E.clock()
+    clk = _clock()
     return {"symbol": e["symbol"], "account": e["account"], "class": cls, "days": days,
             "session_now": clk["session"], "clock": clk["label"],
             "known": E.known(e["symbol"], cls),
             "proven": {k: v for k, v in e["prof"].items()},
             "sessions_table": _table(e["prof"]),
-            "now": state, "ahead": _ahead(e["prof"], bars, cls, _hours(hours)), "read": READ}
+            "now": state, "ahead": _ahead(e["prof"], bars, cls, _hours(hours)),
+            "market_now": market(e["symbol"], cls), "read": READ}
 
 
 def _resolve_session(session):
-    clk = E.clock()
+    clk = _clock()
     want = E.parse_session(session)
     if want in (None,):
         raise ValueError(f"unknown session {session!r}: use now, Sydney, Tokyo, London, New York, "
@@ -329,6 +378,9 @@ def instruments(user_id, symbols=None, session="now", account=None, days=DEFAULT
                 bars = st = None
             cls = _class(e["symbol"])
             r = E.row(e["symbol"], cls, e["prof"], st, bucket)
+            r.update(market(e["symbol"], cls))
+            if r["market"] == "closed" and not r.get("verdict"):
+                r["verdict"] = "market closed"
             if live:
                 r["ahead"] = _ahead(e["prof"], bars, cls, hours)
                 r["expected_ahead"] = (r["ahead"] or {}).get("expected_ahead")
@@ -366,7 +418,7 @@ def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS, hours=None):
     if hit and time.time() - hit["at"] < BRIEF_TTL_S:
         return hit["out"]
     got = instruments(user_id, list(names) or None, "now", account, days, budget=25, hours=hours)
-    clk = E.clock()
+    clk = _clock()
     # By class, then within a class by its hours ahead: no cross-class ranking, which would read as
     # an order to follow (currency pairs top every daytime list by how the number is built).
     rows = sorted(got["rows"], key=lambda r: (str(r["class"] or "~"),
@@ -388,9 +440,10 @@ def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS, hours=None):
            "best_ahead_by_class": best,
            "moving_more_than_usual_now": got["moving_now"],
            "quieter_than_usual_now": got["quiet_now"],
-           "columns": ["symbol", "class", "expected_ahead", "usual_ahead", "today_vs_usual_same_hours", "trend",
-                       "next_hours", "so_far_vs_usual", "move_so_far"],
-           "rows": [[r["symbol"], r["class"], (r.get("ahead") or {}).get("expected_ahead"),
+           "columns": ["symbol", "class", "market", "opens_in_minutes", "expected_ahead", "usual_ahead",
+                       "today_vs_usual_same_hours", "trend", "next_hours", "so_far_vs_usual", "move_so_far"],
+           "rows": [[r["symbol"], r["class"], r.get("market"), r.get("opens_in_minutes"),
+                     (r.get("ahead") or {}).get("expected_ahead"),
                      (r.get("ahead") or {}).get("usual_ahead"), (r.get("ahead") or {}).get("today_vs_usual_same_hours"),
                      (r.get("ahead") or {}).get("trend"), (r.get("ahead") or {}).get("next_hours"),
                      r["so_far_vs_usual"], r["move_so_far_in_normal_hours"]] for r in rows],
@@ -401,7 +454,7 @@ def desk_brief(user_id, account, symbols, days=DEFAULT_DAYS, hours=None):
                    "closed hours against what those same hours usually bring (1.0 = an ordinary day for it). "
                    "expected_ahead: the usual moved halfway by today's pace. next_hours: hour by hour from now; "
                    "trend: heading into busier or quieter hours. so_far_vs_usual and move_so_far: the session so "
-                   "far. These say whether each instrument is in its own active time, not which market is the "
+                   "far. market: open or closed now; opens_in_minutes: when a closed one opens. These say whether each instrument is in its own active time, not which market is the "
                    "better trade: one that moves alike every hour (crypto) sits near 1 by construction, one with "
                    "quiet nights (currency pairs, indices) reads high in its busy hours and low in its quiet ones."}
     _brief[key] = {"at": time.time(), "out": out}
@@ -412,13 +465,13 @@ def digest(user_id, symbols, account=None):
     """The smallest useful read for a goal's sitting: the session and, for its instruments,
     usual activity here and how they are doing so far."""
     names = [s for s in (symbols.split(",") if isinstance(symbols, str) else symbols or []) if s]
-    clk = E.clock()
+    clk = _clock()
     out = {"now": clk["label"]}
     if names:
         got = instruments(user_id, names[:8], "now", account, budget=12)
-        out["columns"] = ["symbol", "usual_activity_this_session", "so_far_vs_usual", "expected_next_4h",
-                          "trend", "busiest_session"]
-        out["rows"] = [[r["symbol"], r["usual_activity"], r["so_far_vs_usual"],
+        out["columns"] = ["symbol", "market", "opens_in_minutes", "usual_activity_this_session", "so_far_vs_usual",
+                          "expected_next_4h", "trend", "busiest_session"]
+        out["rows"] = [[r["symbol"], r.get("market"), r.get("opens_in_minutes"), r["usual_activity"], r["so_far_vs_usual"],
                         (r.get("ahead") or {}).get("expected_ahead"), (r.get("ahead") or {}).get("trend"),
                         r["busiest_session"]] for r in got["rows"]]
     return out

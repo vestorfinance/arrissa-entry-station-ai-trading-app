@@ -171,7 +171,7 @@
       "id": "movers",
       "type": "table",
       "title": "Which instruments move in a session",
-      "sub": "Usual activity is how busy its hours in that session are against its own average hour: above 1 is one of its active sessions. So far against usual compares today's range with its usual range by this point in the session. Next hours, expected is what its next 4 hours usually bring from now against its own average hour, moved halfway by how today is running against its usual for the same hours; Heading into says whether busier or quieter hours are coming. A first look measures weeks of bars, so a long list can take a moment.",
+      "sub": "Market says whether it trades right now, and Opens in when a closed one opens, to the minute. Usual activity is how busy its hours in that session are against its own average hour: above 1 is one of its active sessions. So far against usual compares today's range with its usual range by this point in the session. Next hours, expected is what its next 4 hours usually bring from now against its own average hour, moved halfway by how today is running against its usual for the same hours; Heading into says whether busier or quieter hours are coming. A first look measures weeks of bars, so a long list can take a moment.",
       "icon": "Radar",
       "endpoint": "/api/v1/sessions/instruments",
       "inputs": [
@@ -196,6 +196,8 @@
       "columns": [
         {"key": "symbol", "label": "Instrument", "format": "code"},
         {"key": "class", "label": "Class", "format": "badge"},
+        {"key": "market", "label": "Market", "format": "badge"},
+        {"key": "opens_in", "label": "Opens in", "format": "text"},
         {"key": "usual_activity", "label": "Usual activity", "format": "number", "digits": 2},
         {"key": "share_of_movement_pct", "label": "Share of its day %", "format": "number", "digits": 1},
         {"key": "directional_pct", "label": "Trends %", "muted": true},

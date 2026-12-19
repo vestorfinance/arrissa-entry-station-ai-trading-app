@@ -1,7 +1,7 @@
 {
   "id": "sessions",
   "name": "Trading Sessions",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "edition": "free",
   "description": "Which trading session it is, exactly, what is scheduled, and for every instrument how it behaves in each session: known behaviour plus what its own bars prove, and whether it is moving as usual right now.",
   "requires": {

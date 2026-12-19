@@ -231,6 +231,46 @@ class Ranking(unittest.TestCase):
             ts.instruments(None, "EURUSD", "mars")
 
 
+class MarketNow(unittest.TestCase):
+    """Owner, 19 Dec: the table "lacks markets closed detection, and opening in minutes"."""
+
+    def first_open(self, sym, cls, now):
+        import market_hours as mh
+        t = now.replace(second=0, microsecond=0)
+        while True:
+            t += timedelta(minutes=1)
+            if mh.is_open(sym, "crypto" if cls == "crypto" else None, t):
+                return t
+
+    def test_a_weekend_shuts_fx_and_says_when_it_opens_to_the_minute(self):
+        now = datetime(2026, 12, 19, 7, 0, 30, tzinfo=timezone.utc)          # a Saturday
+        m = ts.market("EURUSDm", "fx", now)
+        self.assertEqual(m["market"], "closed")
+        want = self.first_open("EURUSDm", "fx", now)
+        self.assertEqual(m["opens_at"], want.isoformat(timespec="minutes"))
+        self.assertEqual(m["opens_in_minutes"], int(-(-(want - now).total_seconds() // 60)))
+        self.assertEqual(want.weekday(), 6)
+        self.assertRegex(m["opens_in"], r"^1d \d+h \d\d min$")
+
+    def test_crypto_is_open_at_the_weekend(self):
+        now = datetime(2026, 12, 19, 7, 0, tzinfo=timezone.utc)
+        self.assertEqual(ts.market("BTCUSDm", "crypto", now)["market"], "open")
+
+    def test_the_daily_rollover_pause_is_minutes_away(self):
+        import market_hours as mh
+        day = datetime(2026, 12, 15, tzinfo=timezone.utc)                    # a Tuesday
+        start = day.replace(hour=mh.rollover_hour_utc(day), minute=1)
+        m = ts.market("XAUUSDm", "metals", start)
+        self.assertEqual(m["market"], "closed")
+        self.assertLess(m["opens_in_minutes"], 120)
+        self.assertTrue(m["opens_in"].endswith("min"))
+
+    def test_an_open_market_says_so(self):
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)              # a Wednesday noon
+        self.assertEqual(ts.market("EURUSDm", "fx", now),
+                         {"market": "open", "opens_in_minutes": None, "opens_in": None, "opens_at": None})
+
+
 class Wiring(unittest.TestCase):
     def test_the_guide_is_valid(self):
         import registry
