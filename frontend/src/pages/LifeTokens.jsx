@@ -30,6 +30,7 @@ const tone = (pct) => (pct > 60 ? 'ok' : pct > 25 ? 'warn' : 'bad')
 export default function LifeTokens() {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
+  const [pick, setPick] = useState(null)
 
   const load = () => api.lifeTokens().then(setD).catch((e) => setErr(e.message))
   useEffect(() => { load() }, [])
@@ -53,7 +54,32 @@ export default function LifeTokens() {
         {err && <p className="form-error">{err}</p>}
         {!d && !err && <p className="muted">Loading your accounts…</p>}
         {d && !d.accounts.length && <p className="muted">No accounts yet. Connect one on the Accounts page.</p>}
-        {d && d.accounts.map((a) => <AccountCard key={a.account} a={a} meta={d} onChanged={load} />)}
+        {d && d.accounts.length > 0 && (() => {
+          const cur = d.accounts.find((a) => a.account === pick) || d.accounts[0]
+          return (
+            <>
+              <div className="lt-tabs" role="tablist" aria-label="Your accounts">
+                {d.accounts.map((a) => {
+                  const on = a.account === cur.account
+                  const dead = a.enabled && Object.values(a.status || {}).some((x) => x && x.alive === false)
+                  const word = !a.enabled ? 'Off' : dead ? 'Dead' : 'On'
+                  return (
+                    <button key={a.account} type="button" role="tab" aria-selected={on}
+                            className={'acct-chip lt-tab' + (on ? ' acct-chip--on' : '')}
+                            onClick={() => setPick(a.account)}>
+                      {on && <Check size={12} strokeWidth={2.5} />}
+                      {a.broker && <BrokerLogo size={16} broker={a.broker} src={a.logo} />}
+                      {a.account}
+                      {a.real != null && <span className="acct-chip-tag">{a.real ? 'Real' : 'Demo'}</span>}
+                      <span className={'lt-tab-state lt-tab-state--' + word.toLowerCase()}>{word}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <AccountCard key={cur.account} a={cur} meta={d} onChanged={load} />
+            </>
+          )
+        })()}
       </div>
     </DashboardLayout>
   )

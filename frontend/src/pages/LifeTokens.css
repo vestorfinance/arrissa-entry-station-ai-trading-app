@@ -76,3 +76,10 @@
 }
 
 .lt .pill-group { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+
+/* Accounts as tabs: one account's settings at a time. */
+.lt-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.acct-chip.lt-tab .broker-logo { filter: none; }
+.lt-tab-state { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.lt-tab-state--on { color: var(--tone-ok); }
+.lt-tab-state--dead { color: var(--tone-bad); }
