@@ -53,7 +53,8 @@ class Notes(unittest.TestCase):
     def test_nothing_sensitive_and_no_em_dashes(self):
         for r in self.data["releases"]:
             for i in r["items"]:
-                words = f"{i['title']} {i['text']}"
+                # "Life Tokens" is a module's name, not a secret.
+                words = f"{i['title']} {i['text']}".replace("Life Tokens", "Life")
                 self.assertIsNone(SENSITIVE.search(words), f"{r['version']}: {words}")
                 self.assertNotIn("—", words)
                 self.assertNotIn("–", words)

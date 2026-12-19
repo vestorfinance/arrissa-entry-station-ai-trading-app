@@ -281,6 +281,14 @@ def switch_on(desk: str | None = Query(None), user: dict = Depends(current_user)
         raise HTTPException(422, "Choose the account it runs first.")
     if sched.now_state(s)["over"]:
         raise HTTPException(422, "Its stretch has already ended. Set a new one under When it works first.")
+    try:
+        import registry
+        life = registry.get("life")
+        why = life.may_start(user["id"], s["account"], "continuum") if life else None
+    except Exception:
+        why = None
+    if why:
+        raise HTTPException(409, why)
     with db.connect() as conn:
         conn.execute("UPDATE continuum SET enabled = TRUE, state = %s::jsonb, updated_at = now() WHERE id = %s",
                      (json.dumps({"switched_on_at": time.time(), "next_decision_at": 0,

@@ -1,0 +1,78 @@
+/* Life Tokens. Cards are fills (no borders, no shadows); inside a card the inner panels sit on
+   --surface-2. Health reads by tone: ok, warn, bad. */
+.settings-stack.lt { max-width: 1100px; }
+
+.lt-intro { display: flex; gap: 16px; align-items: flex-start; padding: 22px 24px; }
+.lt-intro > svg { flex: none; margin-top: 2px; color: var(--tone-bad); }
+.lt-intro .card-sub { margin-top: 6px; line-height: 1.6; }
+
+.lt-card { padding: 22px 24px; display: flex; flex-direction: column; gap: 18px; }
+.lt-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.lt-acct { display: flex; align-items: center; gap: 12px; }
+.lt-acct > div { display: flex; flex-direction: column; gap: 2px; }
+.lt-acct b { font-size: 16px; }
+.lt-acct .muted { font-size: 13px; }
+
+.lt-basis { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.lt-basis .lt-field { width: 280px; }
+
+.lt-agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.lt-agent { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 16px; background: var(--surface-2); min-width: 0; }
+.lt-agent-head { display: flex; align-items: center; gap: 9px; }
+.lt-agent-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+.lt-state { margin-left: auto; padding: 3px 10px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; background: var(--bg-tertiary); }
+.lt-state--ok { color: var(--tone-ok); }
+.lt-state--warn { color: var(--tone-warn); }
+.lt-state--bad, .lt-state--dead { color: var(--tone-bad); }
+
+.lt-health { display: flex; flex-direction: column; gap: 10px; }
+.lt-bar { position: relative; height: 10px; border-radius: var(--radius-pill); background: var(--bg-tertiary); overflow: hidden; }
+.lt-bar--thin { height: 6px; }
+.lt-bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; transition: width .3s ease; }
+.lt-bar-fill--ok { background: var(--tone-ok); }
+.lt-bar-fill--warn { background: var(--tone-warn); }
+.lt-bar-fill--bad { background: var(--tone-bad); }
+.lt-numbers { font-size: 14px; }
+.lt-today { margin-left: 6px; }
+.lt-parts { display: flex; flex-direction: column; gap: 7px; }
+.lt-part { display: grid; grid-template-columns: 82px minmax(0, 1fr) 64px; align-items: center; gap: 10px; font-size: 13px; }
+.lt-part-name { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.lt-part-num { text-align: right; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.lt-revive { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+
+.lt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.lt-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lt-field > span { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+.lt-note { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+.lt-note b { color: var(--text-primary); }
+
+.lt-costs-title { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
+.lt-costs { display: flex; flex-direction: column; gap: 6px; }
+.lt-cost { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 10px; }
+.lt-cost-what { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.lt-cost-what svg { flex: none; color: var(--text-secondary); }
+.lt-cost-what em { font-style: normal; font-size: 12px; }
+.lt-cost-input { height: 34px; }
+
+.lt-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lt-saved { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--tone-ok); }
+.lt-save .btn--ghost { display: inline-flex; align-items: center; gap: 6px; }
+
+.lt-history { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); max-height: 360px; overflow: auto; }
+.lt-ev { display: grid; grid-template-columns: 84px minmax(0, 1fr) 72px auto; gap: 10px; align-items: baseline; padding: 6px 0; font-size: 13px; }
+.lt-ev-who { font-weight: 600; color: var(--text-secondary); }
+.lt-ev-amt { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.lt-ev--up .lt-ev-amt { color: var(--tone-ok); }
+.lt-ev--down .lt-ev-amt { color: var(--tone-bad); }
+.lt-ev--dead .lt-ev-amt, .lt-ev--dead .lt-ev-what { color: var(--tone-bad); }
+
+@media (max-width: 900px) {
+  .lt-agents { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .lt-grid { grid-template-columns: minmax(0, 1fr); }
+  .lt-ev { grid-template-columns: 70px minmax(0, 1fr) 60px; }
+  .lt-ev > .muted { display: none; }
+}
+
+.lt .pill-group { display: inline-flex; gap: 6px; flex-wrap: wrap; }

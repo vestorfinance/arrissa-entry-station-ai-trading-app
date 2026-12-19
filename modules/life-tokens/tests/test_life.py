@@ -1,0 +1,185 @@
+"""Life Tokens: the arithmetic, the refusals and death, with the database replaced by a dict."""
+import contextlib
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
+
+import life  # noqa: E402
+
+
+class _Conn:
+    def commit(self):
+        pass
+
+
+class Fake:
+    """One account with Life Tokens on, its state kept in memory."""
+
+    def __init__(self, settings=None, basis=10_000.0, enabled=True):
+        self.row = {"enabled": enabled, "basis_balance": basis,
+                    "settings": life.clean(settings or {}, None)}
+        self.states, self.events, self.buried = {}, [], []
+
+    def state(self, conn, user_id, account, agent, total, lock=False):
+        st = self.states.setdefault(agent, {"parts": life._full_parts(total), "alive": True,
+                                            "died_at": None, "day": life._today(), "used_today": 0})
+        return {**st, "parts": dict(st["parts"])}
+
+    def save(self, conn, user_id, account, agent, st):
+        self.states[agent] = {**st, "parts": dict(st["parts"])}
+
+    def event(self, conn, user_id, account, agent, kind, action, amount, part, left, note):
+        self.events.append((agent, kind, action, round(amount, 4), part))
+
+    @contextlib.contextmanager
+    def patched(self):
+        with mock.patch.object(life, "account_row", lambda u, a: dict(self.row)), \
+             mock.patch.object(life, "_state", self.state), \
+             mock.patch.object(life, "_save", self.save), \
+             mock.patch.object(life, "_event", self.event), \
+             mock.patch.object(life, "_on_death", lambda u, a, ag: self.buried.append((a, ag))), \
+             mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(_Conn())):
+            yield self
+
+
+class Arithmetic(unittest.TestCase):
+    def test_parts_add_up(self):
+        self.assertAlmostEqual(sum(life._full_parts(1000).values()), 1000)
+        self.assertAlmostEqual(sum(v["share"] for v in life.PARTS.values()), 1.0)
+
+    def test_take_spills_to_heart_then_largest(self):
+        parts = {"heart": 400.0, "brain": 1.0, "arms": 300.0, "eyes": 100.0}
+        taken = life._take(parts, "brain", 3.0)
+        self.assertEqual(taken, [("brain", 1.0), ("heart", 2.0)])
+        parts = {"heart": 1.0, "brain": 0.0, "arms": 300.0, "eyes": 100.0}
+        taken = life._take(parts, "brain", 5.0)
+        self.assertEqual(taken, [("heart", 1.0), ("arms", 4.0)])
+
+    def test_take_never_below_zero(self):
+        parts = {"heart": 1.0, "brain": 1.0, "arms": 1.0, "eyes": 1.0}
+        life._take(parts, "arms", 100)
+        self.assertTrue(all(v == 0 for v in parts.values()))
+
+    def test_give_heart_first_never_past_full(self):
+        parts = {"heart": 100.0, "brain": 100.0, "arms": 300.0, "eyes": 50.0}
+        given = life._give(parts, 1000.0, 1000.0)
+        self.assertAlmostEqual(given, 450.0)
+        self.assertEqual({k: round(v, 6) for k, v in parts.items()}, life._full_parts(1000))
+        parts = {"heart": 100.0, "brain": 100.0, "arms": 300.0, "eyes": 100.0}
+        life._give(parts, 50.0, 1000.0)
+        self.assertAlmostEqual(parts["heart"], 150.0)
+        self.assertAlmostEqual(parts["brain"], 100.0)
+
+    def test_per_dollar_follows_the_balance(self):
+        s = life.default_settings()["autopilot"]
+        self.assertAlmostEqual(life.per_dollar(s, 10_000), 1.0)       # 10% of 10k = 1000 life
+        self.assertAlmostEqual(life.per_dollar(s, 1_000), 10.0)
+        self.assertIsNone(life.per_dollar(s, 0))
+
+    def test_action_of(self):
+        self.assertEqual(life.action_of("place_order"), "open_trade")
+        self.assertEqual(life.action_of("analysis_full_market"), "analysis")
+        self.assertEqual(life.action_of("close"), "close")
+        self.assertIsNone(life.action_of("account_stats"))
+
+
+class Settings(unittest.TestCase):
+    def test_defaults_fill_and_limits_refuse(self):
+        s = life.clean({"autopilot": {"life": 500, "costs": {"open_trade": 2, "nonsense": 9}}})
+        self.assertEqual(s["autopilot"]["life"], 500)
+        self.assertEqual(s["autopilot"]["costs"]["open_trade"], 2)
+        self.assertNotIn("nonsense", s["autopilot"]["costs"])
+        self.assertEqual(s["continuum"]["costs"]["start_goal"], 10.0)
+        with self.assertRaises(ValueError):
+            life.clean({"autopilot": {"death_loss_pct": 0}})
+        with self.assertRaises(ValueError):
+            life.clean({"continuum": {"costs": {"decide": "a lot"}}})
+
+    def test_changes_keep_what_was_there(self):
+        cur = life.clean({"autopilot": {"heal_pct": 10}})
+        s = life.clean({"autopilot": {"life": 2000}}, cur)
+        self.assertEqual(s["autopilot"]["heal_pct"], 10)
+
+
+class Agents(unittest.TestCase):
+    def test_off_means_nothing(self):
+        f = Fake(enabled=False)
+        with f.patched():
+            self.assertIsNone(life.before("u", "1", "autopilot", "open_trade"))
+            self.assertIsNone(life.charge("u", "1", "autopilot", "open_trade"))
+            self.assertIsNone(life.brief("u", "1", "autopilot"))
+            self.assertIsNone(life.may_start("u", "1"))
+        self.assertEqual(f.states, {})
+
+    def test_charge_takes_from_the_paying_part(self):
+        f = Fake()
+        with f.patched():
+            r = life.charge("u", "1", "autopilot", "open_trade")
+        self.assertEqual(r["cost"], 5.0)
+        self.assertEqual(r["paid_by"], ["arms"])
+        self.assertAlmostEqual(f.states["autopilot"]["parts"]["arms"], 295.0)
+        self.assertAlmostEqual(f.states["autopilot"]["used_today"], 5.0)
+        self.assertIn("5 life", life.line(r))
+
+    def test_loss_strikes_the_heart_and_not_the_allowance(self):
+        f = Fake()
+        with f.patched():
+            r = life.charge("u", "1", "autopilot", "loss", amount=120.0, kind="loss")
+        self.assertEqual(r["paid_by"], ["heart"])
+        self.assertAlmostEqual(f.states["autopilot"]["parts"]["heart"], 280.0)
+        self.assertEqual(f.states["autopilot"]["used_today"], 0)
+
+    def test_daily_allowance_refuses_but_never_a_close(self):
+        f = Fake({"autopilot": {"daily_allowance": 6}})
+        with f.patched():
+            self.assertIsNone(life.before("u", "1", "autopilot", "open_trade"))
+            life.charge("u", "1", "autopilot", "open_trade")
+            why = life.before("u", "1", "autopilot", "open_trade")
+            self.assertIn("today", why)
+            for a in ("close", "cancel", "modify"):
+                self.assertIsNone(life.before("u", "1", "autopilot", a))
+
+    def test_an_action_that_would_kill_is_refused(self):
+        f = Fake({"autopilot": {"life": 10, "daily_allowance": 0}})
+        with f.patched():
+            f.states["autopilot"] = {"parts": {"heart": 2, "brain": 0, "arms": 1, "eyes": 0}, "alive": True,
+                                     "died_at": None, "day": life._today(), "used_today": 0}
+            self.assertIn("kill you", life.before("u", "1", "autopilot", "open_trade"))
+
+    def test_death_when_life_runs_out(self):
+        f = Fake({"autopilot": {"life": 100}}, basis=1000.0)
+        with f.patched():
+            r = life.charge("u", "1", "autopilot", "loss", amount=500.0, kind="loss")
+            self.assertTrue(r["died"])
+            self.assertFalse(f.states["autopilot"]["alive"])
+            self.assertEqual(f.buried, [("1", "autopilot")])
+            self.assertIn("dead", life.before("u", "1", "autopilot", "close"))
+            self.assertIn("Revive", life.may_start("u", "1", "autopilot"))
+            self.assertIsNone(life.may_start("u", "1", "continuum"))
+            self.assertEqual(life.charge("u", "1", "autopilot", "open_trade"), {"cost": 0, "dead": True})
+            self.assertIn("dead", life.brief("u", "1", "autopilot"))
+
+    def test_brief_tells_it_everything(self):
+        f = Fake()
+        with f.patched():
+            b = life.brief("u", "1", "continuum")
+        self.assertEqual(set(b["body"]), set(life.PARTS))
+        self.assertIn("start_goal", b["costs"])
+        self.assertIn("each $1 lost", b["money"])
+        self.assertTrue(b["alive"])
+        self.assertNotIn("—", str(b))
+
+    def test_heal_never_past_full(self):
+        f = Fake()
+        with f.patched():
+            life.charge("u", "1", "autopilot", "loss", amount=50.0, kind="loss")
+            r = life.heal("u", "1", "autopilot", 80.0, "profit")
+        self.assertAlmostEqual(r["healed"], 50.0)
+        self.assertAlmostEqual(r["left"], 1000.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

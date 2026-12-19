@@ -941,7 +941,18 @@ def _board(row, ctx) -> dict:
         "questions": ctx["questions"],
         "now_utc": _now().strftime("%a %d %b %H:%M"),
         "working_time": _working_time(s, ctx.get("window")),
+        **({"your_life": life} if (life := _life("brief", row["user_id"], s.get("account"))) else {}),
     }
+
+
+def _life(fn, user_id, account, *a, agent="continuum", **k):
+    """Life Tokens, where installed and on for this account; None otherwise, and never an error."""
+    try:
+        import registry
+        prov = registry.get("life")
+        return getattr(prov, fn)(user_id, account, agent, *a, **k) if prov and account else None
+    except Exception:
+        return None
 
 
 def _working_time(s, win) -> dict:
@@ -976,6 +987,7 @@ def _decide(row, ctx) -> dict:
         except Exception:
             err = "the model did not answer"
         raise RuntimeError(err)
+    _life("charge", row["user_id"], row["settings"].get("account"), "decide", note="a decision")
     return out
 
 
@@ -1004,9 +1016,15 @@ def _act(row, ctx, out):
             if created >= room or running_now >= int(s["max_goals"]):
                 log(cid, "note", f"Wanted another goal but there is no room: {ctx['gov'].get('why_not') or 'the goals it may run are running'}.")
                 continue
+            why = (_life("before", uid, s.get("account"), "start_goal")
+                   or _life("may_start", uid, s.get("account"), agent="autopilot"))
+            if why:
+                log(cid, "note", f"Wanted another goal: {why}")
+                continue
             try:
                 r = _make_goal(row, a.get("focus"), a.get("objective"), a.get("title"))
                 created += 1
+                _life("charge", uid, s.get("account"), "start_goal", note=a.get("title") or "a goal")
                 verb = "Started" if r["started"] else "Set up (waiting for your Accept and activate)"
                 on = r.get("constraints")
                 on = "everything this account offers that the mandate allows" if on in (None, "", "nothing") else on
@@ -1032,6 +1050,7 @@ def _act(row, ctx, out):
                 continue
             try:
                 _stop_goal(uid, gid, close=bool(a.get("close_positions")), why=a.get("why") or "it ended it early")
+                _life("charge", uid, s.get("account"), "end_goal", note=g.get("title") or "a goal")
                 log(cid, "stop", f"Stopped a goal{' and closed its positions' if a.get('close_positions') else ''}: {a.get('why') or ''}",
                     {"goal_id": gid})
                 mine.discard(gid)

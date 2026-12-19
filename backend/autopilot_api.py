@@ -79,6 +79,28 @@ def _require_running_room(user_id, goal_id, conn=None):
         with db.connect() as c:
             n = c.execute(sql, (user_id, goal_id)).fetchone()["c"]
     _refuse_over_limit(cap, n, "Pause or stop")
+    _life_gate(user_id, goal_id, conn)
+
+
+def _life_gate(user_id, goal_id, conn=None):
+    """Life Tokens, where installed: a goal does not start on an account where Autopilot has died."""
+    import registry
+    life = registry.get("life")
+    if life is None:
+        return
+    sql = "SELECT plan FROM goals WHERE id = %s"
+    if conn is not None:
+        g = conn.execute(sql, (goal_id,)).fetchone()
+    else:
+        with db.connect() as c:
+            g = c.execute(sql, (goal_id,)).fetchone()
+    accts = (((g or {}).get("plan") or {}).get("hard") or {}).get("accounts") or []
+    try:
+        why = life.may_start(user_id, str(accts[0]), "autopilot") if accts else None
+    except Exception:
+        why = None
+    if why:
+        raise HTTPException(409, why)
 
 
 def _own(goal_id, user_id):

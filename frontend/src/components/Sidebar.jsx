@@ -223,6 +223,7 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
           ),
         })}
         {item(PAGES.continuum)}
+        {(caps.active_modules || []).includes('life-tokens') && item(PAGES.life)}
         {item(PAGES.agents)}
         {markets.length > 0 && (
           <NavGroup id="markets" label="Markets" open={open === 'markets'} onToggle={toggle}

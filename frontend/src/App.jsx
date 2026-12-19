@@ -58,6 +58,7 @@ const Connections = lazy(() => import('./pages/Connections.jsx'))
 const Proxies = lazy(() => import('./pages/Proxies.jsx'))
 const LicenceTerms = lazy(() => import('./pages/LicenceTerms.jsx'))
 const Credits = lazy(() => import('./pages/Credits.jsx'))
+const LifeTokens = lazy(() => import('./pages/LifeTokens.jsx'))
 import { useCapabilities } from './services/capabilities.js'
 
 // Who gets the front door.
@@ -381,6 +382,7 @@ export default function App() {
       <Route path="/licence-terms" element={<ProtectedRoute><LicenceTerms /></ProtectedRoute>} />
       <Route path="/disclaimer-terms" element={<ProtectedRoute><LicenceTerms doc="disclaimer" /></ProtectedRoute>} />
       <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+      <Route path="/life-tokens" element={<ProtectedRoute><LifeTokens /></ProtectedRoute>} />
       <Route path="/agent-prompt" element={<ProtectedRoute><AgentPrompt /></ProtectedRoute>} />
       <Route path="/modules" element={<ProtectedRoute><Modules /></ProtectedRoute>} />
       {/* Every page an installed module contributes, behind ONE static route.

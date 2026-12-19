@@ -960,9 +960,12 @@ def execute_tool(name, args, user_id=None, ctx=None):
     # call still arrives here, which is the property that makes this safe.
     if ctx and ctx.get("goal_id"):
         import autopilot_guard
+        life = _life_for(ctx, name, user_id)
+        if life and life[2]:
+            return life[2]
         if name in (ctx.get("goal_tools") or ()):
             import autopilot
-            return autopilot.execute_goal_tool(name, args, user_id, ctx)
+            return _life_after(ctx, life, autopilot.execute_goal_tool(name, args, user_id, ctx))
         refusal = autopilot_guard.before(ctx, name, args)
         if refusal is not None:
             return refusal
@@ -972,7 +975,7 @@ def execute_tool(name, args, user_id=None, ctx=None):
             out = {"error": str(e)}
             autopilot_guard.after(ctx, name, args, out)
             raise
-        return autopilot_guard.after(ctx, name, args, out)
+        return _life_after(ctx, life, autopilot_guard.after(ctx, name, args, out))
     refusal = _order_kind_guard(name, args, ctx)
     if refusal is not None:
         return refusal
@@ -985,6 +988,48 @@ def execute_tool(name, args, user_id=None, ctx=None):
         _note_action(ctx, name, args, out)
         return out
     return _execute_tool(name, args, user_id, ctx)
+
+
+def _life_for(ctx, name, user_id=None):
+    """Life Tokens, where that module is installed and on for the goal's account: (provider, action,
+    refusal). None when it does not apply, which is always the case without the module."""
+    try:
+        import registry
+        life = registry.get("life")
+        if life is None:
+            return None
+        action = life.action_of(name)
+        if action is None:
+            return None
+        if "_life_account" not in ctx:
+            import autopilot
+            with db.connect() as conn:
+                g = conn.execute("SELECT plan FROM goals WHERE id = %s", (ctx["goal_id"],)).fetchone()
+            ctx["_life_account"] = autopilot._account(g) if g else None
+        acct = ctx.get("_life_account")
+        if not acct:
+            return None
+        uid = user_id or ctx.get("user_id")
+        why = life.before(uid, acct, "autopilot", action)
+        refusal = {"error": why, "refused_by": "life", "code": "life"} if why else None
+        return (life, action, refusal, acct, uid)
+    except Exception:
+        return None
+
+
+def _life_after(ctx, life, out):
+    """Charge what it did, only when it was done, and tell it in the result what that cost."""
+    if not life or not isinstance(out, dict) or out.get("error") or out.get("refused_by"):
+        return out
+    try:
+        prov, action, _r, acct, uid = life
+        res = prov.charge(uid, acct, "autopilot", action, note=action)
+        said = prov.line(res)
+        if said:
+            out = {**out, "life": said}
+    except Exception:
+        pass
+    return out
 
 
 def _execute_tool(name, args, user_id=None, ctx=None):

@@ -42,6 +42,7 @@ import autopilot_hunt as hunt
 import autopilot_paper as paper
 import autopilot_plan as planner
 import autopilot_watch as watcher
+import registry
 
 TICK = 5                        # how often the loop looks for a due goal
 BOOT_DELAY = 45
@@ -1564,6 +1565,24 @@ def _watch_rows(goal) -> list:
     return out
 
 
+def _life_brief(goal):
+    """Its own life, where Life Tokens is installed and on for this account. None otherwise."""
+    try:
+        life = registry.get("life")
+        return life.brief(goal["user_id"], _account(goal), "autopilot") if life else None
+    except Exception:
+        return None
+
+
+def _life_charge(goal, action):
+    try:
+        life = registry.get("life")
+        if life:
+            life.charge(goal["user_id"], _account(goal), "autopilot", action, note=action)
+    except Exception:
+        pass
+
+
 def _desk_full(goal, verdict=None) -> dict:
     """Everything on the trader's desk. What barely changes comes first, because a repeated
     prompt is discounted only up to the first thing that differs."""
@@ -1592,6 +1611,7 @@ def _desk_full(goal, verdict=None) -> dict:
     # second instruction.
     client.pop("usual_style", None)
     return {
+        **({"your_life": life} if (life := _life_brief(goal)) else {}),
         "trading_style": {"style": style, "chosen_by": "the client", "means": planner.STYLE_MEANS.get(style)},
         **({"autonomy": FULL_AUTONOMY} if _full_autonomy(goal) else {}),
         "plan": {"objective": plan.get("objective"), "limits": limits, "approach": plan.get("soft"),
@@ -1701,6 +1721,7 @@ def tier2(goal, verdict):
     except Exception:
         pass
     _charge(goal["id"], cost, meter, model, credits=credits)
+    _life_charge(goal, "sit_down")
     if failed:
         raise RuntimeError(failed)
     said = "".join(text).strip()
@@ -1733,7 +1754,10 @@ def glance(goal, verdict) -> dict:
     open_rows = [{k: d.get(k) for k in ("symbol", "side", "profit", "r", "price", "sl", "tp", "age_hours",
                                         "at_target", "made_per_hour", "no_stop")
                   if d.get(k) is not None} for d in desk.get("open_positions") or []]
+    life = _life_brief(goal)
     payload = {
+        **({"your_life": {k: life[k] for k in ("life", "today") if k in life}
+            | {"a_sitting_costs": life["costs"].get("sit_down")}} if life else {}),
         "objective": (goal.get("plan") or {}).get("objective"),
         "trading_style": planner.STYLE_MEANS.get(_style(goal)),
         "time": {k: clk.get(k) for k in ("minutes_left", "sessions_open", "next_session", "market_note")},
@@ -1758,6 +1782,7 @@ def glance(goal, verdict) -> dict:
     out, usage, cost = _llm_json(goal["user_id"], GLANCE_SYSTEM,
                                  json.dumps(payload, default=str, separators=(",", ":")), cheap=True)
     _charge(gid, cost, credits=(usage or {}).get("credits"))
+    _life_charge(goal, "glance")
     broken = not isinstance(out, dict) or "sit_down" not in out
     if broken:
         # It could not say. If it has been a while, sit down rather than go blind; if not,
