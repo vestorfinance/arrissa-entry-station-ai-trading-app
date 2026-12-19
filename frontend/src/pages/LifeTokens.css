@@ -83,3 +83,10 @@
 .lt-tab-state { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
 .lt-tab-state--on { color: var(--tone-ok); }
 .lt-tab-state--dead { color: var(--tone-bad); }
+
+/* Inputs a step off whatever they sit on (the card, or an agent panel whose fill is the input colour),
+   in both themes, so they never disappear into it. */
+.lt .input { background: color-mix(in srgb, var(--text-primary) 9%, var(--card-bg)); }
+.lt .lt-agent .input { background: color-mix(in srgb, var(--text-primary) 10%, var(--surface-2)); }
+.lt .input:focus { background: color-mix(in srgb, var(--text-primary) 15%, var(--card-bg)); }
+.lt .lt-agent .input:focus { background: color-mix(in srgb, var(--text-primary) 16%, var(--surface-2)); }
