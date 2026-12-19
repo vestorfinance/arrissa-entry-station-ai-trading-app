@@ -27,6 +27,8 @@ const SCHEDULE = [{ value: 'always', label: 'All the time' }, { value: 'weekly',
 const AT_END = [{ value: 'finish', label: 'Let its running goals finish' },
                 { value: 'stop', label: 'Stop its goals, positions stay open with their stops' },
                 { value: 'close', label: 'Stop its goals and close their positions' }]
+const WEEKENDS = [{ value: 'trade', label: 'Trade on weekends' },
+                  { value: 'block', label: 'Block trading on weekends' }]
 const NEW_TIME = { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '08:00', to: '12:00' }
 // What each account in the row is doing, in a word: the running ones have to read as running.
 const STATE_WORD = { on: 'Running', resting: 'Off duty', paused: 'Paused', waiting: 'Waiting', suspended: 'Suspended', off: 'Off' }
@@ -153,6 +155,7 @@ export default function Continuum() {
         + (s.schedule_mode === 'weekly' ? ` It works only at the ${(s.schedule_windows || []).length === 1 ? 'time' : 'times'} you set each week, and is off duty in between.`
           : s.schedule_mode === 'stretch' ? ` It works only from ${stretchText(s.schedule_from)} to ${stretchText(s.schedule_to)}.` : '')
         + (s.schedule_mode !== 'always' ? ` When its time ends: ${AT_END.find((x) => x.value === s.schedule_end)?.label.toLowerCase()}.` : '')
+        + (s.no_weekends ? ' Weekends are blocked: from Friday\'s close to Sunday\'s reopening it starts no goals and pauses the running ones.' : '')
         + (s.start_goals === 'ask' ? ' Each goal waits for your Accept and activate.' : ' Switching it on is your yes to every goal it starts.'),
       confirm: 'Switch it on', danger: !!real,
     })
@@ -286,13 +289,17 @@ export default function Continuum() {
           <section className="card ct-card">
             <div className="card-head"><Clock size={18} strokeWidth={1.75} /><div><h2 className="card-title">When it works</h2>
               <p className="card-sub">All the time, only at the times you set each week, or one stretch from and to. Outside its time it
-                starts no goals and makes no decisions; it still keeps watch on its limits. Times are your local time ({TZ}).</p></div></div>
+                starts no goals and makes no decisions; it still keeps watch on its limits. Times are your local time ({TZ}).
+                With weekends blocked, from Friday's close to Sunday's reopening it starts no goals and pauses the ones running:
+                no new trades, open positions keep their stops. They resume when the market reopens.</p></div></div>
             <div className="card-body">
               <div className="ct-grid">
                 <Field label="It works"><Dropdown value={f.schedule_mode || 'always'} onChange={(v) => {
                   setF((x) => ({ ...x, schedule_mode: v, schedule_windows: v === 'weekly' && !(x.schedule_windows || []).length ? [NEW_TIME] : x.schedule_windows }))
                   setSaved(false)
                 }} options={SCHEDULE} /></Field>
+                <Field label="Weekends"><Dropdown value={f.no_weekends ? 'block' : 'trade'}
+                  onChange={(v) => { setF((x) => ({ ...x, no_weekends: v === 'block' })); setSaved(false) }} options={WEEKENDS} /></Field>
                 {f.schedule_mode && f.schedule_mode !== 'always' && (
                   <Field label="When its time ends"><Dropdown value={f.schedule_end || 'finish'} onChange={set('schedule_end')} options={AT_END} /></Field>
                 )}

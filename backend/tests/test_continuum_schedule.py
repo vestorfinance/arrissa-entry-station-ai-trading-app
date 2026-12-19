@@ -155,5 +155,93 @@ class ShiftEnds(unittest.TestCase):
         self.assertEqual(self.stops, [])
 
 
+
+class Weekends(unittest.TestCase):
+    """Blocked weekends: Friday's close (22:00 UTC in December) to Sunday's reopening (22:05)."""
+    ALWAYS = {"schedule_mode": "always", "schedule_tz": JHB, "no_weekends": True}
+
+    def test_off_by_default(self):
+        self.assertTrue(sched.now_state({"schedule_mode": "always"}, utc(2026, 12, 19, 12))["inside"])
+
+    def test_all_the_time_stops_at_fridays_close(self):
+        st = sched.now_state(self.ALWAYS, utc(2026, 12, 18, 10))
+        self.assertTrue(st["inside"])
+        self.assertEqual(st["ends_at"], utc(2026, 12, 18, 22))
+        st = sched.now_state(self.ALWAYS, utc(2026, 12, 19, 12))
+        self.assertFalse(st["inside"])
+        self.assertTrue(st["weekend"])
+        self.assertEqual(st["next_at"], utc(2026, 12, 20, 22, 5))
+        self.assertTrue(sched.now_state(self.ALWAYS, utc(2026, 12, 20, 22, 10))["inside"])
+        self.assertIn("Off for the weekend until", sched.status_words(self.ALWAYS, st))
+
+    def test_weekly_times_skip_the_weekend(self):
+        s = {**weekly((["fri", "sat", "mon"], "08:00", "12:00")), "no_weekends": True}
+        st = sched.now_state(s, utc(2026, 12, 19, 8))        # Sat 10:00 Johannesburg
+        self.assertFalse(st["inside"])
+        self.assertEqual(st["next_at"].astimezone(timezone.utc), utc(2026, 12, 21, 6))   # Mon 08:00 JHB
+        self.assertIn("never on weekends", sched.describe(s))
+
+    def test_cleaned_as_a_yes_or_no(self):
+        self.assertTrue(sched.clean({"no_weekends": 1}, {})["no_weekends"])
+        self.assertFalse(sched.clean({}, {})["no_weekends"])
+
+
+class WeekendGoals(unittest.TestCase):
+    """At Friday's close its trading goals are paused; at the reopening the same ones resume."""
+
+    def setUp(self):
+        import continuum as ct
+        import autopilot_api as api
+        import autopilot
+        self.ct, self.api, self.ap = ct, api, autopilot
+        self.logs, self.paused, self.resumed, self.state = [], [], [], {}
+        self._orig = (ct.log, ct._tell, ct.save_state, ct._user, api.pause, api.resume, autopilot.journal)
+        ct.log = lambda cid, kind, note, detail=None: self.logs.append(note)
+        ct._tell = lambda *a, **k: None
+        ct.save_state = lambda cid, d: self.state.update(d)
+        ct._user = lambda uid: {"id": uid}
+        api.pause = lambda gid, user: self.paused.append(gid)
+        api.resume = lambda gid, user: self.resumed.append(gid)
+        autopilot.journal = lambda *a, **k: None
+
+    def tearDown(self):
+        (self.ct.log, self.ct._tell, self.ct.save_state, self.ct._user,
+         self.api.pause, self.api.resume, self.ap.journal) = self._orig
+
+    def test_pause_at_the_close(self):
+        s = {"schedule_mode": "always", "no_weekends": True}
+        win = sched.now_state(s, utc(2026, 12, 18, 22, 1))
+        running = [{"id": "g1", "title": "Gold", "status": "live"},
+                   {"id": "g2", "title": "Waiting", "status": "proposed"}]
+        self.ct._shift(desk(s), win, True, running)
+        self.assertEqual(self.paused, ["g1"])
+        self.assertEqual(self.state["weekend_paused"], ["g1"])
+        self.assertIn("The weekend began", self.logs[-1])
+        self.assertIn("Sun 20 Dec 22:05", self.logs[-1])
+
+    def test_resume_at_the_reopening_only_what_is_still_paused(self):
+        import db
+        s = {"schedule_mode": "always", "no_weekends": True}
+        row = {**desk(s), "state": {"weekend_paused": ["g1", "g2"]}}
+
+        class Conn:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def execute(self, *a):
+                class R:
+                    def fetchall(_):
+                        return [{"id": "g1", "title": "Gold", "status": "paused"},
+                                {"id": "g2", "title": "Stopped", "status": "aborted"}]
+                return R()
+        orig = db.connect
+        db.connect = lambda: Conn()
+        try:
+            self.ct._shift(row, sched.now_state(s, utc(2026, 12, 20, 22, 10)), False, [])
+        finally:
+            db.connect = orig
+        self.assertEqual(self.resumed, ["g1"])
+        self.assertEqual(self.state["weekend_paused"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,9 +16,10 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MODES = ("always", "weekly", "stretch")
 AT_END = ("finish", "stop", "close")
 MAX_WINDOWS = 21
-KEYS = ("schedule_mode", "schedule_tz", "schedule_windows", "schedule_from", "schedule_to", "schedule_end")
+KEYS = ("schedule_mode", "schedule_tz", "schedule_windows", "schedule_from", "schedule_to", "schedule_end",
+        "no_weekends")
 DEFAULTS = {"schedule_mode": "always", "schedule_tz": "UTC", "schedule_windows": [],
-            "schedule_from": "", "schedule_to": "", "schedule_end": "finish"}
+            "schedule_from": "", "schedule_to": "", "schedule_end": "finish", "no_weekends": False}
 AT_END_WORDS = {
     "finish": "its running goals carry on to their own end, under their own limits",
     "stop": "its running goals are stopped; their positions stay open with their stops",
@@ -84,6 +85,8 @@ def clean(body: dict, current: dict, now=None) -> dict:
             f, t = _hm(r["from"]), _hm(r["to"])
             clean_rows.append({"days": days, "from": f"{f[0]:02d}:{f[1]:02d}", "to": f"{t[0]:02d}:{t[1]:02d}"})
         out["schedule_windows"] = clean_rows
+    if "no_weekends" in body:
+        out["no_weekends"] = bool(body["no_weekends"])
     for k in ("schedule_from", "schedule_to"):
         if k in body:
             out[k] = str(body[k] or "").strip()[:16]
@@ -133,9 +136,23 @@ def _spans(s, now) -> list:
     return merged
 
 
-def now_state(s, now=None) -> dict:
-    """{mode, inside, ends_at, next_at, over}: is now its working time, until when, or from when."""
-    now = now or datetime.now(timezone.utc)
+# ── the weekend, when the owner blocks it ──────────────────────────────────────
+def weekend(now) -> tuple:
+    """(start, end) of the market weekend now falls in, or of the next one: Friday's close to
+    Sunday's reopening, by the app's own market hours (the daily rollover pause is not a weekend)."""
+    import market_hours as mh
+    now = now.astimezone(timezone.utc)
+    close_h = mh.rollover_hour_utc(now)
+    friday = (now - timedelta(days=(now.weekday() - 4) % 7)).replace(hour=close_h, minute=0, second=0,
+                                                                     microsecond=0)
+    start = friday
+    end = friday + timedelta(days=2, minutes=mh.ROLLOVER_BREAK_MIN)
+    if now >= end:
+        start, end = start + timedelta(days=7), end + timedelta(days=7)
+    return start, end
+
+
+def _plain_state(s, now) -> dict:
     mode = s.get("schedule_mode") or "always"
     if mode not in ("weekly", "stretch"):
         return {"mode": "always", "inside": True, "ends_at": None, "next_at": None, "over": False}
@@ -146,6 +163,31 @@ def now_state(s, now=None) -> dict:
     nxt = min((a for a, _b in spans if a > now), default=None)
     return {"mode": mode, "inside": False, "ends_at": None, "next_at": nxt,
             "over": mode == "stretch" and nxt is None}
+
+
+def now_state(s, now=None) -> dict:
+    """{mode, inside, ends_at, next_at, over, weekend}: is now its working time, until when, or
+    from when. With weekends blocked, the market weekend is cut out of whatever times are set."""
+    now = now or datetime.now(timezone.utc)
+    st = _plain_state(s, now)
+    st["weekend"] = False
+    if not s.get("no_weekends"):
+        return st
+    w0, w1 = weekend(now)
+    if w0 <= now < w1:
+        after = _plain_state(s, w1)
+        nxt = w1 if after["inside"] else after["next_at"]
+        return {"mode": st["mode"] if st["mode"] != "always" else "weekdays", "inside": False,
+                "ends_at": None, "next_at": nxt, "over": st["over"] or (after["over"] and not after["inside"]),
+                "weekend": True}
+    if st["inside"]:
+        st["ends_at"] = min(st["ends_at"], w0) if st["ends_at"] else w0
+        if st["mode"] == "always":
+            st["mode"] = "weekdays"
+    elif st["next_at"] and w0 <= st["next_at"] < w1:
+        after = _plain_state(s, w1)
+        st["next_at"] = w1 if after["inside"] else after["next_at"]
+    return st
 
 
 # ── in words ───────────────────────────────────────────────────────────────────
@@ -170,12 +212,16 @@ def describe(s) -> str:
     tz = s.get("schedule_tz") or "UTC"
     if mode == "weekly":
         rows = "; ".join(f"{_days(w['days'])} {w['from']}-{w['to']}" for w in s.get("schedule_windows") or [])
-        return f"{rows} ({tz})"
+        return f"{rows} ({tz})" + _no_weekends(s)
     if mode == "stretch":
         z = zone(tz)
         a, b = _local(s.get("schedule_from"), z), _local(s.get("schedule_to"), z)
-        return f"one stretch, {at(a, s)} to {at(b, s)} ({tz})"
-    return "all the time"
+        return f"one stretch, {at(a, s)} to {at(b, s)} ({tz})" + _no_weekends(s)
+    return "all the time" + _no_weekends(s)
+
+
+def _no_weekends(s) -> str:
+    return ", never on weekends (Friday's close to Sunday's reopening)" if s.get("no_weekends") else ""
 
 
 def status_words(s, st=None) -> str:
@@ -187,4 +233,6 @@ def status_words(s, st=None) -> str:
         return f"Working until {at(st['ends_at'], s)}"
     if st["over"]:
         return "Its stretch is over: set a new one to run again"
+    if st.get("weekend"):
+        return f"Off for the weekend until {at(st['next_at'], s)}"
     return f"Off duty until {at(st['next_at'], s)}"

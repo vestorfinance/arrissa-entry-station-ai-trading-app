@@ -289,7 +289,7 @@ def switch_on(desk: str | None = Query(None), user: dict = Depends(current_user)
         conn.commit()
     ct.log(cid, "switch", f"You switched it on: account {s['account']}, goals of {s['target_pct']:g}% target and "
                           f"{s['max_loss_pct']:g}% most lost, {s['style']}, {s['period']} each, up to {s['max_goals']} at once"
-                          + ("." if s.get("schedule_mode", "always") == "always"
+                          + ("." if s.get("schedule_mode", "always") == "always" and not s.get("no_weekends")
                              else f", working {sched.describe(s)}."))
     threading.Thread(target=ct.cycle, args=(cid, True), daemon=True).start()
     return _view(user["id"], cid)

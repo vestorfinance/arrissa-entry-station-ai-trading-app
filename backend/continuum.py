@@ -948,9 +948,18 @@ def _working_time(s, win) -> dict:
     if not win or win["mode"] == "always":
         return {"set_by_client": "all the time"}
     left = (win["ends_at"] - _now()).total_seconds() / 60 if win.get("ends_at") else None
-    return {"set_by_client": sched.describe(s), "ends": sched.at(win.get("ends_at"), s),
-            "minutes_left": round(left) if left is not None else None,
-            "when_it_ends": sched.AT_END_WORDS[s.get("schedule_end") or "finish"]}
+    ends = sched.AT_END_WORDS[s.get("schedule_end") or "finish"]
+    if s.get("no_weekends") and win.get("ends_at") and win["ends_at"] == sched.weekend(win["ends_at"])[0]:
+        ends = WEEKEND_WORDS
+    out = {"set_by_client": sched.describe(s), "ends": sched.at(win.get("ends_at"), s),
+           "minutes_left": round(left) if left is not None else None, "when_it_ends": ends}
+    if s.get("no_weekends"):
+        out["weekends"] = "blocked by the client: " + WEEKEND_WORDS
+    return out
+
+
+WEEKEND_WORDS = ("no new goals over the weekend; at Friday's close its running goals are paused (no new "
+                 "trades; open positions keep their stops) and they resume at Sunday's reopening")
 
 
 def _decide(row, ctx) -> dict:
@@ -1057,6 +1066,11 @@ def _shift(row, win, was, running) -> None:
     """Said once when its working time starts or ends; at the end, the owner's choice for the goals
     still running is carried out here, in code."""
     cid, user_id, s = row["id"], row["user_id"], row["settings"]
+    if win["inside"] and row["state"].get("weekend_paused"):
+        _weekend_resume(row)
+    if not win["inside"] and win.get("weekend"):
+        _weekend_pause(row, win, running, was)
+        return
     if win["inside"]:
         if was is False:
             log(cid, "hours", f"Its working time began; it works until {sched.at(win['ends_at'], s)}. "
@@ -1087,6 +1101,62 @@ def _shift(row, win, was, running) -> None:
     log(cid, "hours", f"Its working time ended. No new goals until then. {what} {back}",
         {"stopped": stopped})
     _tell(user_id, s, f"Working time ended. {what} {back}")
+
+
+def _weekend_pause(row, win, running, was) -> None:
+    """The owner blocked weekends: its goals trade nothing from Friday's close. Paused, not stopped,
+    so each one carries on from where it was at Sunday's reopening."""
+    import autopilot
+    import autopilot_api as api
+    cid, user_id, s = row["id"], row["user_id"], row["settings"]
+    back = sched.at(win["next_at"], s) if win.get("next_at") else "the reopening"
+    paused = list(row["state"].get("weekend_paused") or [])
+    names = []
+    for g in running:
+        if g["status"] not in ("live", "thinking", "needs_user") or g["id"] in paused:
+            continue
+        try:
+            api.pause(g["id"], user=_user(user_id))
+            autopilot.journal(g["id"], "report", "Continuum paused this goal for the weekend: weekends are "
+                                                 f"blocked on this desk. It resumes at {back}.", {})
+            paused.append(g["id"])
+            names.append(g["title"])
+        except Exception as e:
+            log(cid, "error", f"The weekend began but it could not pause {g['title']}: {str(e)[:200]}")
+    save_state(cid, {"weekend_paused": paused})
+    if was is True or names:
+        what = (f"Paused {', '.join(names)}: no new trades, open positions keep their stops."
+                if names else "Nothing of its was trading.")
+        log(cid, "hours", f"The weekend began and weekends are blocked: no new goals until {back}. {what}",
+            {"paused": names})
+        _tell(user_id, s, f"Weekend: trading blocked until {back}. {what}")
+    elif was is None:
+        log(cid, "hours", f"Off for the weekend: weekends are blocked. Back at {back}.")
+
+
+def _weekend_resume(row) -> None:
+    """Sunday's reopening: the goals it paused for the weekend carry on, if they are still paused.
+    One the owner stopped or resumed in the meantime is left as it is."""
+    import autopilot
+    import autopilot_api as api
+    cid, user_id, s = row["id"], row["user_id"], row["settings"]
+    names = []
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id::text AS id, title, status FROM goals WHERE id::text = ANY(%s)",
+                            ([str(x) for x in row["state"]["weekend_paused"]],)).fetchall()
+    for g in rows:
+        if g["status"] != "paused":
+            continue
+        try:
+            api.resume(g["id"], user=_user(user_id))
+            autopilot.journal(g["id"], "report", "Continuum resumed this goal: the weekend is over.", {})
+            names.append(g["title"])
+        except Exception as e:
+            log(cid, "error", f"The weekend ended but it could not resume {g['title']}: {str(e)[:200]}")
+    save_state(cid, {"weekend_paused": []})
+    if names:
+        log(cid, "hours", f"The weekend is over: resumed {', '.join(names)}.", {"resumed": names})
+        _tell(user_id, s, f"Weekend over: resumed {', '.join(names)}.")
 
 
 # ── the cycle ────────────────────────────────────────────────────────────────
