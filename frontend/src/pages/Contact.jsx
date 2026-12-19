@@ -62,9 +62,9 @@ export default function Contact() {
             <div className="con-socials">
               {SOCIALS.map((s) => (
                 <a key={s.id} className="con-social" href={s.href} target="_blank" rel="noopener noreferrer"
-                   aria-label={`${s.label}: ${s.handle}`}>
+                   aria-label={s.label}>
                   <SocialIcon id={s.id} />
-                  <span><b>{s.label}</b><small>{s.handle}</small></span>
+                  <b>{s.label}</b>
                 </a>
               ))}
             </div>
