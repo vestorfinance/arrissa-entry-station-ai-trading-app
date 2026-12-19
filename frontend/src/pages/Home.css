@@ -736,6 +736,23 @@
 .hp .ins-shell--on, .hp .ins-shell--on:hover { background: var(--text-primary); color: var(--bg-primary); font-weight: 700; }
 .hp .ins-faq details { background: var(--bg-primary); border-radius: 18px; }
 .hp.ins .hp-foot { margin-top: clamp(48px, 7vw, 96px); }
+/* The Udemy course banner, under the three install paths. A fill, no border or shadow. */
+.hp .ins-course {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center;
+  gap: clamp(16px, 3vw, 32px); max-width: 900px; margin: 14px auto 0; padding: 12px;
+  border-radius: 28px; background: var(--hp-1); color: var(--text-primary);
+  text-decoration: none; text-align: left;
+}
+.hp .ins-course:hover { opacity: 1; background: var(--hp-2); }
+.hp .ins-course img { display: block; width: 100%; height: auto; border-radius: 20px; }
+.hp .ins-course-text { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-right: 12px; }
+.hp .ins-course-kicker { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.hp .ins-course-text b { font-size: clamp(18px, 2vw, 23px); line-height: 1.25; }
+.hp .ins-course-btn { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; }
+@media (max-width: 680px) {
+  .hp .ins-course { grid-template-columns: minmax(0, 1fr); }
+  .hp .ins-course-text { padding: 4px 8px 10px; }
+}
 
 /* ── small screens ─────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {

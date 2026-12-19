@@ -22,6 +22,7 @@ import { DB_SYNC, DB_SYNC_INSIDE } from '../services/selfHostFixes.js'
 
 const REPO = 'https://github.com/vestorfinance/arrissa-entry-station-ai-trading-app.git'
 const DIR = '~/entrystation'
+const UDEMY_COURSE = 'https://www.udemy.com/course/automated-ai-trading-operating-system-entry-station/?referralCode=3264F213FD9E9510DBA9'
 
 // Windows has two shells and newcomers open either. Every Windows command is written
 // for both, as { ps, cmd }; <Code> shows a tab for each and the reader's pick applies
@@ -776,6 +777,18 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
               <span>Your own domain, HTTPS, running around the clock.</span>
             </button>
           </div>
+          {/* The full set-up course, for anyone who would rather watch it done. */}
+          <a className="ins-course" href={UDEMY_COURSE} target="_blank" rel="noopener noreferrer">
+            <img src="/img/udemy-course-entry-station.jpg" alt={`${name} course on Udemy`}
+                 width="1280" height="720" loading="lazy" />
+            <span className="ins-course-text">
+              <span className="ins-course-kicker">Video course on Udemy</span>
+              <b>Enroll in the complete course on how to set up {name}</b>
+              <span className="btn btn--primary ins-course-btn">
+                Enroll on Udemy <ExternalLink size={15} strokeWidth={1.9} />
+              </span>
+            </span>
+          </a>
         </div>
       </section>
 
