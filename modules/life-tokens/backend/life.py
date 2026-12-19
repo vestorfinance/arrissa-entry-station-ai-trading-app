@@ -184,15 +184,38 @@ def _event(conn, user_id, account, agent, kind, action, amount, part, left, note
                   round(float(left), 4), (note or "")[:300]))
 
 
-def active(user_id, account) -> dict | None:
-    """The account's life settings when the owner switched Life Tokens on for it, else None."""
+def master_on(user_id) -> bool:
+    """The owner's one switch for every account. On unless they switched it off."""
+    with db.connect() as conn:
+        r = conn.execute("SELECT enabled FROM life_user WHERE user_id = %s", (str(user_id),)).fetchone()
+    return bool(r["enabled"]) if r else True
+
+
+def set_master(user_id, on: bool) -> None:
+    """Off: no account counts life, each keeps its own setting. Back on: each account counts from now,
+    so trades closed while it was off are not charged afterwards."""
+    with db.connect() as conn:
+        r = conn.execute("SELECT enabled FROM life_user WHERE user_id = %s", (str(user_id),)).fetchone()
+        was = bool(r["enabled"]) if r else True
+        conn.execute("INSERT INTO life_user (user_id, enabled, updated_at) VALUES (%s, %s, now()) "
+                     "ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()",
+                     (str(user_id), bool(on)))
+        if on and not was:
+            conn.execute("UPDATE life_accounts SET enabled_at = now() WHERE user_id = %s AND enabled",
+                         (str(user_id),))
+        conn.commit()
+
+
+def active(user_id, account, master=True) -> dict | None:
+    """The account's life settings when the owner switched Life Tokens on for it (and the one switch for
+    every account is on), else None."""
     if account in (None, ""):
         return None
     try:
         row = account_row(user_id, account)
+        if not row or not row.get("enabled") or (master and not master_on(user_id)):
+            return None
     except Exception:
-        return None
-    if not row or not row.get("enabled"):
         return None
     row["settings"] = clean({}, row.get("settings") or default_settings())
     return row
@@ -346,8 +369,9 @@ def may_start(user_id, account, agent="autopilot") -> str | None:
     return None
 
 
-def status(user_id, account, agent) -> dict | None:
-    row = active(user_id, account)
+def status(user_id, account, agent, master=True) -> dict | None:
+    """Its life now. `master=False` reads it even while the one switch is off (the owner's page)."""
+    row = active(user_id, account, master=master)
     if not row:
         return None
     s = row["settings"][agent]
@@ -477,8 +501,9 @@ def settle(log=print) -> int:
     Continuum started counts for it too."""
     done = 0
     with db.connect() as conn:
-        accts = conn.execute("SELECT user_id::text AS user_id, account, enabled_at FROM life_accounts "
-                             "WHERE enabled").fetchall()
+        accts = conn.execute("SELECT a.user_id::text AS user_id, a.account, a.enabled_at FROM life_accounts a "
+                             "WHERE a.enabled AND NOT EXISTS (SELECT 1 FROM life_user u WHERE u.user_id = a.user_id "
+                             "AND NOT u.enabled)").fetchall()
     for a in accts:
         uid, acct = a["user_id"], a["account"]
         since = a["enabled_at"]

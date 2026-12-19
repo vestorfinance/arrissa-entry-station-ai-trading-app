@@ -41,3 +41,9 @@ CREATE TABLE IF NOT EXISTS life_seen (
     key  TEXT PRIMARY KEY,
     at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- The owner's one switch for every account: off, no account counts life, each keeps its own setting.
+CREATE TABLE IF NOT EXISTS life_user (
+    user_id     UUID PRIMARY KEY,
+    enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

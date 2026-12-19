@@ -55,19 +55,29 @@ def _view_one(user_id, a: dict, live=True) -> dict:
     for agent in life.AGENTS:
         out["per_dollar"][agent] = life.per_dollar(settings[agent], basis or bal)
         if row.get("enabled"):
-            out["status"][agent] = life.status(user_id, a["account"], agent)
+            out["status"][agent] = life.status(user_id, a["account"], agent, master=False)
     return out
 
 
 @router.get("")
 def life_view(user: dict = Depends(current_user)):
     accts = _accounts(user["id"])
-    return {"accounts": [_view_one(user["id"], a) for a in accts],
+    return {"enabled": life.master_on(user["id"]),
+            "accounts": [_view_one(user["id"], a) for a in accts],
             "parts": life.PARTS,
             "actions": {ag: {k: {"part": v[0], "default": v[1], "what": v[2]} for k, v in acts.items()}
                         for ag, acts in life.ACTIONS.items()},
             "defaults": life.default_settings(),
             "never_refused": sorted(life.NEVER_REFUSED)}
+
+
+@router.put("")
+def life_master(body: dict = Body(default={}), user: dict = Depends(current_user)):
+    """The one switch for every account."""
+    if "enabled" not in (body or {}):
+        raise HTTPException(422, "Say whether Life Tokens is on or off.")
+    life.set_master(user["id"], bool(body["enabled"]))
+    return {"enabled": life.master_on(user["id"])}
 
 
 @router.put("/{account}")
@@ -134,7 +144,7 @@ def life_revive(account: str, body: dict = Body(default={}), user: dict = Depend
     if account not in {a["account"] for a in _accounts(user["id"])}:
         raise HTTPException(404, "That account is not one of yours.")
     life.revive(user["id"], account, agent)
-    return {"ok": True, "status": life.status(user["id"], account, agent)}
+    return {"ok": True, "status": life.status(user["id"], account, agent, master=False)}
 
 
 @router.get("/{account}/events")

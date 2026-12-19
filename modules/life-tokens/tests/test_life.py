@@ -19,6 +19,7 @@ class Fake:
     """One account with Life Tokens on, its state kept in memory."""
 
     def __init__(self, settings=None, basis=10_000.0, enabled=True):
+        self.master = True
         self.row = {"enabled": enabled, "basis_balance": basis,
                     "settings": life.clean(settings or {}, None)}
         self.states, self.events, self.buried = {}, [], []
@@ -37,6 +38,7 @@ class Fake:
     @contextlib.contextmanager
     def patched(self):
         with mock.patch.object(life, "account_row", lambda u, a: dict(self.row)), \
+             mock.patch.object(life, "master_on", lambda u: self.master), \
              mock.patch.object(life, "_state", self.state), \
              mock.patch.object(life, "_save", self.save), \
              mock.patch.object(life, "_event", self.event), \
@@ -113,6 +115,16 @@ class Agents(unittest.TestCase):
             self.assertIsNone(life.brief("u", "1", "autopilot"))
             self.assertIsNone(life.may_start("u", "1"))
         self.assertEqual(f.states, {})
+
+    def test_master_switch_off_means_nothing_anywhere(self):
+        f = Fake()
+        f.master = False
+        with f.patched():
+            self.assertIsNone(life.charge("u", "1", "autopilot", "open_trade"))
+            self.assertIsNone(life.brief("u", "1", "autopilot"))
+            self.assertIsNone(life.status("u", "1", "autopilot"))
+            self.assertTrue(life.status("u", "1", "autopilot", master=False)["alive"])
+        self.assertNotIn("used_today", str(f.events))
 
     def test_charge_takes_from_the_paying_part(self):
         f = Fake()

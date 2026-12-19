@@ -55,7 +55,8 @@
 .lt-cost-input { height: 34px; }
 
 .lt-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.lt-saved { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--tone-ok); }
+.lt-saved { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text-secondary); }
+.lt-saved--done { color: var(--tone-ok); }
 .lt-save .btn--ghost { display: inline-flex; align-items: center; gap: 6px; }
 
 .lt-history { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); max-height: 360px; overflow: auto; }
@@ -90,3 +91,9 @@
 .lt .lt-agent .input { background: color-mix(in srgb, var(--text-primary) 10%, var(--surface-2)); }
 .lt .input:focus { background: color-mix(in srgb, var(--text-primary) 15%, var(--card-bg)); }
 .lt .lt-agent .input:focus { background: color-mix(in srgb, var(--text-primary) 16%, var(--surface-2)); }
+
+/* The one switch for every account, at the right of the top card. */
+.lt-intro > div:first-of-type { flex: 1; min-width: 0; }
+.lt-master { flex: none; display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+.lt-master-off { margin-top: 10px; font-size: 13px; color: var(--tone-warn); }
+@media (max-width: 700px) { .lt-intro { flex-wrap: wrap; } }
