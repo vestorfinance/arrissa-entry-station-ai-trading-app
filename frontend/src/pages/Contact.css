@@ -36,8 +36,10 @@
 .con-line:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .con-socials { display: flex; flex-wrap: wrap; gap: 10px; }
+/* Each one grows to share its row, so a row never ends in an empty gap. */
 .con-social {
-  display: inline-flex; align-items: center; gap: 10px;
+  flex: 1 1 170px;
+  display: flex; align-items: center; gap: 10px;
   padding: 10px 18px 10px 14px; border-radius: var(--radius-pill);
   background: var(--hp-2); color: var(--text-primary); text-decoration: none;
   transition: background .15s, color .15s;
