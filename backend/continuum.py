@@ -932,7 +932,8 @@ def _board(row, ctx) -> dict:
         "markets": {"fx_open": hours.get("fx_open"), "crypto_open": True,
                     "tradable_now": _tradable_now(ctx), "note": hours.get("note"), "sessions": sessions,
                     "instruments": {"on_this_account_by_class": (ctx.get("instruments") or {}).get("by_class"),
-                                    "not_on_this_broker": (ctx.get("instruments") or {}).get("not_on_this_broker")},
+                                    "not_on_this_broker": (ctx.get("instruments") or {}).get("not_on_this_broker"),
+                                    "too_costly_now": [f"{k}: {v}" for k, v in (ctx.get("too_costly") or {}).items()]},
                     "movement": ctx.get("movement"),
                     **({"session": ctx["session"]} if ctx.get("session") else {})},
         "high_impact_next_6h": events,
@@ -1225,13 +1226,17 @@ def _cycle(cid, force):
     # (which session, and what each instrument's next hours usually bring, moved by how it is
     # running today); this only asks. The goal's hours are what matter, so it reads that far.
     ctx["session"] = None
+    # What its goals' screens found too costly to trade right now (spread against the normal bar)
+    # or closed to new trades: kept out of the comparison, and named on the board.
+    import autopilot_hunt as hunt
+    offered = [sym for syms in ((ctx.get("instruments") or {}).get("by_class") or {}).values() for sym in syms or []]
+    ctx["too_costly"] = {sym: why for sym in offered if (why := hunt.skipped(s["account"], sym))}
     try:
         import registry
         prov = registry.get("sessions")
         if prov:
-            ctx["session"] = prov.desk_brief(user_id, s["account"], [
-                sym for syms in ((ctx.get("instruments") or {}).get("by_class") or {}).values() for sym in syms or []],
-                hours=_ahead_hours(s))
+            ctx["session"] = prov.desk_brief(user_id, s["account"], [x for x in offered if x not in ctx["too_costly"]],
+                                             hours=_ahead_hours(s))
     except Exception as e:
         print(f"[continuum] could not read the session on {s['account']}: {e!r}"[:300], flush=True)
     # The last four hours only without it: what a market just did is not where it is going.

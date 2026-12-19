@@ -178,6 +178,108 @@ class NeverNarrowOnAll(unittest.TestCase):
         self.assertIn("anything the client allows stays open to it", said["objective"])
 
 
+class Quoting(Broker):
+    """A broker with prices and bars: every bar spans 1.0, so a spread reads straight as x ATR."""
+
+    def __init__(self, names, spreads, modes=None):
+        super().__init__(names)
+        self.account = "777"
+        self.spreads, self.modes = spreads, modes or {}
+
+    def price(self, sym, side):
+        return 100.0 + (self.spreads.get(sym, 0.05) if side == "ask" else 0.0)
+
+    def raw_candles(self, sym, tf, n, side):
+        return [{"t": i, "o": 100.0, "h": 100.5, "l": 99.5, "c": 100.0} for i in range(n)]
+
+    def instrument(self, sym):
+        return {"digits": 5, "volume_min": 0.01, "trade_mode": self.modes.get(sym, "full")}
+
+    def point_value(self, sym, vol):
+        return {"money_per_price_unit": 1.0}
+
+
+class CostlyOrClosedMarkets(unittest.TestCase):
+    """Owner, 18 Dec: "avoid those with humongous amounts of dollars in spread and/or straight up
+    untradable markets". Measured that day on M5: XRP 7.1x its normal bar, SOL 5.7x."""
+
+    def setUp(self):
+        hunt._skip.clear()
+        self.t = Quoting(["EURUSDm", "XRPUSDm", "SOLUSDm", "BTCUSDm", "XAUUSDm"],
+                         {"XRPUSDm": 7.1, "SOLUSDm": 0.2}, modes={"SOLUSDm": "close_only"})
+        self.goal = {"plan": {"hard": {}, "soft": {"style": "scalp", "watch_instruments": ["EURUSD"]}}}
+
+    def scan(self, goal=None):
+        with mock.patch.object(hunt.market_hours, "is_open", return_value=True):
+            return hunt.scan(goal or self.goal, self.t)
+
+    def test_a_costly_or_closed_market_leaves_the_rotation_and_says_why(self):
+        out = self.scan()
+        on = [r["symbol"] for r in out["board"]]
+        self.assertIn("BTCUSDm", on)
+        self.assertNotIn("XRPUSDm", on)
+        self.assertNotIn("SOLUSDm", on)
+        why = {x["symbol"]: x["why"] for x in out["too_costly"]}
+        self.assertIn("7.1x its normal M5 bar", why["XRPUSDm"])
+        self.assertEqual(why["SOLUSDm"], "the broker allows no new trades on it")
+        rep = hunt.universe_report(self.goal, self.t)
+        self.assertNotIn("XRPUSDm", [w["symbol"] for w in rep["watching"]])
+        self.assertIn("XRPUSDm", {x["name"] for x in rep["left_out"]})
+        self.assertTrue(hunt.skipped("777", "XRPUSDm"))          # what Continuum asks, by account
+        self.assertIsNone(hunt.skipped("888", "XRPUSDm"))
+
+    def test_the_goals_own_account_is_the_key(self):
+        g = {"plan": {"hard": {"accounts": ["555"]}, "soft": {"style": "scalp"}}}
+        self.scan(g)
+        self.assertTrue(hunt.skipped("555", "XRPUSDm"))
+        self.assertIsNone(hunt.skipped("777", "XRPUSDm"))
+        self.assertNotIn("XRPUSDm", [w["symbol"] for w in hunt.universe_report(g, self.t)["watching"]])
+
+    def test_it_is_measured_again_later(self):
+        self.scan()
+        for v in hunt._skip.values():
+            v["until"] = time.time() - 1
+        rep = hunt.universe_report(self.goal, self.t)
+        self.assertIn("XRPUSDm", [w["symbol"] for w in rep["watching"]])
+
+    def test_its_own_pick_stays_with_the_reason_in_front_of_it(self):
+        g = {"plan": {"hard": {}, "soft": {"style": "scalp", "watch_instruments": ["XRPUSD"]}}}
+        out = self.scan(g)
+        self.assertIn("XRPUSDm", [r["symbol"] for r in out["board"]])
+        mine = next(x for x in out["too_costly"] if x["symbol"] == "XRPUSDm")
+        self.assertTrue(mine["kept_as_your_pick"])
+        self.assertIn("7.1x its normal M5 bar", mine["why"])
+        self.assertNotIn("_atr", out["board"][0])
+
+    def test_a_quote_with_no_spread_is_read_again_not_taken_as_free(self):
+        # MT5's first answer for a market it has just started following: ask = bid.
+        first = {"XPTUSDm": True}
+        price = self.t.price
+
+        def late(sym, side):
+            if sym == "XPTUSDm" and side == "ask" and first.pop(sym, False):
+                return 100.0
+            return price(sym, side)
+        self.t.names.append("XPTUSDm")
+        self.t.spreads["XPTUSDm"] = 2.0
+        self.t.price = late
+        out = self.scan()
+        self.assertNotIn("XPTUSDm", [r["symbol"] for r in out["board"]])
+        self.assertIn("2.0x its normal M5 bar", {x["symbol"]: x["why"] for x in out["too_costly"]}["XPTUSDm"])
+
+    def test_a_quote_that_never_shows_a_spread_is_left_unknown(self):
+        self.t.spreads["BTCUSDm"] = 0.0
+        out = self.scan()
+        row = next(r for r in out["board"] if r["symbol"] == "BTCUSDm")
+        self.assertIsNone(row["spread_atr"])
+
+    def test_a_longer_timeframe_can_carry_the_same_spread(self):
+        swing = {"plan": {"hard": {}, "soft": {"style": "swing"}}}
+        self.t.spreads["XRPUSDm"] = 0.3
+        out = self.scan(swing)
+        self.assertIn("XRPUSDm", [r["symbol"] for r in out["board"]])
+
+
 class ContinuumMandate(unittest.TestCase):
     def read(self, text):
         return planner.parse_constraints(text)

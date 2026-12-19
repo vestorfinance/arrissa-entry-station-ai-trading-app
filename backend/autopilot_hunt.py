@@ -30,6 +30,17 @@ MAX_SYMBOLS = 14
 ROTATE_MIN_SLOTS = 6     # screen places always kept for the rest of what it may trade, in turns
 BARS = 120
 
+# A market whose spread is a whole normal bar on the goal's own timeframe, or more, costs more to
+# get into than a usual bar moves: it leaves the rotation and is measured again after RECHECK_S,
+# because spreads move (a rollover spike passes). Owner: "avoid those with humongous amounts of
+# dollars in spread and/or straight up untradable markets". Measured on the live account on
+# 18 Dec, M5: LTC 14.4x, XRP 6.9x, SOL 5.5x, platinum 1.7x; then a gap down to natural gas 0.8x,
+# NZDUSD 0.6x and EURGBP 0.5x at a quiet hour. A line at half a bar dropped those two common pairs;
+# below a whole bar the model sees spread_atr and judges. Its own picks stay, named.
+TOO_COSTLY = 1.0
+RECHECK_S = 1800
+_skip: dict = {}         # (account, SYMBOL, entry tf) -> {"until": epoch, "why": words}
+
 # More of each class, screened only when the plan allows that class by name ("indices").
 CLASS_EXTRAS = {
     "fx": ("NZDUSD", "USDCHF", "EURJPY", "GBPJPY", "EURGBP", "AUDJPY", "EURAUD"),
@@ -168,6 +179,39 @@ def resolve(t, name, instruments=None):
     return r if str(r).upper() in have else None
 
 
+def _acct(t) -> str:
+    return str(t if isinstance(t, (str, int)) else getattr(t, "account", "") or "")
+
+
+def _skip_key(t, sym, etf):
+    return (_acct(t), str(sym).upper(), etf)
+
+
+def skipped(t, sym, etf=None) -> str | None:
+    """Why this market is off the rotation on this account now, or None. `t` is the trader or
+    the account number; any timeframe when `etf` is None."""
+    now = time.time()
+    for k, v in list(_skip.items()):
+        if v["until"] <= now:
+            _skip.pop(k, None)
+            continue
+        if k[:2] == _skip_key(t, sym, etf)[:2] and (etf is None or k[2] == etf):
+            return v["why"]
+    return None
+
+
+def untradable(t, sym) -> str | None:
+    """The broker's own word that no new trade can open on it (disabled, close only)."""
+    try:
+        mode = (t.instrument(sym) or {}).get("trade_mode")
+    except Exception:
+        return None
+    m = str(mode).strip().lower() if mode is not None else ""
+    if m in ("0", "3") or "disabl" in m or "close" in m:
+        return "the broker allows no new trades on it"
+    return None
+
+
 def universe_report(goal, t, turn=None) -> dict:
     """What this goal screens now, as this broker names it, and what it cannot trade and why.
     The client sees this: "why only currency pairs?" deserves an answer on the page.
@@ -182,6 +226,8 @@ def universe_report(goal, t, turn=None) -> dict:
     hard, soft = plan.get("hard") or {}, plan.get("soft") or {}
     picks = list(hard.get("instruments_allow") or []) + list(soft.get("watch_instruments") or [])
     extras = [x for c in CLASS_EXTRAS.values() for x in c]
+    etf = STYLE_TF.get(soft.get("style") or "intraday", STYLE_TF["intraday"])[0]
+    acct = (hard.get("accounts") or [None])[0] or _acct(t)
     rows = t.instruments() or []
     mine, rest, left, seen = [], [], [], set()
     for n in picks + list(DEFAULT_UNIVERSE) + extras:
@@ -201,6 +247,11 @@ def universe_report(goal, t, turn=None) -> dict:
             if said:
                 left.append({"name": r, "why": "outside what this goal may trade"})
             continue
+        if n not in picks:
+            why = skipped(acct, r, etf)
+            if why:
+                left.append({"name": r, "why": why})
+                continue
         (mine if n in picks else rest).append(r)
     keep = MAX_SYMBOLS - min(ROTATE_MIN_SLOTS, len(rest))
     for r in mine[keep:]:
@@ -335,9 +386,12 @@ def scan(goal, t) -> dict:
     """Go across the screens once. Returns {board, moves, failed, at, tf}."""
     style = ((goal.get("plan") or {}).get("soft") or {}).get("style") or "intraday"
     etf, btf = STYLE_TF.get(style, STYLE_TF["intraday"])
-    board, moves, failed, idle = [], [], 0, []
+    board, moves, failed, idle, dropped = [], [], 0, [], []
     tf = TF_NAME.get(etf, str(etf))
     report = universe_report(goal, t)
+    own = set(report.get("own_picks") or [])
+    # The goal's own account first: Continuum asks by account number, whatever the trader object holds.
+    acct = ((((goal.get("plan") or {}).get("hard") or {}).get("accounts") or [None])[0]) or _acct(t)
     for sym in [w["symbol"] for w in report["watching"]]:
         try:
             cat = next((i.get("category") for i in t.instruments()
@@ -364,7 +418,7 @@ def scan(goal, t) -> dict:
                "high20": rnd(read["high20"]), "low20": rnd(read["low20"]),
                "rsi": round(read["rsi"], 1) if read.get("rsi") is not None else None,
                "where_in_range": round(read["range_pos"], 2),
-               "spread_atr": round(read["spread_atr"], 3),
+               "spread_atr": round(read["spread_atr"], 3) if ask > bid else None,
                "day_change_pct": read.get("day_change_pct"),
                "prev_day_change_pct": read.get("prev_day_change_pct"),
                "day_high": rnd(read.get("day_high")), "day_low": rnd(read.get("day_low")),
@@ -373,11 +427,41 @@ def scan(goal, t) -> dict:
                # What one ATR of stop costs at the smallest size, so "too small an account
                # for this instrument" is a number it can see rather than a refusal it hits.
                "min_lot_risk_per_atr": _min_lot_risk(t, sym, read["atr"]),
-               "moves": [f"{tf} {m}" for m in read["moves"]]}
+               "moves": [f"{tf} {m}" for m in read["moves"]], "_atr": read["atr"], "_bar": read["bar_time"]}
         board.append(row)
+    # A quote with no spread is not known yet, never free: MT5 answers a market it has only just
+    # started following from its last bar, which on some markets records none (platinum read
+    # 1311.61/1311.61, then 1311.61/1315.61 two seconds later). Read those again now that their
+    # ticks have had the rest of the scan to arrive.
+    for row in board:
+        if row["spread_atr"] is None:
+            try:
+                b, a = float(t.price(row["symbol"], "bid")), float(t.price(row["symbol"], "ask"))
+            except Exception:
+                continue
+            if a > b:
+                d = _digits(t, row["symbol"])
+                row.update(bid=round(b, d), ask=round(a, d), spread_atr=round((a - b) / row["_atr"], 3))
+    # Too costly, or closed to new trades: off the rotation for a while and named, with the reason.
+    # Its own picks stay on the screen, named the same way.
+    kept = []
+    for row in board:
+        sym, cost = row["symbol"], row["spread_atr"]
+        why = untradable(t, sym) or (f"its spread is {cost:.1f}x its normal {tf} bar: getting in costs more "
+                                     f"than a usual {tf} bar moves" if cost is not None and cost >= TOO_COSTLY else None)
+        if why:
+            dropped.append({"symbol": sym, "why": why, "kept_as_your_pick": sym in own})
+            if sym not in own:
+                _skip[_skip_key(acct, sym, etf)] = {"until": time.time() + RECHECK_S, "why": why}
+                continue
+        bar = row.pop("_bar")
+        row.pop("_atr")
+        kept.append(row)
         for what in row["moves"]:
-            moves.append({"symbol": sym, "what": what, "bar_time": read["bar_time"]})
+            moves.append({"symbol": sym, "what": what, "bar_time": bar})
+    board = kept
     return {"board": board, "moves": moves, "failed": failed, "style": style, "not_trading": idle,
+            "too_costly": dropped,
             "universe": report, "at": datetime.now(timezone.utc).isoformat(),
             "tf": tf, "htf": TF_NAME.get(btf, str(btf))}
 

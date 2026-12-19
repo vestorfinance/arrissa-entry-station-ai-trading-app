@@ -945,6 +945,7 @@ def tier0(goal) -> dict:
                 scan = hunt.scan(goal, t)
                 _save_view(gid, {"board": scan["board"], "scanned_at": scan["at"], "scan_failed": scan["failed"],
                                  "not_trading": scan.get("not_trading") or [], "universe": scan.get("universe"),
+                                 "too_costly": scan.get("too_costly") or [],
                                  "tf": scan["tf"], "htf": scan["htf"], "setups": None, "blocked_setups": None})
                 view.update(board=scan["board"], tf=scan["tf"], htf=scan["htf"])
                 held = {d["symbol"] for d in rows}
@@ -1612,6 +1613,13 @@ def _desk_full(goal, verdict=None) -> dict:
                                 for x in ((view.get("universe") or {}).get("left_out") or [])[:12]],
                    "can_trade": _can_trade_words(plan.get("hard") or {}),
                    "screened_in_turns": (view.get("universe") or {}).get("in_turns") or [],
+                   "too_costly_to_trade_now": [f"{x.get('symbol')}: {x.get('why')}"
+                                               + ("; still on your screen because you picked it" if x.get("kept_as_your_pick")
+                                                  else f"; off the screen, measured again in {hunt.RECHECK_S // 60} min")
+                                               for x in view.get("too_costly") or []],
+                   "spread_atr": "the spread as a share of a normal entry-timeframe bar: 0.3 means getting in "
+                                 "costs a third of what a usual bar moves. Empty: its quote showed no spread yet "
+                                 "(a market only just followed, or a quiet one), so the cost is not known, not free",
                    "how_it_works": "soft.watch_instruments (update_plan) are the ones you keep on the screen every "
                                    "scan. The other places go round everything else the client allows, a few at a "
                                    "time, so the rest is screened every few minutes and nothing you may trade is "
