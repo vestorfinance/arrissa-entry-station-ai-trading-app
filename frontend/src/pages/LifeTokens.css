@@ -104,3 +104,5 @@
 
 /* Settings | API guide */
 .lt-view-tabs { display: flex; gap: 6px; }
+.lt-view-tabs { align-items: center; }
+.lt-show-health { margin-left: auto; }

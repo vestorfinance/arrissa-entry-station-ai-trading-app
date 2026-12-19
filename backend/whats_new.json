@@ -2,6 +2,32 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.225",
+      "items": [
+        {
+          "title": "Your agents learn what costs them life",
+          "text": "Before every decision, Autopilot and the Continuum now see what took their life over the last week, cause by cause with the biggest hits and their reasons, and what gave life back.",
+          "link": "/life-tokens"
+        },
+        {
+          "title": "An agent's death is never a surprise",
+          "text": "When an agent dies, falls below half or a quarter of its life, spends its day or is charged for a proven mistake, you get a notification saying what happened and what was stopped. A floating health window shows every agent's life; close it any time, it comes back if an agent dies, and the Life Tokens page can open it again.",
+          "link": "/life-tokens"
+        },
+        {
+          "title": "More life to start with",
+          "text": "New Life Tokens settings start each agent with 5000 life and 500 to spend a day.",
+          "link": "/life-tokens"
+        },
+        {
+          "title": "Tidier risk settings",
+          "text": "The risk settings fields are spaced out evenly, with every input level in its row.",
+          "link": "/risk-settings"
+        }
+      ],
+      "date": "2026-12-19T15:53:28Z"
+    },
+    {
       "version": "1.4.224",
       "items": [
         {

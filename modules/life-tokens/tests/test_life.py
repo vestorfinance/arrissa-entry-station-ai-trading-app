@@ -22,7 +22,7 @@ class Fake:
         self.master = True
         self.row = {"enabled": enabled, "basis_balance": basis,
                     "settings": life.clean(settings or {}, None)}
-        self.states, self.events, self.buried = {}, [], []
+        self.states, self.events, self.buried, self.notices = {}, [], [], []
 
     def state(self, conn, user_id, account, agent, total, lock=False):
         st = self.states.setdefault(agent, {"parts": life._full_parts(total), "alive": True,
@@ -42,7 +42,8 @@ class Fake:
              mock.patch.object(life, "_state", self.state), \
              mock.patch.object(life, "_save", self.save), \
              mock.patch.object(life, "_event", self.event), \
-             mock.patch.object(life, "_on_death", lambda u, a, ag: self.buried.append((a, ag))), \
+             mock.patch.object(life, "_on_death", lambda u, a, ag, *c: self.buried.append((a, ag))), \
+             mock.patch.object(life, "_notify", lambda u, key, title, body, sound="notice": self.notices.append((key.split(":")[0], title))), \
              mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(_Conn())):
             yield self
 
@@ -77,8 +78,8 @@ class Arithmetic(unittest.TestCase):
 
     def test_per_dollar_follows_the_balance(self):
         s = life.default_settings()["autopilot"]
-        self.assertAlmostEqual(life.per_dollar(s, 10_000), 1.0)       # 10% of 10k = 1000 life
-        self.assertAlmostEqual(life.per_dollar(s, 1_000), 10.0)
+        self.assertAlmostEqual(life.per_dollar(s, 10_000), 5.0)       # 10% of 10k = all 5000 life
+        self.assertAlmostEqual(life.per_dollar(s, 1_000), 50.0)
         self.assertIsNone(life.per_dollar(s, 0))
 
     def test_action_of(self):
@@ -132,7 +133,7 @@ class Agents(unittest.TestCase):
             r = life.charge("u", "1", "autopilot", "open_trade")
         self.assertEqual(r["cost"], 5.0)
         self.assertEqual(r["paid_by"], ["arms"])
-        self.assertAlmostEqual(f.states["autopilot"]["parts"]["arms"], 295.0)
+        self.assertAlmostEqual(f.states["autopilot"]["parts"]["arms"], 1495.0)
         self.assertAlmostEqual(f.states["autopilot"]["used_today"], 5.0)
         self.assertIn("5 life", life.line(r))
 
@@ -141,7 +142,7 @@ class Agents(unittest.TestCase):
         with f.patched():
             r = life.charge("u", "1", "autopilot", "loss", amount=120.0, kind="loss")
         self.assertEqual(r["paid_by"], ["heart"])
-        self.assertAlmostEqual(f.states["autopilot"]["parts"]["heart"], 280.0)
+        self.assertAlmostEqual(f.states["autopilot"]["parts"]["heart"], 1880.0)
         self.assertEqual(f.states["autopilot"]["used_today"], 0)
 
     def test_daily_allowance_refuses_but_never_a_close(self):
@@ -174,6 +175,23 @@ class Agents(unittest.TestCase):
             self.assertEqual(life.charge("u", "1", "autopilot", "open_trade"), {"cost": 0, "dead": True})
             self.assertIn("dead", life.brief("u", "1", "autopilot"))
 
+    def test_defaults(self):
+        d = life.default_settings()
+        for agent in life.AGENTS:
+            self.assertEqual(d[agent]["life"], 5000.0)
+            self.assertEqual(d[agent]["daily_allowance"], 500.0)
+
+    def test_low_health_and_allowance_are_told_once(self):
+        f = Fake({"autopilot": {"life": 100, "daily_allowance": 10}}, basis=1000.0)
+        with f.patched():
+            life.charge("u", "1", "autopilot", "loss", amount=55.0, kind="loss")    # 100 -> 45: below half
+            life.charge("u", "1", "autopilot", "loss", amount=1.0, kind="loss")     # still below half: not again
+            life.charge("u", "1", "autopilot", "open_trade")                        # 5 of 10 today
+            life.charge("u", "1", "autopilot", "open_trade")                        # 10 of 10: spent
+            life.charge("u", "1", "autopilot", "loss", amount=20.0, kind="loss")    # 34 -> 14: below a quarter
+        kinds = [k for k, _t in f.notices]
+        self.assertEqual(kinds, ["life-low", "life-allow", "life-low"])
+
     def test_brief_tells_it_everything(self):
         f = Fake()
         with f.patched():
@@ -184,13 +202,38 @@ class Agents(unittest.TestCase):
         self.assertTrue(b["alive"])
         self.assertNotIn("—", str(b))
 
+    def test_feedback_names_what_took_its_life(self):
+        from datetime import datetime, timezone
+        groups = [{"kind": "loss", "action": "loss", "amount": -300.0, "n": 3},
+                  {"kind": "action", "action": "open_trade", "amount": -50.0, "n": 10},
+                  {"kind": "mistake", "action": "mistake", "amount": -150.0, "n": 1},
+                  {"kind": "heal", "action": "profit", "amount": 40.0, "n": 2}]
+        hits = [{"kind": "loss", "action": "loss", "amount": -200.0, "at": datetime(2026, 12, 18, 14, 0, tzinfo=timezone.utc),
+                 "note": "Gold scalp: trade lost $40.00"}]
+
+        class C(_Conn):
+            calls = 0
+
+            def execute(self, sql, args=()):
+                C.calls += 1
+                rows = groups if C.calls == 1 else hits
+                return mock.Mock(fetchall=lambda: rows)
+        with mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(C())):
+            fb = life.feedback("u", "1", "autopilot", 5000.0)
+        took = fb["what_took_your_life"]
+        self.assertIn("500.0 life (10% of your 5,000)", took["total"])
+        self.assertTrue(took["by_cause"][0].startswith("300.0 (60%): money lost on closed trades, 3 times"))
+        self.assertIn("each market order, 10 times", took["by_cause"][2])
+        self.assertIn("Gold scalp: trade lost $40.00", fb["biggest_hits"][0])
+        self.assertIn("money made on closed trades", fb["what_gave_life_back"][0])
+
     def test_heal_never_past_full(self):
         f = Fake()
         with f.patched():
             life.charge("u", "1", "autopilot", "loss", amount=50.0, kind="loss")
             r = life.heal("u", "1", "autopilot", 80.0, "profit")
         self.assertAlmostEqual(r["healed"], 50.0)
-        self.assertAlmostEqual(r["left"], 1000.0)
+        self.assertAlmostEqual(r["left"], 5000.0)
 
 
 class Mistakes(unittest.TestCase):
@@ -238,7 +281,8 @@ class Mistakes(unittest.TestCase):
         self.assertEqual(len(seen), 3)
         cost = [e for e in f.events if e[1] == "mistake"]
         self.assertEqual(len(cost), 1)
-        self.assertAlmostEqual(-cost[0][3], 20 + 40 * 1.0 * 1.0)      # fixed 20 + $40 x 1 life/$ x 1
+        self.assertAlmostEqual(-cost[0][3], 20 + 40 * 5.0 * 1.0)      # fixed 20 + $40 x 5 life/$ x 1
+        self.assertIn("life-mistake", [k for k, _t in f.notices])
         self.assertEqual(f.states["autopilot"]["used_today"], 0)       # not the daily allowance
 
     def test_old_settings_get_new_defaults(self):

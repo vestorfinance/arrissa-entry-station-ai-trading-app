@@ -1,0 +1,35 @@
+/* The floating agents' health window. Bottom left of the content, beside the sidebar (open or rail);
+   the notification cards keep the bottom right. A fill, no border and no shadow. */
+.lh {
+  position: fixed; z-index: 250;
+  left: calc(var(--sidebar-w) + 16px); bottom: 16px;
+  width: 270px; max-height: min(60vh, 460px); overflow-y: auto;
+  padding: 12px 14px; border-radius: 16px;
+  background: color-mix(in srgb, var(--text-primary) 7%, var(--card-bg));
+  display: flex; flex-direction: column; gap: 10px;
+  animation: lhIn 0.25s ease;
+}
+@keyframes lhIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.lh--dead { background: color-mix(in srgb, var(--tone-bad) 14%, var(--card-bg)); }
+.lh-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.lh-head > svg { color: var(--tone-bad); }
+.lh-x { margin-left: auto; display: inline-flex; padding: 4px; border-radius: 50%; color: var(--text-secondary); background: none; cursor: pointer; }
+.lh-x:hover { background: color-mix(in srgb, var(--text-primary) 10%, transparent); color: var(--text-primary); }
+.lh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.lh-row { display: flex; flex-direction: column; gap: 5px; }
+.lh-who { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.lh-acct { font-weight: 400; font-size: 12px; color: var(--text-secondary); }
+.lh-pct { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.lh-pct--ok { color: var(--tone-ok); }
+.lh-pct--warn { color: var(--tone-warn); }
+.lh-pct--bad { color: var(--tone-bad); }
+.lh-bar { height: 6px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--text-primary) 12%, transparent); overflow: hidden; }
+.lh-fill { display: block; height: 100%; border-radius: inherit; transition: width 0.4s ease; }
+.lh-fill--ok { background: var(--tone-ok); }
+.lh-fill--warn { background: var(--tone-warn); }
+.lh-fill--bad { background: var(--tone-bad); }
+.lh-sub { font-size: 11.5px; color: var(--text-secondary); }
+.lh-link { font-size: 12px; font-weight: 600; color: var(--text-primary); text-decoration: underline; }
+@media (max-width: 860px) {
+  .lh { left: 12px; bottom: 12px; width: min(270px, calc(100vw - 24px)); }
+}

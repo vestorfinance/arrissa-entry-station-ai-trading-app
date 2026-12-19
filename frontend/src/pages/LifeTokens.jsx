@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { HeartPulse, Heart, Brain, Hand, Eye, RotateCcw, History, Check, Rocket, KeyRound, Infinity as InfinityIcon } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiEndpoint, buildUrl } from '../components/ApiEndpoint.jsx'
+import { showLifeHealth } from '../components/LifeHealth.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import BrokerLogo from '../components/BrokerLogo.jsx'
 import { confirmDialog } from '../components/AppDialog.jsx'
@@ -88,6 +89,9 @@ export default function LifeTokens() {
                   className={'pill-opt' + (view === 'settings' ? ' pill-opt--on' : '')} onClick={() => show('settings')}>Settings</button>
           <button type="button" role="tab" aria-selected={view === 'api'}
                   className={'pill-opt' + (view === 'api' ? ' pill-opt--on' : '')} onClick={() => show('api')}>API guide</button>
+          <button type="button" className="btn btn--ghost btn--sm lt-show-health" onClick={showLifeHealth}>
+            <HeartPulse size={14} /> Show the health window
+          </button>
         </div>
 
         {view === 'api' && <LifeApiGuide />}

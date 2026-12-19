@@ -53,9 +53,9 @@ ACTIONS = {
 NEVER_REFUSED = {"close", "cancel", "modify", "end_goal"}
 
 DEFAULTS = {
-    "autopilot": {"life": 1000.0, "death_loss_pct": 10.0, "daily_allowance": 300.0, "heal_pct": 50.0,
+    "autopilot": {"life": 5000.0, "death_loss_pct": 10.0, "daily_allowance": 500.0, "heal_pct": 50.0,
                   "target_bonus": 25.0, "failure_penalty": 25.0, "mistake_penalty": 20.0, "mistake_multiplier": 1.0},
-    "continuum": {"life": 1000.0, "death_loss_pct": 15.0, "daily_allowance": 300.0, "heal_pct": 50.0,
+    "continuum": {"life": 5000.0, "death_loss_pct": 15.0, "daily_allowance": 500.0, "heal_pct": 50.0,
                   "target_bonus": 40.0, "failure_penalty": 40.0, "mistake_penalty": 30.0, "mistake_multiplier": 1.0},
 }
 LIMITS = {"life": (10, 1_000_000), "death_loss_pct": (0.5, 100), "daily_allowance": (0, 1_000_000),
@@ -86,6 +86,19 @@ def _now():
 
 def _today():
     return _now().date()
+
+
+WHO = {"autopilot": "Autopilot", "continuum": "The Continuum"}
+LOW_AT = (50, 25)       # a notice the first time each day its health falls below these
+
+
+def _notify(user_id, key, title, body, sound="notice"):
+    """A notice on the bell and as a card, kind "life", opening the Life Tokens page. Never an error."""
+    try:
+        import market_alerts
+        market_alerts.notify_user(str(user_id), key, "life", title, body, url="/life-tokens", sound=sound)
+    except Exception as e:
+        print(f"[life-tokens] notice not sent: {e!r}", flush=True)
 
 
 def action_of(tool: str) -> str | None:
@@ -323,6 +336,7 @@ def charge(user_id, account, agent, action, note=None, amount=None, kind="action
         st = _state(conn, user_id, account, agent, s["life"], lock=True)
         if not st["alive"]:
             return {"cost": 0, "dead": True}
+        was_left, was_used = sum(st["parts"].values()), float(st["used_today"])
         taken = _take(st["parts"], part, float(amount))
         paid = sum(t for _p, t in taken)
         if kind == "action":
@@ -338,10 +352,34 @@ def charge(user_id, account, agent, action, note=None, amount=None, kind="action
                    f"Died: life ran out ({note or action}).")
         conn.commit()
     if died:
-        _on_death(user_id, account, agent)
+        _on_death(user_id, account, agent, note or action)
+    else:
+        _warn(user_id, account, agent, s, was_left, left, was_used, float(st["used_today"]), kind)
+    if kind == "mistake" and paid > 0:
+        _notify(user_id, f"life-mistake:{user_id}:{account}:{agent}:{int(_now().timestamp())}",
+                f"{WHO[agent]} lost {paid:,.0f} life for a mistake on {account}",
+                f"{note or ''} {left:,.0f} of {float(s['life']):,.0f} life left.".strip())
     return {"cost": round(paid, 2), "paid_by": [p for p, _t in taken], "left": round(left, 2),
             "total": s["life"], "used_today": round(float(st["used_today"]), 2),
             "allowance": s["daily_allowance"], "died": died}
+
+
+def _warn(user_id, account, agent, s, was_left, left, was_used, used, kind):
+    """Falling below half and a quarter, and running out of today's allowance: each told once a day."""
+    total, day = float(s["life"]), _today().isoformat()
+    for at in LOW_AT:
+        line = total * at / 100.0
+        if was_left > line >= left:
+            _notify(user_id, f"life-low:{user_id}:{account}:{agent}:{at}:{day}",
+                    f"{WHO[agent]} is below {at}% life on {account}",
+                    f"{left:,.0f} of {total:,.0f} life left. At 0 it dies on this account and stops until you "
+                    f"revive it.", sound="alert" if at <= 25 else "notice")
+    allowance = float(s["daily_allowance"] or 0)
+    if kind == "action" and allowance and was_used < allowance <= used + 1e-9:
+        _notify(user_id, f"life-allow:{user_id}:{account}:{agent}:{day}",
+                f"{WHO[agent]} has spent today's life on {account}",
+                f"It used all {allowance:,.0f} life it may spend today. Until 00:00 UTC it cannot open trades, run "
+                f"analysis or start goals there; closing, cancelling and protecting positions still work.")
 
 
 def heal(user_id, account, agent, amount, action, note=None) -> dict | None:
@@ -394,6 +432,27 @@ def status(user_id, account, agent, master=True) -> dict | None:
     return out
 
 
+def health(user_id) -> dict:
+    """Every agent on every account where Life Tokens counts, in a few numbers: the floating window."""
+    out = {"enabled": master_on(user_id), "agents": []}
+    if not out["enabled"]:
+        return out
+    with db.connect() as conn:
+        accts = [r["account"] for r in conn.execute(
+            "SELECT account FROM life_accounts WHERE user_id = %s AND enabled ORDER BY account", (str(user_id),)).fetchall()]
+    for acct in accts:
+        for agent in AGENTS:
+            st = status(user_id, acct, agent)
+            if not st:
+                continue
+            out["agents"].append({"account": acct, "agent": agent, "who": WHO[agent], "alive": st["alive"],
+                                  "died_at": st["died_at"], "health_pct": st["health_pct"],
+                                  "life_left": st["life_left"], "life_total": st["life_total"],
+                                  "left_today": st["left_today"], "daily_allowance": st["daily_allowance"],
+                                  "parts": {p: v["health_pct"] for p, v in st["parts"].items()}})
+    return out
+
+
 def brief(user_id, account, agent) -> dict | None:
     """What the agent is told about its own life before it decides. Facts, no advice."""
     row = active(user_id, account)
@@ -432,8 +491,65 @@ def brief(user_id, account, agent) -> dict | None:
     mistakes = _recent_mistakes(user_id, account, agent)
     if mistakes:
         out["your_recent_mistakes"] = mistakes
+    # The feedback: what has been taking its life, why, and what gave some back. Facts from its own ledger.
+    out.update(feedback(user_id, account, agent, float(s["life"])))
     if not st["alive"]:
         out["dead"] = "You are dead on this account. Only the client can revive you."
+    return out
+
+
+# What each ledger line is, in words for the agent.
+CAUSE = {("loss", "loss"): "money lost on closed trades", ("loss", "goal_failed"): "goals that failed",
+         ("mistake", "mistake"): "proven mistakes (losing closes that would have reached their target)",
+         ("heal", "profit"): "money made on closed trades", ("heal", "target_reached"): "goals that reached their target"}
+FEEDBACK_DAYS = 7
+
+
+def _cause(agent, kind, action) -> str:
+    if (kind, action) in CAUSE:
+        return CAUSE[(kind, action)]
+    if kind == "action" and action in ACTIONS.get(agent, {}):
+        return ACTIONS[agent][action][2]
+    return str(action or kind)
+
+
+def feedback(user_id, account, agent, total: float, days=FEEDBACK_DAYS) -> dict:
+    """What took its life over the last `days`, by cause and largest first, its biggest single hits with
+    their reasons, and what gave life back. So every decision is made knowing what has been costing it."""
+    try:
+        with db.connect() as conn:
+            groups = conn.execute(
+                "SELECT kind, action, SUM(amount) AS amount, COUNT(*) AS n FROM life_events WHERE user_id = %s "
+                "AND account = %s AND agent = %s AND kind IN ('action','loss','mistake','heal') "
+                "AND at > now() - make_interval(days => %s) GROUP BY kind, action",
+                (str(user_id), str(account), agent, days)).fetchall()
+            hits = conn.execute(
+                "SELECT kind, action, amount, note, at FROM life_events WHERE user_id = %s AND account = %s "
+                "AND agent = %s AND amount < 0 AND kind IN ('loss','mistake') "
+                "AND at > now() - make_interval(days => %s) ORDER BY amount ASC LIMIT 5",
+                (str(user_id), str(account), agent, days)).fetchall()
+    except Exception:
+        return {}
+    took = sorted(((r for r in groups if float(r["amount"]) < 0)), key=lambda r: float(r["amount"]))
+    gave = sorted(((r for r in groups if float(r["amount"]) > 0)), key=lambda r: -float(r["amount"]))
+    if not took and not gave:
+        return {}
+    lost = -sum(float(r["amount"]) for r in took)
+    out = {}
+    if took:
+        out["what_took_your_life"] = {
+            "period": f"the last {days} days",
+            "total": f"{lost:,.1f} life ({100.0 * lost / total:.0f}% of your {total:,.0f})" if total else f"{lost:,.1f} life",
+            "by_cause": [f"{-float(r['amount']):,.1f} ({100.0 * -float(r['amount']) / lost:.0f}%): "
+                         f"{_cause(agent, r['kind'], r['action'])}, {r['n']} time{'s' if r['n'] != 1 else ''}"
+                         for r in took],
+        }
+    if hits:
+        out["biggest_hits"] = [f"{-float(h['amount']):,.1f} on {h['at'].strftime('%a %d %b %H:%M')} UTC: "
+                               f"{h['note'] or _cause(agent, h['kind'], h['action'])}" for h in hits]
+    if gave:
+        out["what_gave_life_back"] = [f"{float(r['amount']):,.1f}: {_cause(agent, r['kind'], r['action'])}, "
+                                      f"{r['n']} time{'s' if r['n'] != 1 else ''}" for r in gave]
     return out
 
 
@@ -460,9 +576,9 @@ def line(result: dict | None) -> str | None:
 
 
 # ── death and revival ────────────────────────────────────────────────────────
-def _on_death(user_id, account, agent) -> None:
+def _on_death(user_id, account, agent, cause=None) -> None:
     """Carried out in code the moment life runs out."""
-    threading.Thread(target=_bury, args=(str(user_id), str(account), agent), daemon=True,
+    threading.Thread(target=_bury, args=(str(user_id), str(account), agent, cause), daemon=True,
                      name="life-death").start()
 
 
@@ -472,7 +588,8 @@ def _user(user_id):
     return {"id": str(r["id"]), "email": r["email"]} if r else {"id": user_id, "email": ""}
 
 
-def _bury(user_id, account, agent) -> None:
+def _bury(user_id, account, agent, cause=None) -> None:
+    done = "nothing else needed stopping"
     try:
         if agent == "autopilot":
             import autopilot_api as api
@@ -481,13 +598,19 @@ def _bury(user_id, account, agent) -> None:
                     "SELECT id::text AS id FROM goals WHERE user_id = %s AND status IN "
                     "('live','thinking','needs_user','paused','scheduled','proposed') "
                     "AND (plan->'hard'->'accounts'->>0) = %s", (user_id, account)).fetchall()
+            stopped = 0
             for g in goals:
                 try:
+                    stopped += 1
                     api.stop(g["id"], body={"flatten": False,
                                             "by": "Life Tokens: Autopilot's life ran out on this account. "
                                                   "Positions keep their stops."}, user=_user(user_id))
                 except Exception as e:
+                    stopped -= 1
                     print(f"[life-tokens] could not stop goal {g['id']}: {e!r}", flush=True)
+            if stopped:
+                done = (f"its {stopped} goal{'s' if stopped != 1 else ''} on this account "
+                        f"{'were' if stopped != 1 else 'was'} stopped; open positions keep their stops")
         else:
             import continuum as ct
             with db.connect() as conn:
@@ -496,12 +619,28 @@ def _bury(user_id, account, agent) -> None:
                 for d in desks:
                     conn.execute("UPDATE continuum SET enabled = FALSE, updated_at = now() WHERE id = %s", (d["id"],))
                 conn.commit()
+            if desks:
+                done = "it was switched off on this account; the goals it started carry on under their own limits"
             for d in desks:
                 ct.log(d["id"], "switch", "Its life ran out (Life Tokens): it is dead on this account and switched "
                                           "off. Its goals carry on under their own limits. Revive it on the Life "
                                           "Tokens page to switch it on again.")
     except Exception as e:
+        done = "stopping it did not complete, check its goals"
         print(f"[life-tokens] death on {account} not carried out: {e!r}", flush=True)
+    _notify(user_id, f"life-death:{user_id}:{account}:{agent}:{int(_now().timestamp())}",
+            f"{WHO[agent]} died on account {account}",
+            f"Its life ran out {_cause_words(agent, cause)}. "
+            f"{done[0].upper() + done[1:]}. It can do nothing on this account until you revive it on the Life "
+            f"Tokens page.", sound="alert")
+
+
+def _cause_words(agent, cause) -> str:
+    if not cause:
+        return "on this account"
+    if cause in ACTIONS.get(agent, {}):
+        return f"paying for {ACTIONS[agent][cause][2]}"
+    return f"on this: {cause}"
 
 
 def revive(user_id, account, agent) -> None:

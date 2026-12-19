@@ -73,6 +73,12 @@ def life_view(user: dict = Depends(current_user)):
             "never_refused": sorted(life.NEVER_REFUSED)}
 
 
+@router.get("/health")
+def life_health(user: dict = Depends(current_user)):
+    """The floating health window: every agent where Life Tokens counts, in a few numbers."""
+    return life.health(user["id"])
+
+
 @router.put("")
 def life_master(body: dict = Body(default={}), user: dict = Depends(current_user)):
     """The one switch for every account."""

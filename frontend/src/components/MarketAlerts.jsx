@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Newspaper, CalendarClock, Megaphone, BarChart3, X, Volume2, VolumeX,
-         ShieldAlert, ShieldCheck, CalendarCheck, Target } from 'lucide-react'
+         ShieldAlert, ShieldCheck, CalendarCheck, Target, HeartPulse } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import * as api from '../services/api.js'
 import { flagsFor, countryFlag } from '../data/flags.js'
@@ -33,7 +33,8 @@ const MARKET = new Set(Object.keys(ICON))
 // A scheduled action of yours that ran. Stored like a market alert, so it is
 // dismissed the same way, but it has nothing to analyse: it opens its chat.
 // A goal that ended (its target, its loss limit, its time, or stopped) opens that goal.
-const STORED = new Set([...MARKET, 'action', 'goal'])
+// An agent's life (Life Tokens): it died, fell low, spent its day or was charged for a mistake.
+const STORED = new Set([...MARKET, 'action', 'goal', 'life'])
 const chatOf = (a) => (a?.kind === 'action' && /^\/dashboard\/[\w-]+$/.test(a.url || '')
   ? a.url.split('/').pop() : null)
 // How long after an action is due to keep looking for its notice.
@@ -92,7 +93,7 @@ function Flags({ alert }) {
 }
 
 const iconFor = (a) => (a.kind === 'hmr' ? (a.tone === 'ok' ? ShieldCheck : ShieldAlert)
-  : a.kind === 'action' ? CalendarCheck : a.kind === 'goal' ? Target : ICON[a.kind] || Megaphone)
+  : a.kind === 'action' ? CalendarCheck : a.kind === 'goal' ? Target : a.kind === 'life' ? HeartPulse : ICON[a.kind] || Megaphone)
 
 export default function MarketAlerts() {
   const { user } = useAuth()
@@ -262,11 +263,11 @@ export default function MarketAlerts() {
               )}
 
               <div className="ma-foot">
-                {(kind === 'action' || kind === 'goal') && top.url && (
+                {(kind === 'action' || kind === 'goal' || kind === 'life') && top.url && (
                   <button className="ma-link" onClick={() => {
                     removeKind(kind)
                     navigate(top.url)
-                  }}>{chatOf(top) ? 'Open chat' : kind === 'goal' ? 'Open goal' : 'Open'}</button>
+                  }}>{chatOf(top) ? 'Open chat' : kind === 'goal' ? 'Open goal' : kind === 'life' ? 'Open Life Tokens' : 'Open'}</button>
                 )}
                 {MARKET.has(kind) && (
                   <button className="ma-link" onClick={() => {
