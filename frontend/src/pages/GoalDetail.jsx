@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import AgentLife from '../components/AgentLife.jsx'
 import { choiceDialog, confirmDialog } from '../components/AppDialog.jsx'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { Pause, Play, Square, Zap, RefreshCw, Trash2, Activity, GraduationCap,
@@ -497,6 +498,9 @@ function Overview({ g, busy, canGoLive, onGoLive }) {
       )}
 
       <DeskTiles d={d} />
+
+      {/* Autopilot's life on this goal's account, where Life Tokens counts there. */}
+      <AgentLife account={String((goal.plan?.hard?.accounts || [])[0] || '')} agents={['autopilot']} title="Autopilot's life on this account" />
 
       {/* WHY IT IS OR IS NOT DOING ANYTHING, said plainly. A status and a
           next-wake time prove the machinery works; they do not tell you the

@@ -9385,3 +9385,11 @@ a.auth-topbrand:hover { opacity: 0.8; }
   .mod-course { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   .mod-course-btn { justify-self: start; }
 }
+
+/* An agent's life on the Continuum and goal pages (Life Tokens). A fill like the cards beside it. */
+.agent-life { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; border-radius: 18px; background: var(--card-bg); }
+.agent-life--dead { background: color-mix(in srgb, var(--tone-bad) 12%, var(--card-bg)); }
+.agent-life-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.agent-life-head > svg { color: var(--tone-bad); }
+.agent-life-link { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--text-secondary); text-decoration: underline; }
+.agent-life .live-life-agent + .live-life-agent { margin-top: 4px; }

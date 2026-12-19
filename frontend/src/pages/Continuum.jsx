@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import AgentLife from '../components/AgentLife.jsx'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Infinity as InfinityIcon, Power, RefreshCw, Play, Target, HelpCircle, ListChecks, SlidersHorizontal, Clock, Plus, X, Check, Trash2, ScrollText } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
@@ -225,6 +226,10 @@ export default function Continuum() {
           <AccountPicker accounts={free} mark={mark} onPick={addDesk} onClose={() => setPicking(false)} />
         )}
         {err && <div className="alert alert--danger">{err}</div>}
+
+        {/* Its own life on this desk's account, where Life Tokens counts there; shown when it is off too,
+            because a Continuum that died is switched off. */}
+        {d?.settings?.account && <AgentLife account={d.settings.account} agents={['continuum']} title="The Continuum's life on this account" />}
 
         {d?.enabled && (
           <section className="card ct-card">

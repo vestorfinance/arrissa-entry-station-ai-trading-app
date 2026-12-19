@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import InstrumentFlag from './InstrumentFlag.jsx'
 import RiskModal from './RiskModal.jsx'
-import { Briefcase, X, Trash2, Scale, XCircle, AlertTriangle, CandlestickChart, ChevronDown, ChevronUp, HeartPulse, Skull } from 'lucide-react'
+import { Briefcase, X, Trash2, Scale, XCircle, AlertTriangle, CandlestickChart, ChevronDown, ChevronUp, HeartPulse } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useModule } from '../services/capabilities.js'
+import { LifeAgent, readLife } from './AgentLife.jsx'
 import InstrumentPicker from './InstrumentPicker.jsx'
 import * as api from '../services/api.js'
 import BrokerLogo from './BrokerLogo.jsx'
@@ -16,7 +17,6 @@ const NO_CONFIRM_KEY = 'arrissa.live.closeNoConfirm'
 // Life Tokens, where installed: the selected account's agents' health, opened from the panel's foot.
 const LIFE_OPEN_KEY = 'arrissa.live.lifeOpen'
 export const LIFE_SHOW_EVENT = 'lt-health-show'
-const lifeTone = (pct) => (pct > 60 ? 'ok' : pct > 25 ? 'warn' : 'bad')
 const readJSON = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb } catch { return fb } }
 const CUR_SYMBOL = { USD: '$', ZAR: 'R', EUR: '€', GBP: '£', JPY: '¥', AUD: 'A$', NZD: 'NZ$', CAD: 'C$', CHF: 'CHF ', NGN: '₦', INR: '₹' }
 const curSymbol = (code) => CUR_SYMBOL[(code || 'USD').toUpperCase()] || ((code ? code + ' ' : '$'))
@@ -89,7 +89,7 @@ export default function LivePanel() {
   useEffect(() => {
     if (!hasLife) return
     let dead = false
-    const load = () => api.lifeHealth().then((r) => { if (!dead) setLife(r) }).catch(() => {})
+    const load = () => readLife(true).then((r) => { if (!dead && r) setLife(r) })
     load()
     const t = setInterval(load, open && lifeOpen ? 30000 : 120000)
     return () => { dead = true; clearInterval(t) }
@@ -590,7 +590,7 @@ function Stat({ label, value, cls }) {
   )
 }
 
-// The selected account's agents, from Life Tokens: life left, today's spending, each body part.
+// The selected account's agents, from Life Tokens.
 function LifeSection({ life, account }) {
   if (!life) return <div className="live-life"><p className="live-life-note">Reading their life…</p></div>
   const here = (life.agents || []).filter((a) => String(a.account) === String(account))
@@ -604,37 +604,5 @@ function LifeSection({ life, account }) {
       </div>
     )
   }
-  return (
-    <div className="live-life">
-      {here.map((a) => (
-        <div key={a.agent} className="live-life-agent">
-          <div className="live-life-who">
-            <span>{a.who}</span>
-            {a.alive
-              ? <span className={'live-life-pct live-life-pct--' + lifeTone(a.health_pct)}>{Math.round(a.health_pct)}%</span>
-              : <span className="live-life-pct live-life-pct--bad"><Skull size={12} /> Dead</span>}
-          </div>
-          <div className="live-life-bar">
-            <span className={'live-life-fill live-life-fill--' + (a.alive ? lifeTone(a.health_pct) : 'bad')}
-                  style={{ width: `${a.alive ? Math.max(0, Math.min(100, a.health_pct)) : 0}%` }} />
-          </div>
-          <div className="live-life-sub">
-            {a.alive
-              ? <>{Math.round(a.life_left).toLocaleString()} of {Math.round(a.life_total).toLocaleString()} life
-                  {a.daily_allowance > 0 && a.left_today != null && <> · {Math.round(a.left_today).toLocaleString()} left today</>}</>
-              : <>Stopped on this account. <Link to="/life-tokens">Revive it</Link></>}
-          </div>
-          {a.alive && (
-            <div className="live-life-parts">
-              {Object.entries(a.parts || {}).map(([p, pct]) => (
-                <span key={p} className={'live-life-part live-life-part--' + lifeTone(pct)}>
-                  {p} {Math.round(pct)}%
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
-  )
+  return <div className="live-life">{here.map((a) => <LifeAgent key={a.agent} a={a} />)}</div>
 }

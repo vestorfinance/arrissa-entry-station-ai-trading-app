@@ -2,6 +2,17 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.228",
+      "items": [
+        {
+          "title": "Life on the Continuum and goal pages",
+          "text": "Where Life Tokens is on, the Continuum page shows the Continuum's life on that account, and each goal's page shows Autopilot's life there: health, life left, what is left today and each body part, or that it died and how to revive it.",
+          "link": "/continuum"
+        }
+      ],
+      "date": "2026-12-19T16:06:12Z"
+    },
+    {
       "version": "1.4.227",
       "items": [
         {
