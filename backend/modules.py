@@ -53,7 +53,7 @@ MANIFEST = "module.json"
 # nothing to notice.
 #
 # Raise it in the same commit as the change. See FINDINGS.md.
-CORE_VERSION = "1.4.216"
+CORE_VERSION = "1.4.217"
 
 # Loaded this boot: id -> {"manifest", "path", "status", "error"}
 _loaded: dict = {}
@@ -412,6 +412,8 @@ def load_one(path: Path, installed_ids: set) -> dict:
             registry.setting(spec["key"], spec, module=mid)
 
         record(manifest, enabled=True, error=None, schema_version=schema_version)
+        if _booted:
+            _default_agents_refresh()     # a module arrived while running: its nodes too
         return {"id": mid, "manifest": manifest, "status": "loaded",
                 "provides": registry.provided_by(mid)}
     except Exception as e:
@@ -452,8 +454,21 @@ def discover() -> list:
     return ordered
 
 
+_booted = False
+
+
+def _default_agents_refresh():
+    """Each user's default analysis agent gains the nodes of modules now loaded."""
+    try:
+        import default_agents
+        default_agents.refresh_soon()
+    except Exception as e:
+        print(f"[modules] default agents not refreshed: {e!r}", flush=True)
+
+
 def load_all(log=print) -> list:
     """Load every module on disk. Returns one result per module."""
+    global _booted
     results, ids = [], set()
     disabled = {r["id"] for r in installed() if not r.get("enabled", True)}
     paths = discover()
@@ -491,6 +506,8 @@ def load_all(log=print) -> list:
         log(f"[modules] {len(ok)} loaded"
             + (f", {len(bad)} not: " + "; ".join(f"{r['id']} ({r.get('error')})" for r in bad)
                if bad else ""))
+    _booted = True
+    _default_agents_refresh()
     return results
 
 

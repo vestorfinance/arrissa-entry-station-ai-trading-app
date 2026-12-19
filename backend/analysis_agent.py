@@ -839,6 +839,18 @@ _PLANNER_SOURCE = {
     "market": _n_market, "time": _n_time_session, "risk": _n_risk,
 }
 
+# The kinds the engine runs itself, without any module.
+_CORE_KINDS = {"trigger-agent-call", "trigger", "trigger-interval", "triggerInterval",
+               "call-agent", "callAgent", "octo-agent", "octoAgent",
+               "if", "respond", "versatile"}
+
+
+def available(kind) -> bool:
+    """Can this node run here? Core nodes always; a module's node only while that
+    module is installed and loaded. A flow keeps a node whose module was removed,
+    and the walk goes straight past it to whatever it led to (see run_flow)."""
+    return kind in _CORE_KINDS or kind in _DATA or registry.node_handler(kind) is not None
+
 
 def _n_versatile(name, description, text, context, ctx, nv):
     """A small bounded planner: repeatedly pick a source to consult (or finish),
@@ -1339,9 +1351,16 @@ def run_flow(flow, request, ctx, agent_id=None, source="chat", variables=None):
         visits[nid] = visits.get(nid, 0) + 1
         if visits[nid] > MAX_VISITS:
             continue
-        steps += 1
 
         kind = _kind(node)
+        # A node whose module is not installed (or was removed) is not a dead end:
+        # the walk joins straight on to the nodes it led to, as if wired past it.
+        if not available(kind):
+            queue.extend(e["target"] for e in edges
+                         if e.get("source") == nid and e.get("target")
+                         and e.get("sourceHandle") != "tools")
+            continue
+        steps += 1
         nv = _values(node)
         # Snapshot what is fed INTO this node: the user request + the chain-of-thought
         # reads accumulated from every prior node (empty on the first / when CoT off).

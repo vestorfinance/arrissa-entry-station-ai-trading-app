@@ -1,13 +1,16 @@
 {
   "arrissa_analysis_agent": 1,
   "name": "Full Market Analysis",
-  "description": "Analyses any instrument end to end, price structure, news, economic calendar, Fed rate odds, retail sentiment and market-moving Trump headlines, then presents one clear, structured read with a directional bias, key levels and risks.",
+  "description": "Analyses any instrument end to end, price structure, technical indicators, news, economic calendar, Fed rate odds, central bank expectations, retail sentiment and market-moving Trump headlines, then presents one clear, structured read with a directional bias, key levels and risks. Indicators and central banks are used where those modules are installed.",
   "flow": {
     "nodes": [
       {
         "id": "trigger_master",
         "type": "trigger",
-        "position": { "x": 300, "y": 0 },
+        "position": {
+          "x": 300,
+          "y": 0
+        },
         "data": {
           "kind": "trigger-agent-call",
           "values": {
@@ -18,7 +21,10 @@
       {
         "id": "market_master",
         "type": "marketData",
-        "position": { "x": 300, "y": 150 },
+        "position": {
+          "x": 300,
+          "y": 150
+        },
         "data": {
           "kind": "market-data",
           "values": {
@@ -27,9 +33,26 @@
         }
       },
       {
+        "id": "indicators_master",
+        "type": "indicators",
+        "position": {
+          "x": 300,
+          "y": 300
+        },
+        "data": {
+          "kind": "indicators",
+          "values": {
+            "text": "The standard technical read on the requested instrument: EMA 20/50/200, RSI 14, MACD and ATR 14, on the timeframe asked for (else M15 and H1). Where price sits against each line, recent crosses, and overbought or oversold levels."
+          }
+        }
+      },
+      {
         "id": "news_master",
         "type": "news",
-        "position": { "x": 300, "y": 300 },
+        "position": {
+          "x": 300,
+          "y": 450
+        },
         "data": {
           "kind": "news",
           "values": {
@@ -40,7 +63,10 @@
       {
         "id": "calendar_master",
         "type": "economicCalendar",
-        "position": { "x": 300, "y": 450 },
+        "position": {
+          "x": 300,
+          "y": 600
+        },
         "data": {
           "kind": "economic-calendar",
           "values": {
@@ -51,7 +77,10 @@
       {
         "id": "fed_master",
         "type": "fedWatch",
-        "position": { "x": 300, "y": 600 },
+        "position": {
+          "x": 300,
+          "y": 750
+        },
         "data": {
           "kind": "fed-watch",
           "values": {
@@ -60,9 +89,26 @@
         }
       },
       {
+        "id": "central_banks_master",
+        "type": "centralBanks",
+        "position": {
+          "x": 300,
+          "y": 900
+        },
+        "data": {
+          "kind": "central-banks",
+          "values": {
+            "text": "The central banks behind the requested instrument: the rate in force, what the market prices for the next decision (hike, hold or cut odds) and, for an FX pair, the rate divergence between its two banks."
+          }
+        }
+      },
+      {
         "id": "sentiment_master",
         "type": "sentimentVolume",
-        "position": { "x": 300, "y": 750 },
+        "position": {
+          "x": 300,
+          "y": 1050
+        },
         "data": {
           "kind": "sentiment-volume",
           "values": {
@@ -73,7 +119,10 @@
       {
         "id": "truth_master",
         "type": "truthSocial",
-        "position": { "x": 300, "y": 900 },
+        "position": {
+          "x": 300,
+          "y": 1200
+        },
         "data": {
           "kind": "truth-social",
           "values": {
@@ -84,23 +133,70 @@
       {
         "id": "respond_master",
         "type": "respond",
-        "position": { "x": 300, "y": 1050 },
+        "position": {
+          "x": 300,
+          "y": 1350
+        },
         "data": {
           "kind": "respond",
           "values": {
-            "text": "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue."
+            "text": "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**Indicators:** what the indicator readings say about trend, momentum and volatility, where they were gathered.\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds, the central banks' priced moves and any pair divergence where gathered, and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue."
           }
         }
       }
     ],
     "edges": [
-      { "id": "e_t_m", "type": "connector", "source": "trigger_master", "target": "market_master" },
-      { "id": "e_m_n", "type": "connector", "source": "market_master", "target": "news_master" },
-      { "id": "e_n_c", "type": "connector", "source": "news_master", "target": "calendar_master" },
-      { "id": "e_c_f", "type": "connector", "source": "calendar_master", "target": "fed_master" },
-      { "id": "e_f_s", "type": "connector", "source": "fed_master", "target": "sentiment_master" },
-      { "id": "e_s_t", "type": "connector", "source": "sentiment_master", "target": "truth_master" },
-      { "id": "e_t_r", "type": "connector", "source": "truth_master", "target": "respond_master" }
+      {
+        "id": "e_trigger_master_market_master",
+        "source": "trigger_master",
+        "target": "market_master"
+      },
+      {
+        "id": "e_market_master_indicators_master",
+        "source": "market_master",
+        "target": "indicators_master"
+      },
+      {
+        "id": "e_indicators_master_news_master",
+        "source": "indicators_master",
+        "target": "news_master"
+      },
+      {
+        "id": "e_news_master_calendar_master",
+        "source": "news_master",
+        "target": "calendar_master"
+      },
+      {
+        "id": "e_calendar_master_fed_master",
+        "source": "calendar_master",
+        "target": "fed_master"
+      },
+      {
+        "id": "e_fed_master_central_banks_master",
+        "source": "fed_master",
+        "target": "central_banks_master"
+      },
+      {
+        "id": "e_central_banks_master_sentiment_master",
+        "source": "central_banks_master",
+        "target": "sentiment_master"
+      },
+      {
+        "id": "e_sentiment_master_truth_master",
+        "source": "sentiment_master",
+        "target": "truth_master"
+      },
+      {
+        "id": "e_truth_master_respond_master",
+        "source": "truth_master",
+        "target": "respond_master"
+      }
     ]
-  }
+  },
+  "previous_respond_texts": [
+    "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue."
+  ],
+  "previous_descriptions": [
+    "Analyses any instrument end to end, price structure, news, economic calendar, Fed rate odds, retail sentiment and market-moving Trump headlines, then presents one clear, structured read with a directional bias, key levels and risks."
+  ]
 }

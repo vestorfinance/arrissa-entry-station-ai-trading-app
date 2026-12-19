@@ -1018,25 +1018,9 @@ def signup_complete(body: SignupComplete):
 
 
 def _seed_default_agents(user_id):
-    """Give a user the default analysis agent(s) if they don't already have them.
-    Runs on registration and as a backfill for existing users."""
-    from pathlib import Path as _Path
-    from psycopg.types.json import Json
-    tpl_dir = _Path(__file__).parent.parent / "templates"
-    for tpl_file in ("master-analysis-agent.json",):
-        try:
-            tpl = json.loads((tpl_dir / tpl_file).read_text())
-            with db.connect() as conn:
-                if conn.execute("SELECT 1 FROM analysis_agents WHERE user_id = %s AND name = %s",
-                                (user_id, tpl["name"])).fetchone():
-                    continue
-                conn.execute(
-                    "INSERT INTO analysis_agents (user_id, name, description, status, flow) "
-                    "VALUES (%s, %s, %s, 'active', %s)",
-                    (user_id, tpl["name"], tpl.get("description", ""), Json(tpl["flow"])))
-                conn.commit()
-        except Exception:
-            pass
+    """The default analysis agent, built from the nodes this installation can run."""
+    import default_agents
+    default_agents.seed(user_id)
 
 
 @app.post("/api/me/password")
