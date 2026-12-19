@@ -34,5 +34,37 @@ class AllSteps(unittest.TestCase):
         self.assertIn("v0-", seen["user"])
 
 
+
+class PriceNodeLeavesIndicatorsToTheirNode(unittest.TestCase):
+    """With an Indicators node in the agent, the price node does not compute the same
+    lines first."""
+
+    def _run(self, flow_kinds, typed=""):
+        from types import SimpleNamespace
+        from unittest import mock
+        import market
+        ind = SimpleNamespace(MARKET_FIELDS="rsi=14 ...",
+                              wants=lambda p: any(k in p for k in ("rsi", "ema_1")),
+                              for_market=mock.Mock(return_value={"with": "indicators"}))
+        nodes = {f"n{i}": {"id": f"n{i}", "data": {"kind": k}} for i, k in enumerate(flow_kinds)}
+        ctx = {"_flow": {"nodes": nodes, "edges": []}}
+        with mock.patch("registry.get", side_effect=lambda name: ind if name == "indicators" else None), \
+             mock.patch.object(aa, "available", return_value=True), \
+             mock.patch.object(aa, "_params", return_value={"symbol": "XAUUSD", "timeframe": "M15",
+                                                             "count": 100, "rsi": "14"}), \
+             mock.patch.object(market, "candles", return_value={"plain": "candles"}):
+            return aa._n_market("price", {"vars": {}}, ctx, {"api_params": typed})
+
+    def test_agent_with_an_indicators_node_gets_plain_candles(self):
+        self.assertEqual(self._run(["market-data", "indicators"]), {"plain": "candles"})
+
+    def test_agent_without_one_still_gets_indicators_on_the_candles(self):
+        self.assertEqual(self._run(["market-data"]), {"with": "indicators"})
+
+    def test_indicators_typed_on_the_price_node_still_count(self):
+        self.assertEqual(self._run(["market-data", "indicators"], typed="symbol=XAUUSD&rsi=14"),
+                         {"with": "indicators"})
+
+
 if __name__ == "__main__":
     unittest.main()

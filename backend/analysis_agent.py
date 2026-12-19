@@ -704,12 +704,24 @@ def _ensure_window(p, key="hours", val=24):
 
 
 
+def _flow_has_kind(ctx, kind) -> bool:
+    """Does the running flow hold a node of this kind that can run here?"""
+    nodes = ((ctx.get("_flow") or {}).get("nodes") or {}).values()
+    return any(_kind(n) == kind for n in nodes) and available(kind)
+
+
 def _n_market(text, context, ctx, nv):
     import market
     import registry
     # Indicators ride on the candles where the Indicators module is installed:
     # rsi=14&ema_1=20 in the parameters, the same grammar as its own API.
     ind = registry.get("indicators")
+    # An agent with its own Indicators node reads them there. Offering them here
+    # too had the price node work out the same lines first, so every run computed
+    # and paid for them twice. Indicator settings typed on this node still count.
+    if ind is not None and _flow_has_kind(ctx, "indicators") \
+            and not ind.wants(_explicit_params(nv, context.get("vars")) or {}):
+        ind = None
     fields = ("Fields: symbol (REQUIRED, e.g. gold, XAUUSD, nasdaq: or a COMMA LIST "
               "'XAUUSD,GBPUSD,gold' for several pairs at once); kind (quote|candles, "
               "default candles); timeframe (M1|M5|M15|M30|H1|H4|D1, default M15, or a "
