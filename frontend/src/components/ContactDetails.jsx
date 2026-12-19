@@ -6,7 +6,7 @@ export const FOUNDER = {
   aka: 'David Richchild',
   role: 'CEO and Founder, Arrissa (Pty) Ltd',
   photo: '/img/founder.jpg',
-  phone: '+27 67 701 1284',
+  phones: ['+27 67 701 1284', '+27 73 271 6360'],
   emails: ['davidrichchild@gmail.com', 'arrissa.ai@gmail.com'],
 }
 

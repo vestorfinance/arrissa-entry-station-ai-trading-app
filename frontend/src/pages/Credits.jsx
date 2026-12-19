@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { Phone, Mail, ExternalLink, Film, ScrollText, Code2, Server, Database, Image as ImageIcon,
          Heart } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
-import { FOUNDER, SOCIALS, SocialIcon } from '../components/ContactDetails.jsx'
+import { FOUNDER, SOCIALS, SocialIcon, telHref } from '../components/ContactDetails.jsx'
 
 // Who made EntryStation, how to reach its founder for custom work, and everything it stands
 // on: the open-source projects, the data, the marks and the borrowed name. Opened
@@ -221,9 +221,11 @@ function Founder() {
       <div className="credits-hire">
         <span className="credits-hire-title">For custom work</span>
         <p>Trading platforms, AI agents, broker integrations and data pipelines, built to order.</p>
-        <a className="credits-contact" href={`tel:${FOUNDER.phone.replace(/\s/g, '')}`}>
-          <Phone size={15} aria-hidden="true" /> {FOUNDER.phone}
-        </a>
+        {FOUNDER.phones.map((p) => (
+          <a key={p} className="credits-contact" href={telHref(p)}>
+            <Phone size={15} aria-hidden="true" /> {p}
+          </a>
+        ))}
         {FOUNDER.emails.map((e) => (
           <a key={e} className="credits-contact" href={`mailto:${e}`}>
             <Mail size={15} aria-hidden="true" /> {e}

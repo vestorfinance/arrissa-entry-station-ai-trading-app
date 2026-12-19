@@ -45,7 +45,9 @@ export default function Contact() {
 
           <article className="con-card">
             <h3><Phone size={18} aria-hidden="true" /> Phone</h3>
-            <a className="con-line" href={telHref(FOUNDER.phone)}>{FOUNDER.phone}</a>
+            {FOUNDER.phones.map((p) => (
+              <a key={p} className="con-line" href={telHref(p)}>{p}</a>
+            ))}
           </article>
 
           <article className="con-card">
