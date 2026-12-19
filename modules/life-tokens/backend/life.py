@@ -493,6 +493,9 @@ def brief(user_id, account, agent) -> dict | None:
         out["your_recent_mistakes"] = mistakes
     # The feedback: what has been taking its life, why, and what gave some back. Facts from its own ledger.
     out.update(feedback(user_id, account, agent, float(s["life"])))
+    traj = trajectory(user_id, account, agent, float(s["life"]), float(st["life_left"]))
+    if traj:
+        out["your_life_trajectory"] = traj
     if not st["alive"]:
         out["dead"] = "You are dead on this account. Only the client can revive you."
     return out
@@ -550,6 +553,71 @@ def feedback(user_id, account, agent, total: float, days=FEEDBACK_DAYS) -> dict:
     if gave:
         out["what_gave_life_back"] = [f"{float(r['amount']):,.1f}: {_cause(agent, r['kind'], r['action'])}, "
                                       f"{r['n']} time{'s' if r['n'] != 1 else ''}" for r in gave]
+    return out
+
+
+TRAJECTORY_DAYS = 14
+
+
+def _series(rows, start_life: float, current: float, today, days: int) -> list:
+    """[(day, life at its end)] for the last `days` days up to today, a quiet day carrying the last value."""
+    from datetime import timedelta
+    by_day = {r["day"]: float(r["life_after"]) for r in rows}
+    out, last = [], start_life
+    for i in range(days - 1, -1, -1):
+        d = today - timedelta(days=i)
+        last = by_day.get(d, last)
+        out.append((d, last))
+    if out:
+        out[-1] = (out[-1][0], current)          # today ends where it stands now
+    return out
+
+
+def trajectory(user_id, account, agent, total: float, current: float, days=TRAJECTORY_DAYS) -> dict:
+    """The path its life is on: where it ended each day, the change over the last week and the daily
+    pace, and where that pace leads. Facts from its own ledger."""
+    try:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT ON ((at AT TIME ZONE 'UTC')::date) (at AT TIME ZONE 'UTC')::date AS day, life_after "
+                "FROM life_events WHERE user_id = %s AND account = %s AND agent = %s AND life_after IS NOT NULL "
+                "AND at > now() - make_interval(days => %s) "
+                "ORDER BY (at AT TIME ZONE 'UTC')::date, at DESC", (str(user_id), str(account), agent, days)).fetchall()
+            before = conn.execute(
+                "SELECT life_after FROM life_events WHERE user_id = %s AND account = %s AND agent = %s "
+                "AND life_after IS NOT NULL AND at <= now() - make_interval(days => %s) ORDER BY at DESC LIMIT 1",
+                (str(user_id), str(account), agent, days)).fetchone()
+    except Exception:
+        return {}
+    if not rows:
+        return {}
+    start = float(before["life_after"]) if before else total
+    series = _series(rows, start, current, _today(), days)
+    # Only from the first day it had life here: the days before are not part of its story.
+    first = min(r["day"] for r in rows)
+    if not before:
+        series = [(d, v) for d, v in series if d >= first]
+    by_day, prev = [], (start if before else (total if series else current))
+    for d, v in series:
+        by_day.append(f"{d.strftime('%a %d %b')}: {v:,.0f} ({v - prev:+,.0f})")
+        prev = v
+    week = series[-8:] if len(series) >= 8 else series
+    base = week[0][1] if len(week) > 1 else (start if before else total)
+    span = max(1, len(week) - 1) if len(week) > 1 else 1
+    change = current - base
+    pace = change / span
+    out = {"by_day": by_day,
+           "last_7_days": f"{change:+,.0f} (from {base:,.0f} to {current:,.0f}), about {pace:+,.0f} a day"}
+    if pace < -0.5:
+        left_days = current / -pace
+        out["if_this_pace_holds"] = (f"your life runs out in about {left_days:,.0f} day{'s' if round(left_days) != 1 else ''}"
+                                     if left_days < 365 else "your life lasts more than a year at this pace")
+    elif pace > 0.5:
+        room = max(0.0, total - current)
+        out["if_this_pace_holds"] = (f"your life grows about {pace:,.0f} a day"
+                                     + (f", full again in about {room / pace:,.0f} days" if room > 0 else ", already full"))
+    else:
+        out["if_this_pace_holds"] = "your life is about level"
     return out
 
 

@@ -227,6 +227,37 @@ class Agents(unittest.TestCase):
         self.assertIn("Gold scalp: trade lost $40.00", fb["biggest_hits"][0])
         self.assertIn("money made on closed trades", fb["what_gave_life_back"][0])
 
+    def test_trajectory_shows_the_path(self):
+        from datetime import timedelta
+        today = life._today()
+        rows = [{"day": today - timedelta(days=d), "life_after": v} for d, v in ((6, 4900.0), (4, 4700.0), (1, 4400.0))]
+
+        class C(_Conn):
+            calls = 0
+
+            def execute(self, sql, args=()):
+                C.calls += 1
+                return mock.Mock(fetchall=lambda: rows, fetchone=lambda: None)
+        with mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(C())):
+            t = life.trajectory("u", "1", "autopilot", 5000.0, 4300.0)
+        self.assertEqual(len(t["by_day"]), 7)                       # from its first day here to today
+        self.assertIn("4,900 (-100)", t["by_day"][0])
+        self.assertIn("4,300", t["by_day"][-1])
+        self.assertIn("-600 (from 4,900 to 4,300), about -100 a day", t["last_7_days"])
+        self.assertIn("runs out in about 43 days", t["if_this_pace_holds"])
+
+    def test_trajectory_rising(self):
+        from datetime import timedelta
+        today = life._today()
+        rows = [{"day": today - timedelta(days=3), "life_after": 4000.0}]
+
+        class C(_Conn):
+            def execute(self, sql, args=()):
+                return mock.Mock(fetchall=lambda: rows, fetchone=lambda: {"life_after": 3900.0})
+        with mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(C())):
+            t = life.trajectory("u", "1", "autopilot", 5000.0, 4600.0)
+        self.assertIn("grows about", t["if_this_pace_holds"])
+
     def test_heal_never_past_full(self):
         f = Fake()
         with f.patched():
