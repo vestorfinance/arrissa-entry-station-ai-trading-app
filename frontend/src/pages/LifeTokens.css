@@ -101,3 +101,6 @@
 /* A proven mistake reads as a charge and stands out from ordinary costs. */
 .lt-ev--mistake .lt-ev-amt { color: var(--tone-bad); }
 .lt-ev--mistake .lt-ev-what { color: var(--tone-warn); }
+
+/* Settings | API guide */
+.lt-view-tabs { display: flex; gap: 6px; }

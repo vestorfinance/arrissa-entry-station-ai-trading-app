@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { HeartPulse, Heart, Brain, Hand, Eye, RotateCcw, History, Check, Rocket, Infinity as InfinityIcon } from 'lucide-react'
+import { HeartPulse, Heart, Brain, Hand, Eye, RotateCcw, History, Check, Rocket, KeyRound, Infinity as InfinityIcon } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ApiEndpoint, buildUrl } from '../components/ApiEndpoint.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import BrokerLogo from '../components/BrokerLogo.jsx'
 import { confirmDialog } from '../components/AppDialog.jsx'
@@ -33,6 +35,10 @@ export default function LifeTokens() {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
   const [pick, setPick] = useState(null)
+  // Settings, or the API guide: in the address (?tab=api) so a link can open either.
+  const [params, setParams] = useSearchParams()
+  const view = params.get('tab') === 'api' ? 'api' : 'settings'
+  const show = (v) => setParams(v === 'api' ? { tab: 'api' } : {}, { replace: true })
 
   const [masterBusy, setMasterBusy] = useState(false)
 
@@ -76,6 +82,16 @@ export default function LifeTokens() {
             </div>
           )}
         </section>
+
+        <div className="pill-row lt-view-tabs" role="tablist" aria-label="Life Tokens">
+          <button type="button" role="tab" aria-selected={view === 'settings'}
+                  className={'pill-opt' + (view === 'settings' ? ' pill-opt--on' : '')} onClick={() => show('settings')}>Settings</button>
+          <button type="button" role="tab" aria-selected={view === 'api'}
+                  className={'pill-opt' + (view === 'api' ? ' pill-opt--on' : '')} onClick={() => show('api')}>API guide</button>
+        </div>
+
+        {view === 'api' && <LifeApiGuide />}
+        {view === 'settings' && <>
         {err && <p className="form-error">{err}</p>}
         {!d && !err && <p className="muted">Loading your accounts…</p>}
         {d && !d.accounts.length && <p className="muted">No accounts yet. Connect one on the Accounts page.</p>}
@@ -105,8 +121,54 @@ export default function LifeTokens() {
             </>
           )
         })()}
+        </>}
       </div>
     </DashboardLayout>
+  )
+}
+
+// The API guide, from the module's own guide.json, so the endpoints listed here are the ones it serves.
+// Each link carries your key and opens as it is; Run shows the answer in place.
+function LifeApiGuide() {
+  const [guide, setGuide] = useState(null)
+  const [apiKey, setApiKey] = useState(null)
+  const [keyLoaded, setKeyLoaded] = useState(false)
+  const base = window.location.origin
+  useEffect(() => {
+    api.moduleGuides().then((r) => setGuide((r.guides || []).find((g) => g.id === 'life-tokens') || false)).catch(() => setGuide(false))
+    api.primaryKey().then((r) => setApiKey(r.api_key)).catch(() => setApiKey(null)).finally(() => setKeyLoaded(true))
+  }, [])
+  if (guide === null) return <p className="muted">Loading the API guide…</p>
+  if (!guide) return <p className="muted">The API guide could not be read just now.</p>
+  const intro = Array.isArray(guide.intro) ? guide.intro : [guide.intro].filter(Boolean)
+  return (
+    <>
+      <div className="card"><div className="card-body">
+        <h3 className="card-title">{guide.heading || 'Life Tokens API'}</h3>
+        {intro.map((p, i) => <p className="card-sub" key={i}>{p}</p>)}
+      </div></div>
+      {keyLoaded && !apiKey && (
+        <div className="guide-key-note">
+          These links read with your API key, and you do not have one yet. <Link to="/settings">Create one in Settings</Link>.
+        </div>
+      )}
+      {apiKey && (
+        <div className="key-inline">
+          <KeyRound size={15} strokeWidth={1.75} />
+          <span>Using your active key</span>
+          <code className="key-inline-val">{`${apiKey.slice(0, 12)}…${apiKey.slice(-4)}`}</code>
+        </div>
+      )}
+      {(guide.endpoints || []).map((ep) => (
+        <ApiEndpoint key={ep.id || ep.path} ep={ep} url={buildUrl(base, ep, apiKey)} base={base} apiKey={apiKey} />
+      ))}
+      {!!(guide.notes || []).length && (
+        <div className="card"><div className="card-body">
+          <h3 className="card-title">Worth knowing</h3>
+          <ul className="guide-list">{guide.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        </div></div>
+      )}
+    </>
   )
 }
 
