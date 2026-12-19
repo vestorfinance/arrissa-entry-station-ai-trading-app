@@ -1,0 +1,343 @@
+{
+  "id": "life-tokens",
+  "nav": {
+    "label": "Life Tokens",
+    "icon": "HeartPulse",
+    "group": "modules",
+    "order": 80
+  },
+  "title": "Life Tokens API Guide",
+  "heading": "Life Tokens: what your agents have left",
+  "intro": [
+    "Each agent's life on each account, read live: how much is left, the health of every body part, what it may still spend today, every charge and heal, and the mistakes it was proven to make.",
+    "Every endpoint here only reads. Switching Life Tokens on or off, changing what things cost and reviving an agent are done on the Life Tokens page, where you can see what you are changing.",
+    "Add your API key and every link below opens as it is. Where an account is asked for, leaving it out uses the first account with Life Tokens on."
+  ],
+  "actions": [
+    {
+      "label": "Life Tokens settings",
+      "to": "/life-tokens",
+      "icon": "HeartPulse",
+      "primary": true
+    },
+    {
+      "label": "Autopilot",
+      "to": "/autopilot",
+      "icon": "Bot",
+      "primary": false
+    }
+  ],
+  "sections": [
+    {
+      "id": "overview",
+      "type": "table",
+      "title": "Your agents right now",
+      "sub": "Every account, both agents: alive or dead, life left of the total, and what is still free to spend today. Off means Life Tokens does not count on that account.",
+      "icon": "HeartPulse",
+      "endpoint": "/api/v1/life",
+      "refresh_seconds": 30,
+      "rows": "rows",
+      "empty": "No accounts yet.",
+      "columns": [
+        {
+          "key": "account",
+          "label": "Account",
+          "format": "code"
+        },
+        {
+          "key": "agent",
+          "label": "Agent",
+          "format": "badge"
+        },
+        {
+          "key": "on",
+          "label": "On",
+          "format": "badge"
+        },
+        {
+          "key": "alive",
+          "label": "Alive",
+          "format": "badge"
+        },
+        {
+          "key": "life_left",
+          "label": "Life left",
+          "format": "number",
+          "digits": 1
+        },
+        {
+          "key": "life_total",
+          "label": "Of"
+        },
+        {
+          "key": "health_pct",
+          "label": "Health %",
+          "format": "number",
+          "digits": 0
+        },
+        {
+          "key": "used_today",
+          "label": "Spent today",
+          "format": "number",
+          "digits": 1
+        },
+        {
+          "key": "left_today",
+          "label": "Left today",
+          "format": "number",
+          "digits": 1,
+          "muted": true
+        }
+      ]
+    },
+    {
+      "id": "brief",
+      "type": "table",
+      "title": "What an agent is told",
+      "sub": "Word for word, what the agent reads about its own life before every decision.",
+      "icon": "Brain",
+      "endpoint": "/api/v1/life/brief",
+      "inputs": [
+        {
+          "name": "agent",
+          "label": "Agent",
+          "default": "autopilot",
+          "options": [
+            {
+              "value": "autopilot",
+              "label": "Autopilot"
+            },
+            {
+              "value": "continuum",
+              "label": "Continuum"
+            }
+          ]
+        },
+        {
+          "name": "account",
+          "label": "Account",
+          "default": "",
+          "placeholder": "leave empty for the first one on"
+        }
+      ],
+      "submit": "Show",
+      "rows": "lines",
+      "lead": "{agent} on {account}",
+      "empty": "Life Tokens is off for this account, so the agent is told nothing.",
+      "columns": [
+        {
+          "key": "what",
+          "label": "",
+          "muted": true
+        },
+        {
+          "key": "detail",
+          "label": "What it reads"
+        }
+      ]
+    },
+    {
+      "id": "mistakes",
+      "type": "table",
+      "title": "Proven mistakes",
+      "sub": "Trades an agent closed at a loss where price then reached that trade's own take-profit before its stop-loss.",
+      "icon": "ShieldAlert",
+      "endpoint": "/api/v1/life/mistakes",
+      "refresh_seconds": 120,
+      "rows": "mistakes",
+      "footer": "{count} mistake(s), {life_lost} life lost to them",
+      "empty": "None proven.",
+      "columns": [
+        {
+          "key": "at",
+          "label": "When",
+          "format": "time"
+        },
+        {
+          "key": "account",
+          "label": "Account",
+          "format": "code"
+        },
+        {
+          "key": "agent",
+          "label": "Agent",
+          "format": "badge"
+        },
+        {
+          "key": "amount",
+          "label": "Life",
+          "format": "signed"
+        },
+        {
+          "key": "note",
+          "label": "What happened"
+        }
+      ]
+    },
+    {
+      "id": "events",
+      "type": "table",
+      "title": "What happened",
+      "sub": "Every charge, heal, mistake, death and revival, newest first.",
+      "icon": "Activity",
+      "endpoint": "/api/v1/life/events",
+      "refresh_seconds": 60,
+      "inputs": [
+        {
+          "name": "account",
+          "label": "Account",
+          "default": "",
+          "placeholder": "every account"
+        }
+      ],
+      "submit": "Show",
+      "rows": "events",
+      "empty": "Nothing yet.",
+      "columns": [
+        {
+          "key": "at",
+          "label": "When",
+          "format": "time"
+        },
+        {
+          "key": "account",
+          "label": "Account",
+          "format": "code"
+        },
+        {
+          "key": "agent",
+          "label": "Agent",
+          "format": "badge"
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "format": "badge"
+        },
+        {
+          "key": "amount",
+          "label": "Life",
+          "format": "signed"
+        },
+        {
+          "key": "life_after",
+          "label": "Left after",
+          "format": "number",
+          "digits": 1,
+          "muted": true
+        },
+        {
+          "key": "note",
+          "label": "What"
+        }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "life-overview",
+      "path": "/api/v1/life",
+      "title": "Every account, both agents",
+      "desc": "Whether Life Tokens is on for you (enabled) and per account, and for Autopilot and the Continuum: alive or dead, life left of the total, health %, spent today, the daily allowance and what is left of it. rows has one line per account and agent, in words (On or Off, Alive or Dead); accounts has the same as true and false.",
+      "params": []
+    },
+    {
+      "id": "life-account",
+      "path": "/api/v1/life/account",
+      "title": "One account in full",
+      "desc": "The account's settings for both agents (life, death point, daily allowance, healing, target bonus, failure and mistake costs, the cost of every action), the balance its money rules are measured against, what each dollar lost costs, and each agent's life by body part (parts).",
+      "params": [
+        {
+          "name": "account",
+          "example": "",
+          "level": "optional",
+          "desc": "An account number of yours. Omit it for the first account with Life Tokens on (else your active account)."
+        }
+      ]
+    },
+    {
+      "id": "life-brief",
+      "path": "/api/v1/life/brief",
+      "title": "What the agent is told",
+      "desc": "Exactly what the agent reads about its own life before it decides: life, each body part, today's spending, the cost of each action, what money lost and won does, goal outcomes, the mistake rule and its recent mistakes. active is false when Life Tokens is off there.",
+      "params": [
+        {
+          "name": "agent",
+          "example": "autopilot",
+          "level": "optional",
+          "desc": "autopilot (the default) or continuum."
+        },
+        {
+          "name": "account",
+          "example": "",
+          "level": "optional",
+          "desc": "An account number of yours. Omit it for the first account with Life Tokens on (else your active account)."
+        }
+      ]
+    },
+    {
+      "id": "life-mistakes",
+      "path": "/api/v1/life/mistakes",
+      "title": "Proven mistakes",
+      "desc": "Losing closes the agent chose (Autopilot closing by hand, the Continuum ending a goal and closing it) where price then reached the trade's take-profit before its stop-loss within 48 hours, with the life each cost. life_lost is the total.",
+      "params": [
+        {
+          "name": "account",
+          "example": "",
+          "level": "optional",
+          "desc": "An account number of yours. Omit it for every account."
+        },
+        {
+          "name": "limit",
+          "example": "",
+          "level": "optional",
+          "desc": "How many, newest first. Default 50, at most 300."
+        }
+      ]
+    },
+    {
+      "id": "life-events",
+      "path": "/api/v1/life/events",
+      "title": "What happened",
+      "desc": "The ledger, newest first: kind is action (a cost), loss (money lost or a failed goal), heal (profit or a target reached), mistake, death or revive; amount is the life taken (negative) or given; life_after is what was left.",
+      "params": [
+        {
+          "name": "account",
+          "example": "",
+          "level": "optional",
+          "desc": "An account number of yours. Omit it for every account."
+        },
+        {
+          "name": "agent",
+          "example": "",
+          "level": "optional",
+          "desc": "autopilot or continuum. Omit for both."
+        },
+        {
+          "name": "kind",
+          "example": "",
+          "level": "optional",
+          "desc": "action, loss, heal, mistake, death or revive. Omit for all."
+        },
+        {
+          "name": "limit",
+          "example": "",
+          "level": "optional",
+          "desc": "How many. Default 60, at most 300."
+        }
+      ]
+    },
+    {
+      "id": "life-rules",
+      "path": "/api/v1/life/rules",
+      "title": "The rules",
+      "desc": "The body parts with their share of life and what each pays for, every action with its default cost and the part that pays, what is never refused (closing, cancelling, protecting, ending a goal), the default settings and how long after a close a mistake can be proven.",
+      "params": []
+    }
+  ],
+  "notes": [
+    "Life only counts on an account where Life Tokens is on, and only while the switch for every account is on. Elsewhere every endpoint still answers, with it shown as off.",
+    "Each dollar lost costs life / (balance x death point %): losing the death point's share of the balance would on its own take all of an agent's life.",
+    "A mistake is only charged with proof: a candle that touched both the stop and the target, or a trade without both levels, is never counted."
+  ]
+}

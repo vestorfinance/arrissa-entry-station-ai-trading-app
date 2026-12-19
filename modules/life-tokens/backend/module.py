@@ -19,6 +19,8 @@ import db  # noqa: E402  (core)
 from deps import current_user  # noqa: E402  (core)
 
 router = APIRouter(prefix="/api/life", tags=["life-tokens"])
+# Read-only, with the API key in the URL like every other guide, so each link can be opened as it is.
+api = APIRouter(prefix="/api/v1/life", tags=["life-tokens"])
 
 
 def _accounts(user_id) -> list:
@@ -158,7 +160,133 @@ def life_events(account: str, limit: int = Query(60, le=300), user: dict = Depen
                         "at": r["at"].isoformat()} for r in rows]}
 
 
+# ── the API (read-only, api_key) ─────────────────────────────────────────────
+def _key_user(api_key: str) -> str:
+    import trading_api
+    return str(trading_api.api_user(api_key)["user_id"])
+
+
+def _mine(user_id, account=None) -> dict:
+    """The account asked for, which must be the caller's. None: the first with Life Tokens on, else the
+    active account, else the first, so every link in the guide works as it is."""
+    accts = _accounts(user_id)
+    known = {a["account"]: a for a in accts}
+    if not account:
+        on = [a for a in accts if (life.account_row(user_id, a["account"]) or {}).get("enabled")]
+        if on:
+            return on[0]
+        try:
+            import trading_api
+            act = trading_api._active_account(user_id) if hasattr(trading_api, "_active_account") else None
+        except Exception:
+            act = None
+        if act and str(act) in known:
+            return known[str(act)]
+        if accts:
+            return accts[0]
+        raise HTTPException(404, "No accounts yet. Connect one on the Accounts page.")
+    if str(account) not in known:
+        raise HTTPException(404, "That account is not one of yours.")
+    return known[str(account)]
+
+
+def _events(user_id, account=None, agent=None, kind=None, limit=60) -> list:
+    where, args = ["user_id = %s"], [user_id]
+    for col, v in (("account", account), ("agent", agent), ("kind", kind)):
+        if v:
+            where.append(f"{col} = %s")
+            args.append(str(v))
+    with db.connect() as conn:
+        rows = conn.execute("SELECT account, agent, kind, action, amount, part, life_after, note, at FROM life_events "
+                            f"WHERE {' AND '.join(where)} ORDER BY at DESC LIMIT %s",
+                            (*args, max(1, min(int(limit), 300)))).fetchall()
+    return [{**dict(r), "amount": round(float(r["amount"]), 2),
+             "life_after": round(float(r["life_after"]), 2) if r["life_after"] is not None else None,
+             "at": r["at"].isoformat()} for r in rows]
+
+
+@api.get("")
+def api_overview(api_key: str = Query(...)):
+    """Every account: whether Life Tokens is on there, and each agent's life right now."""
+    uid = _key_user(api_key)
+    on = life.master_on(uid)
+    accounts, rows = [], []
+    for a in _accounts(uid):
+        v = _view_one(uid, a, live=False)
+        accounts.append({k: v[k] for k in ("account", "broker", "real", "enabled", "basis_balance", "status")})
+        for agent in life.AGENTS:
+            st = v["status"].get(agent) or {}
+            rows.append({"account": a["account"], "agent": "Autopilot" if agent == "autopilot" else "Continuum",
+                         "on": "On" if on and v["enabled"] else "Off",
+                         "alive": None if not st else ("Alive" if st.get("alive") else "Dead"), "life_left": st.get("life_left"), "life_total": st.get("life_total"),
+                         "health_pct": st.get("health_pct"), "used_today": st.get("used_today"),
+                         "daily_allowance": st.get("daily_allowance"), "left_today": st.get("left_today")})
+    return {"enabled": on, "count": len(accounts), "accounts": accounts, "rows": rows}
+
+
+@api.get("/account")
+def api_account(api_key: str = Query(...), account: str = Query(None)):
+    """One account: its settings, each agent's life by body part, and what a dollar lost costs."""
+    uid = _key_user(api_key)
+    v = _view_one(uid, _mine(uid, account), live=False)
+    parts = []
+    for agent in life.AGENTS:
+        for p, x in ((v["status"].get(agent) or {}).get("parts") or {}).items():
+            parts.append({"agent": agent, "part": p, **x})
+    return {**v, "master_enabled": life.master_on(uid), "parts": parts}
+
+
+@api.get("/brief")
+def api_brief(api_key: str = Query(...), account: str = Query(None), agent: str = Query("autopilot")):
+    """Exactly what the agent is told about its own life before it decides."""
+    uid = _key_user(api_key)
+    account = _mine(uid, account)["account"]
+    if agent not in life.AGENTS:
+        raise HTTPException(422, "agent is autopilot or continuum.")
+    b = life.brief(uid, account, agent)
+    if not b:
+        return {"account": account, "agent": agent, "active": False,
+                "why": "Life Tokens is off for this account (or switched off for every account), so the agent is told nothing."}
+    return {"account": account, "agent": agent, "active": True, **b,
+            "lines": [{"what": k, "detail": v if isinstance(v, str) else "; ".join(f"{a}: {t}" for a, t in v.items())
+                       if isinstance(v, dict) else " | ".join(map(str, v)) if isinstance(v, list) else str(v)}
+                      for k, v in b.items()]}
+
+
+@api.get("/events")
+def api_events(api_key: str = Query(...), account: str = Query(None), agent: str = Query(None),
+               kind: str = Query(None), limit: int = Query(60)):
+    """What happened: every charge, heal, mistake, death and revival, newest first."""
+    uid = _key_user(api_key)
+    if account:
+        _mine(uid, account)
+    ev = _events(uid, account, agent, kind, limit)
+    return {"count": len(ev), "events": ev}
+
+
+@api.get("/mistakes")
+def api_mistakes(api_key: str = Query(...), account: str = Query(None), limit: int = Query(50)):
+    """Proven mistakes: losing closes the agent chose where price then reached the trade's take-profit first."""
+    uid = _key_user(api_key)
+    if account:
+        _mine(uid, account)
+    ev = _events(uid, account, None, "mistake", limit)
+    return {"count": len(ev), "life_lost": round(-sum(e["amount"] for e in ev), 2), "mistakes": ev}
+
+
+@api.get("/rules")
+def api_rules(api_key: str = Query(...)):
+    """The body, what each action costs by default, what is never refused, and how mistakes are judged."""
+    _key_user(api_key)
+    return {"parts": [{"part": p, "share_pct": round(v["share"] * 100), "pays_for": v["pays_for"]} for p, v in life.PARTS.items()],
+            "actions": [{"agent": ag, "action": k, "part": v[0], "default_cost": v[1], "what": v[2],
+                         "never_refused": k in life.NEVER_REFUSED} for ag, acts in life.ACTIONS.items() for k, v in acts.items()],
+            "defaults": life.default_settings(), "never_refused": sorted(life.NEVER_REFUSED),
+            "mistake_hours": life.MISTAKE_HOURS}
+
+
 def register(registry, module_id):
     registry.routes(router, module=module_id)
+    registry.routes(api, module=module_id)
     registry.provider("life", life, module=module_id)
     registry.worker("life-tokens", life.start, stop=life.stop, module=module_id)
