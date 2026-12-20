@@ -219,6 +219,13 @@ def _macro(symbols):
             out["central_banks"] = banks.digest(",".join(symbols or []))
         except Exception as e:
             out["central_banks_error"] = str(e)[:160]
+    # The economic state behind the pairs being scanned, facts only. Paid: absent where not installed.
+    state = registry.get("economic_state")
+    if state is not None:
+        try:
+            out["economic_state"] = state.digest(",".join(symbols or []))
+        except Exception as e:
+            out["economic_state_error"] = str(e)[:160]
     return out
 
 

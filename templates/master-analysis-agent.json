@@ -103,11 +103,25 @@
         }
       },
       {
+        "id": "economic_state_master",
+        "type": "economicState",
+        "position": {
+          "x": 300,
+          "y": 1050
+        },
+        "data": {
+          "kind": "economic-state",
+          "values": {
+            "text": "The economic state behind the requested instrument, if it is one of the 28 major FX pairs: each economy's growth, inflation, jobs, policy rate and 2-year yield, which currency should pay more over the next 12 months and which way the drivers push the rate gap. Facts only."
+          }
+        }
+      },
+      {
         "id": "sentiment_master",
         "type": "sentimentVolume",
         "position": {
           "x": 300,
-          "y": 1050
+          "y": 1200
         },
         "data": {
           "kind": "sentiment-volume",
@@ -121,7 +135,7 @@
         "type": "truthSocial",
         "position": {
           "x": 300,
-          "y": 1200
+          "y": 1350
         },
         "data": {
           "kind": "truth-social",
@@ -135,12 +149,12 @@
         "type": "respond",
         "position": {
           "x": 300,
-          "y": 1350
+          "y": 1500
         },
         "data": {
           "kind": "respond",
           "values": {
-            "text": "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**Indicators:** what the indicator readings say about trend, momentum and volatility, where they were gathered.\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds, the central banks' priced moves and any pair divergence where gathered, and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue."
+            "text": "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**Indicators:** what the indicator readings say about trend, momentum and volatility, where they were gathered.\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds, the central banks' priced moves and any pair divergence where gathered, the economic state of the pair's two economies (growth, inflation, jobs, which currency should pay more and which way the rate gap is pushed) where gathered, and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue."
           }
         }
       }
@@ -177,8 +191,8 @@
         "target": "central_banks_master"
       },
       {
-        "id": "e_central_banks_master_sentiment_master",
-        "source": "central_banks_master",
+        "id": "e_economic_state_master_sentiment_master",
+        "source": "economic_state_master",
         "target": "sentiment_master"
       },
       {
@@ -190,11 +204,17 @@
         "id": "e_truth_master_respond_master",
         "source": "truth_master",
         "target": "respond_master"
+      },
+      {
+        "id": "e_central_banks_master_economic_state_master",
+        "source": "central_banks_master",
+        "target": "economic_state_master"
       }
     ]
   },
   "previous_respond_texts": [
-    "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue."
+    "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue.",
+    "Synthesise everything gathered into ONE clear, structured analysis of the requested instrument. Format:\n\n**Bias:** bullish / bearish / neutral, with a conviction (low/medium/high) in one line.\n**Price & structure:** current level, trend and the nearest key support/resistance (from the market data).\n**Indicators:** what the indicator readings say about trend, momentum and volatility, where they were gathered.\n**News & fundamentals:** what the recent headlines imply for direction.\n**Macro backdrop:** Fed rate odds, the central banks' priced moves and any pair divergence where gathered, and the calendar events that matter, with dates/times.\n**Positioning:** retail sentiment, read contrarian (note if thin).\n**Political risk:** any relevant Trump headlines.\n**Key levels & invalidation:** the levels to watch and what would flip the view.\n\n**Trade setup (actionable):** end with the single BEST opportunity as a concrete plan, direction (buy/sell), a specific ENTRY price, STOP LOSS and TAKE PROFIT (derived from the key levels / structure), a one-line reason, and a **Confidence: N/5** (integer 1-5 rating how good and ripe the trade is, 5 = high-conviction, everything aligns; 1 = weak/speculative). If there is no clean setup right now, say 'No trade: wait for <condition>' (Confidence: 1/5).\n\nBe concise, decisive and evidence-based; cite the data you used. If a source returned an error or nothing, say so in one line and continue."
   ],
   "previous_descriptions": [
     "Analyses any instrument end to end, price structure, news, economic calendar, Fed rate odds, retail sentiment and market-moving Trump headlines, then presents one clear, structured read with a directional bias, key levels and risks."

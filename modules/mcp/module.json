@@ -1,7 +1,7 @@
 {
   "id": "mcp",
   "name": "MCP Server",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "edition": "free",
   "price_usd": 0,
   "icon": "Plug",

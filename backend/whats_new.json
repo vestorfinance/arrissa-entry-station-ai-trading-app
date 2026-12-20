@@ -2,6 +2,25 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.229",
+      "items": [
+        {
+          "title": "Economic State Engine",
+          "text": "A new module reads growth, inflation, jobs, the central banks' own moves and the 2-year yields into the economic state of 28 pairs: which currency should pay more over the next 12 months, which way the gap is being pushed and by what. Ask for the day's call too and it says whether investors are likely to buy or sell each pair today, with its record. Hexapus, your agents and the API can all read it, and the learning is yours to set on its page.",
+          "link": "/modules"
+        },
+        {
+          "title": "Full Market Analysis reads the economic state",
+          "text": "Where the Economic State Engine is installed, the default Full Market Analysis agent reads the economic state of the pair right after the central banks, and its write-up uses it in the macro backdrop.",
+          "link": "/module/economic-state",
+          "modules": [
+            "economic-state"
+          ]
+        }
+      ],
+      "date": "2026-12-20T20:39:45Z"
+    },
+    {
       "version": "1.4.228",
       "items": [
         {

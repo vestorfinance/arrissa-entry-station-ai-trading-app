@@ -138,7 +138,7 @@ def system_health(user=Depends(require_console)):
     # source whose module is not installed instead of failing to render at all.
     import registry
     sources = []
-    for name in ("sentiment", "fedwatch", "calendar", "news", "bonds", "truth", "central_banks"):
+    for name in ("sentiment", "fedwatch", "calendar", "news", "bonds", "truth", "central_banks", "economic_state"):
         mod = registry.get(name)
         if mod is not None:
             sources.append((name, mod))

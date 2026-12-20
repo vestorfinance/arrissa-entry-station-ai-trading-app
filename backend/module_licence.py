@@ -24,7 +24,7 @@ GRACE_S = 14 * 86400            # unreachable store: what it last said holds thi
 ASK_TIMEOUT_S = 8
 RECHECK_S = 6 * 3600
 # Sold, or only ever part of something sold. The store's own price list adds to this.
-KNOWN_PAID = ("mt5-gateway", "central-banks", "indicators", "exness", "hmr")
+KNOWN_PAID = ("mt5-gateway", "central-banks", "indicators", "exness", "hmr", "economic-state")
 # Published free inside Community itself, whatever their manifest still says (News was
 # sold once and its manifest kept "paid"). A box that never reaches the store keeps them.
 SHIPS_FREE = ("news",)

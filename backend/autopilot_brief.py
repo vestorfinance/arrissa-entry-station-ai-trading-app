@@ -211,6 +211,19 @@ def central_banks(uid, symbols=()) -> dict:
             "pair_divergence": out.get("divergence") or [], "read": out.get("read")}
 
 
+def economic_state(uid, symbols=()) -> dict:
+    """The economic state behind the pairs on the screen, facts only: which currency should pay more
+    over 12 months and which way the drivers push the rate gap. A paid module, absent on most installs."""
+    args = {"view": "digest"}
+    if symbols:
+        args["symbol"] = ",".join(str(s) for s in symbols)
+    out = _tool("economic_state", args, uid)
+    bad = _problem(out)
+    if bad:
+        return {"unavailable": bad}
+    return {"pairs": out.get("pairs") or [], "based_on": out.get("based_on"), "read": out.get("read")}
+
+
 # Sources a paid module adds. Each is read, listed and named in the prompts only where
 # its module is installed: an install that never bought it should not see "Central
 # Banks: not installed" among its feeds as though something had broken, and the model
@@ -218,7 +231,10 @@ def central_banks(uid, symbols=()) -> dict:
 OPTIONAL_SOURCES = (("central_banks", "Central Banks", "central bank pricing and each pair's "
                                                        "rate divergence"),
                     ("sessions", "Trading Sessions", "the trading session and how each instrument usually "
-                                                     "moves in it"))
+                                                     "moves in it"),
+                    ("economic_state", "Economic State Engine", "the economic state behind each major pair "
+                                                                "(which currency should pay more and which way "
+                                                                "the rate gap is pushed)"))
 
 
 def optional_sources() -> list:
@@ -366,6 +382,8 @@ def _optional(uid, symbols=()) -> dict:
             out[key] = central_banks(uid, symbols)
         elif key == "sessions":
             out[key] = sessions(uid, symbols)
+        elif key == "economic_state":
+            out[key] = economic_state(uid, symbols)
     return out
 
 

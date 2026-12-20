@@ -9,7 +9,7 @@ import default_agents
 
 TPL = json.loads(default_agents.TEMPLATE.read_text())
 ALL_MODULE_KINDS = {"news", "economic-calendar", "fed-watch", "sentiment-volume",
-                    "truth-social", "indicators", "central-banks"}
+                    "truth-social", "indicators", "central-banks", "economic-state"}
 
 
 def _installed(kinds):
@@ -36,6 +36,7 @@ class Template(unittest.TestCase):
         chain = _chain(TPL["flow"])
         self.assertEqual(chain.index("indicators"), chain.index("market-data") + 1)
         self.assertEqual(chain.index("central-banks"), chain.index("fed-watch") + 1)
+        self.assertEqual(chain.index("economic-state"), chain.index("central-banks") + 1)
         self.assertEqual(chain[-1], "respond")
 
 
@@ -49,7 +50,8 @@ class Fit(unittest.TestCase):
         with _installed(ALL_MODULE_KINDS - {"indicators", "central-banks", "news"}):
             flow = default_agents.fit(TPL["flow"])
         self.assertEqual(_chain(flow), ["trigger-agent-call", "market-data", "economic-calendar",
-                                        "fed-watch", "sentiment-volume", "truth-social", "respond"])
+                                        "fed-watch", "economic-state", "sentiment-volume", "truth-social",
+                                        "respond"])
         ids = {n["id"] for n in flow["nodes"]}
         for e in flow["edges"]:
             self.assertIn(e["source"], ids)
@@ -79,6 +81,18 @@ class AddMissing(unittest.TestCase):
         ys = [n["position"]["y"] for n in new["nodes"]]
         self.assertEqual(len(ys), len(set(ys)), "nodes were left on top of each other")
         self.assertIn("indicators", offered)
+
+    def test_economic_state_arrives_after_central_banks(self):
+        with _installed(ALL_MODULE_KINDS - {"economic-state"}):
+            flow = default_agents.fit(TPL["flow"])
+            offered = [default_agents._kind(n) for n in flow["nodes"]
+                       if not default_agents.analysis_agent_core(default_agents._kind(n))]
+        with _installed(ALL_MODULE_KINDS):
+            new, added, _ = default_agents.add_missing(flow, TPL, offered)
+        self.assertEqual(added, ["economic-state"])
+        chain = _chain(new)
+        self.assertEqual(chain.index("economic-state"), chain.index("central-banks") + 1)
+        self.assertEqual(chain[-1], "respond")
 
     def test_only_what_is_installed_is_added(self):
         with _installed(ALL_MODULE_KINDS - {"central-banks"}):
