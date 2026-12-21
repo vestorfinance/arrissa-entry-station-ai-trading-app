@@ -89,6 +89,49 @@ class EachGoalRerankedThroughItsLimits(unittest.TestCase):
             self.assertIsNone(hunt.outside_top_10(goal, "GBPUSDm"))
 
 
+class WhenItRuns(unittest.TestCase):
+    """Only while trading is on; at once when it is switched on; closed markets never analysed."""
+    def last(self, hours_ago, status="done", shut=False):
+        return {"status": status, "started_at": datetime.now(timezone.utc) - timedelta(hours=hours_ago),
+                "skipped": [{"name": "EURUSD", "why": "its market is closed"}] if shut else []}
+
+    def due(self, last, just_on=False, fx_open=False):
+        key = ("u", "1")
+        with mock.patch.object(rank, "latest", return_value=last), \
+             mock.patch("market_hours.fx_open", return_value=fx_open):
+            return rank.due({key}, {key} if just_on else set())
+
+    def test_nothing_for_an_account_with_trading_off(self):
+        with mock.patch.object(rank, "latest", return_value=None):
+            self.assertEqual(rank.due(set()), [])
+
+    def test_first_time_and_every_four_hours(self):
+        self.assertEqual(self.due(None), [("u", "1")])
+        self.assertEqual(self.due(self.last(3)), [])
+        self.assertEqual(self.due(self.last(4.1)), [("u", "1")])
+
+    def test_switched_on_means_a_fresh_ranking_now(self):
+        self.assertEqual(self.due(self.last(2), just_on=True), [("u", "1")])
+        self.assertEqual(self.due(self.last(0.05), just_on=True), [])     # one began 3 minutes ago
+
+    def test_weekend_list_replaced_when_the_week_reopens(self):
+        self.assertEqual(self.due(self.last(1, shut=True), fx_open=False), [])
+        self.assertEqual(self.due(self.last(1, shut=True), fx_open=True), [("u", "1")])
+
+    def test_closed_markets_are_never_analysed(self):
+        class T:
+            def instruments(self):
+                return [{"symbol": "EURUSD", "category": "forex"}, {"symbol": "BTCUSD", "category": "crypto"},
+                        {"symbol": "US30", "category": "indices"}]
+
+            def instrument(self, sym):
+                return {}
+        with mock.patch("market_hours.fx_open", return_value=False):
+            todo, skipped = rank._todo(T())
+        self.assertEqual([s for _, s, _ in todo], ["BTCUSD"])
+        self.assertIn({"name": "EURUSD", "why": "its market is closed"}, skipped)
+
+
 class _T:
     def instrument(self, sym):
         return {"volume_min": 0.01, "volume_step": 0.01}

@@ -33,7 +33,8 @@ EVERY_S = 4 * 3600          # a fresh ranking every four hours
 FRESH_S = 6 * 3600          # older than this and goals go back to the plain screen
 RETRY_S = 30 * 60           # after a failed run
 STUCK_S = 3600              # a run still "running" after this was cut off (a restart)
-CHECK_S = 120               # how often the worker looks for accounts that are due
+CHECK_S = 30                # how often the worker looks: a goal switched on is ranked within this
+JUST_ON_S = 10 * 60          # a ranking begun this recently is enough for an account just switched on
 TOP = 10
 THREADS = 4                 # analyses at once, per account
 ACCOUNTS_AT_ONCE = 2        # accounts ranked at once, across the instance
@@ -304,28 +305,46 @@ def brief_rows(top: dict | None) -> list:
 
 
 # ── the schedule ──────────────────────────────────────────────────────────────
-def due() -> list:
-    """(user, account) pairs a goal or a Continuum desk is on for, whose ranking is due."""
+def _reopened(last) -> bool:
+    """Was this ranking made while markets were shut that are open now? Only what can be traded
+    is analysed (closed markets are skipped, so a weekend ranks only BTC and ETH), and when the FX
+    week reopens that weekend list is replaced at once rather than up to four hours later."""
+    import market_hours
+    shut = any((s or {}).get("why") == "its market is closed" for s in (last.get("skipped") or []))
+    return shut and market_hours.fx_open()
+
+
+def active() -> set:
+    """(user, account) pairs trading is on for: a goal running on it, or a Continuum desk on."""
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT DISTINCT user_id, plan->'hard'->'accounts'->>0 AS account FROM goals "
             "WHERE status IN ('live', 'thinking', 'needs_user') "
             "UNION SELECT DISTINCT user_id, settings->>'account' FROM continuum "
             "WHERE enabled AND COALESCE(settings->>'account', '') <> ''").fetchall()
+    return {(str(r["user_id"]), str(r["account"])) for r in rows if r["account"]}
+
+
+def due(on: set, just_on: set = frozenset()) -> list:
+    """Which of the accounts trading is on for need a ranking now. Nothing runs for an account
+    with trading off (owner, 21 Dec: "the run should only be made if trading is enabled"). One
+    just switched on is ranked at once, whatever an older ranking from before says, unless one
+    began in the last few minutes; the others every four hours."""
     out, now = [], datetime.now(timezone.utc)
-    for r in rows:
-        if not r["account"]:
-            continue
-        last = latest(r["user_id"], r["account"], done_only=False)
+    for uid, acct in sorted(on):
+        last = latest(uid, acct, done_only=False)
         if last:
             since = (now - last["started_at"]).total_seconds()
             if last["status"] == "running" and since < STUCK_S:
                 continue
-            if last["status"] == "done" and since < EVERY_S:
+            if (uid, acct) in just_on:
+                if since < JUST_ON_S:
+                    continue
+            elif last["status"] == "done" and since < EVERY_S and not _reopened(last):
                 continue
-            if last["status"] == "failed" and since < RETRY_S:
+            elif last["status"] == "failed" and since < RETRY_S:
                 continue
-        out.append((str(r["user_id"]), str(r["account"])))
+        out.append((uid, acct))
     return out
 
 
@@ -338,9 +357,13 @@ def _loop():
             conn.commit()
     except Exception:
         pass
+    before = None                         # what was on at the last look; None until the first
     while True:
         try:
-            for uid, acct in due():
+            on = active()
+            just_on = (on - before) if before is not None else set()
+            before = on
+            for uid, acct in due(on, just_on):
                 with _lock:
                     busy = (uid, acct) in _running
                 if not busy:
