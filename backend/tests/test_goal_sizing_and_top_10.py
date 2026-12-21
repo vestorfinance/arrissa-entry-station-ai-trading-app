@@ -195,6 +195,36 @@ class SizedToWhatItChose(unittest.TestCase):
         self.assertIsNone(r["use_volume"])
 
 
+class YenIsNotADollar(unittest.TestCase):
+    """21 Dec, Exness MT5: no USDJPY rate was found because the pair is called USDJPYm, so 1 yen
+    was taken as 1 dollar and a trade risking about 4.60 was counted as 750 against the goal."""
+    def trader(self, names):
+        import broker_base
+
+        class T(broker_base.TraderBase):
+            def __init__(self):
+                pass
+
+            def instruments(self):
+                return [{"symbol": n} for n in names]
+
+            def price(self, symbol, side="bid"):
+                return {"USDJPYm": 161.74, "USDJPY": 161.74, "USDCADm": 1.4407}[symbol]
+        return T()
+
+    def test_found_under_a_broker_suffix(self):
+        t = self.trader(["USDJPYm", "USDCADm", "EURUSDm"])
+        self.assertAlmostEqual(t.fx_rate("JPY", "USD"), 1 / 161.74, places=8)
+        self.assertAlmostEqual(t.fx_rate("CAD", "USD"), 1 / 1.4407, places=8)
+
+    def test_the_exact_name_still_wins(self):
+        t = self.trader(["USDJPY", "USDJPYm"])
+        self.assertAlmostEqual(t.fx_rate("USD", "JPY"), 161.74)
+
+    def test_a_longer_name_is_not_the_pair(self):
+        self.assertIsNone(self.trader(["USDJPYCASHFUTURE"])._pair_price("USD", "JPY"))
+
+
 class NoQuarterCap(unittest.TestCase):
     def test_gone(self):
         self.assertFalse(hasattr(guard, "ONE_TRADE_SHARE"))

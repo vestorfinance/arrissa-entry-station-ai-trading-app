@@ -131,13 +131,27 @@ class TraderBase:
         return "USD"
 
     def _pair_price(self, base: str, quote: str):
+        """The price of base/quote under whatever name this broker gives it: USDJPY, or Exness MT5's
+        USDJPYm, XM's USDJPY#, USDJPY.pro. Only the exact name was looked for, so on Exness MT5 no
+        JPY, CHF or CAD rate was ever found, 1 yen was taken as 1 dollar, and a USDJPY trade risking
+        about 4.60 was counted as 750 against a goal's limit (21 Dec)."""
         sym = f"{base}{quote}".upper()
-        if any(str(i.get("symbol", "")).upper() == sym for i in self.instruments()):
-            try:
-                return float(self.price(sym, "bid"))
-            except Exception:
-                return None
-        return None
+        exact, close = None, []
+        for i in self.instruments() or []:
+            name = str(i.get("symbol", ""))
+            core = re.sub(r"[^A-Z0-9]", "", name.upper())
+            if name.upper() == sym:
+                exact = name
+                break
+            if core.startswith(sym) and len(core) - len(sym) <= 4:
+                close.append(name)
+        name = exact or (min(close, key=len) if close else None)
+        if not name:
+            return None
+        try:
+            return float(self.price(name, "bid"))
+        except Exception:
+            return None
 
     def fx_rate(self, frm: str, to: str):
         frm, to = frm.upper(), to.upper()

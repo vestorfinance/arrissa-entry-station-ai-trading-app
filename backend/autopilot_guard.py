@@ -1395,10 +1395,22 @@ def _fit_result(ctx, goal_id, result, room, cap=None):
     result = {**result, "volume": vol, "risk": {**(result.get("risk") or {}), "money": round(per_lot * vol, 2)}}
     used = per_lot * vol
     left = max(0.0, room - used)
+    # Trades sized in one sitting each see the whole room, and are placed one after another. On
+    # 21 Dec three were sized at once and the second and third went out at 0.01. That is said as a
+    # fact, with the sum, so it can choose which trades to take at a real size.
+    sym_u = str(result.get("symbol") or "").upper()
+    planned = ctx.setdefault("_planned_risk", {}) if isinstance(ctx, dict) else {}
+    others = {k: v for k, v in planned.items() if k != sym_u}
+    planned[sym_u] = round(used, 2)
+    together = ""
+    if others and used + sum(others.values()) > room * 1.02:
+        together = (f" You have also sized {', '.join(f'{k} to risk {v:,.2f}' for k, v in others.items())} in this "
+                    f"sitting, not placed yet: together {used + sum(others.values()):,.2f} against {room:,.2f} of "
+                    f"room. Placed as they are, each one after the room runs out goes out at the smallest lot.")
     return {**result, "fits_the_goal": True, "goal_room": round(room, 2), "use_volume": vol,
             "room_left_after": round(left, 2),
             "note_on_size": (f"Use volume {vol}. It risks {used:,.2f} of the {room:,.2f} this goal has room "
-                             f"for.{note}")}
+                             f"for.{note}{together}")}
 
 
 def _risk_plan_facts(ctx, goal_id, args, result):
