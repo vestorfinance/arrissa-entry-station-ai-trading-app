@@ -172,6 +172,31 @@ def orders(api_key: str = Query(...)):
 
 MIN_FIELDS = ["symbol", "international", "category", "digits", "volume_min", "volume_step"]
 
+# The Exness web terminal and TradeLocker split currency pairs into Majors / Minors /
+# Exotic, but the MT5 Gateway and the Exness Official API file every pair under one
+# "forex". Asked for majors on an MT5 account, Hexapus's list_symbols matched nothing
+# and told the user the account had no major pairs. Such a pair is sorted from its
+# own name, by the rule TradeLocker uses.
+_MAJOR_CCYS = {"USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD"}
+
+
+def fx_group(symbol) -> str:
+    """Majors / Minors / Exotic for a currency pair, from its name (EURUSDm -> Majors)."""
+    import re
+    m = re.match(r"[A-Z0-9]+", str(symbol or ""))
+    core = (m.group(0) if m else str(symbol or "").upper())[:6]
+    base, quote = core[:3], core[3:6]
+    if base in _MAJOR_CCYS and quote in _MAJOR_CCYS:
+        return "Majors" if "USD" in (base, quote) else "Minors"
+    return "Exotic"
+
+
+def symbol_group(ins: dict) -> str:
+    """An instrument's group: its own category, except that a pair an adapter only
+    called "forex" is given the Majors / Minors / Exotic the other brokers use."""
+    cat = str(ins.get("category") or "")
+    return fx_group(ins.get("symbol")) if cat.lower() == "forex" else cat
+
 
 def _filter_instruments(category=None, search=None, symbol=None):
     ins = trader().instruments()
@@ -183,7 +208,8 @@ def _filter_instruments(category=None, search=None, symbol=None):
                if s in i.get("symbol", "").upper() or s in i.get("international", "").upper()]
     if category:
         c = category.lower()
-        ins = [i for i in ins if i.get("category", "").lower() == c]
+        ins = [i for i in ins if (i.get("category") or "").lower() == c
+               or symbol_group(i).lower() == c]
     return ins
 
 

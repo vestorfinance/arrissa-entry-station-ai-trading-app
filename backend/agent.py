@@ -1132,7 +1132,7 @@ def _execute_tool(name, args, user_id=None, ctx=None):
                 return {"error": f"unknown group {g!r}",
                         "groups": ["majors", "crosses", "metals", "indices", "energy", "crypto", "stocks"]}
             syms = [i["symbol"] for i in t.instruments()
-                    if (i.get("category") or "").lower() == cat.lower()]
+                    if trading_api.symbol_group(i).lower() == cat.lower()]
             return {"group": cat, "symbols": syms, "count": len(syms)}
         if name == "symbol_info":
             s = _resolve_symbol(t, args["symbol"])
