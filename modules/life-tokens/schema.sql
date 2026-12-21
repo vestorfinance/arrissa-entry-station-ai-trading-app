@@ -42,8 +42,22 @@ CREATE TABLE IF NOT EXISTS life_seen (
     at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 -- The owner's one switch for every account: off, no account counts life, each keeps its own setting.
+-- Off until the owner switches it on.
 CREATE TABLE IF NOT EXISTS life_user (
     user_id     UUID PRIMARY KEY,
-    enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+    enabled     BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Once, when the switch stopped being on by default: an owner who already switched an account on
+-- keeps counting life. Everyone else starts off.
+DO $$
+BEGIN
+    IF (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
+        JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+        WHERE d.adrelid = 'life_user'::regclass AND a.attname = 'enabled') = 'true' THEN
+        INSERT INTO life_user (user_id, enabled)
+            SELECT DISTINCT user_id, TRUE FROM life_accounts WHERE enabled
+            ON CONFLICT (user_id) DO NOTHING;
+        ALTER TABLE life_user ALTER COLUMN enabled SET DEFAULT FALSE;
+    END IF;
+END $$;

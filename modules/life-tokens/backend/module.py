@@ -123,6 +123,10 @@ def life_save(account: str, body: dict = Body(default={}), user: dict = Depends(
             "basis_balance = EXCLUDED.basis_balance, settings = EXCLUDED.settings, updated_at = now()",
             (user["id"], account, enabled, enabled, basis, json.dumps(settings)))
         conn.commit()
+    # Switching an account on is switching Life Tokens on: the one switch for every account is off
+    # until the owner says otherwise, and an account switched on under it would count nothing.
+    if enabled and not row.get("enabled") and not life.master_on(user["id"]):
+        life.set_master(user["id"], True)
     # A life total made larger or smaller rescales each part to the new size, keeping its health.
     old = life.clean({}, row.get("settings") or life.default_settings())
     for agent in life.AGENTS:

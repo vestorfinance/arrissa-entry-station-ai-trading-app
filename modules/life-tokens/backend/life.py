@@ -207,10 +207,10 @@ def _event(conn, user_id, account, agent, kind, action, amount, part, left, note
 
 
 def master_on(user_id) -> bool:
-    """The owner's one switch for every account. On unless they switched it off."""
+    """The owner's one switch for every account. Off until they switch it on."""
     with db.connect() as conn:
         r = conn.execute("SELECT enabled FROM life_user WHERE user_id = %s", (str(user_id),)).fetchone()
-    return bool(r["enabled"]) if r else True
+    return bool(r["enabled"]) if r else False
 
 
 def set_master(user_id, on: bool) -> None:
@@ -218,7 +218,7 @@ def set_master(user_id, on: bool) -> None:
     so trades closed while it was off are not charged afterwards."""
     with db.connect() as conn:
         r = conn.execute("SELECT enabled FROM life_user WHERE user_id = %s", (str(user_id),)).fetchone()
-        was = bool(r["enabled"]) if r else True
+        was = bool(r["enabled"]) if r else False
         conn.execute("INSERT INTO life_user (user_id, enabled, updated_at) VALUES (%s, %s, now()) "
                      "ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()",
                      (str(user_id), bool(on)))
@@ -737,8 +737,8 @@ def settle(log=print) -> int:
     done = 0
     with db.connect() as conn:
         accts = conn.execute("SELECT a.user_id::text AS user_id, a.account, a.enabled_at FROM life_accounts a "
-                             "WHERE a.enabled AND NOT EXISTS (SELECT 1 FROM life_user u WHERE u.user_id = a.user_id "
-                             "AND NOT u.enabled)").fetchall()
+                             "WHERE a.enabled AND EXISTS (SELECT 1 FROM life_user u WHERE u.user_id = a.user_id "
+                             "AND u.enabled)").fetchall()
     for a in accts:
         uid, acct = a["user_id"], a["account"]
         since = a["enabled_at"]
@@ -859,6 +859,7 @@ def judge(log=print, bars_fn=None) -> int:
             "p.intent, g.user_id::text AS user_id, g.title, g.continuum_id, g.outcome_note, a.enabled_at "
             "FROM goal_positions p JOIN goals g ON g.id = p.goal_id "
             "JOIN life_accounts a ON a.user_id = g.user_id AND a.account = p.account::text AND a.enabled "
+            "JOIN life_user u ON u.user_id = g.user_id AND u.enabled "
             "WHERE p.closed_at IS NOT NULL AND p.realised < 0 AND p.closed_by IN ('agent','other') "
             "AND p.closed_at >= a.enabled_at AND p.closed_at > now() - make_interval(hours => %s) "
             "AND NOT EXISTS (SELECT 1 FROM life_seen s WHERE s.key = 'mistake:' || p.broker || ':' || "

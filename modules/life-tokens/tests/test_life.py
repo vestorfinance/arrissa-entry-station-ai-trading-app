@@ -127,6 +127,27 @@ class Agents(unittest.TestCase):
             self.assertTrue(life.status("u", "1", "autopilot", master=False)["alive"])
         self.assertNotIn("used_today", str(f.events))
 
+    def test_off_until_the_owner_switches_it_on(self):
+        class C:
+            def __init__(self, row): self.row = row
+            def execute(self, *a): return self
+            def fetchone(self): return self.row
+            def commit(self): pass
+        with mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(C(None))):
+            self.assertFalse(life.master_on("u"))
+        with mock.patch.object(life.db, "connect", lambda: contextlib.nullcontext(C({"enabled": True}))):
+            self.assertTrue(life.master_on("u"))
+
+    def test_schema_starts_off_and_keeps_owners_already_on(self):
+        sql = open(os.path.join(os.path.dirname(__file__), "..", "schema.sql")).read()
+        table = sql.split("CREATE TABLE IF NOT EXISTS life_user")[1].split(");")[0]
+        self.assertIn("enabled     BOOLEAN NOT NULL DEFAULT FALSE", table)
+        self.assertIn("FROM life_accounts WHERE enabled", sql)
+        self.assertIn("SET DEFAULT FALSE", sql)
+        src = open(life.__file__).read()
+        self.assertNotIn("NOT u.enabled", src)
+        self.assertIn("JOIN life_user u ON u.user_id = g.user_id AND u.enabled", src)
+
     def test_charge_takes_from_the_paying_part(self):
         f = Fake()
         with f.patched():

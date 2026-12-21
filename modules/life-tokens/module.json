@@ -1,7 +1,7 @@
 {
   "id": "life-tokens",
   "name": "Life Tokens",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "edition": "free",
   "description": "A lasting incentive for Autopilot and the Continuum: you give each agent life on the accounts you choose, every action and every dollar lost costs life, profits and reached targets heal, and an agent whose life runs out dies on that account until you revive it. Each agent knows its life, its body's health and what it may still spend today before it acts.",
   "requires": {
