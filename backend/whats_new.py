@@ -70,6 +70,13 @@ def pending(seen, joined, rels: list, installed: set, ed: str, current) -> list:
     return [v for v in (_visible(r, installed, ed) for r in rels) if v]
 
 
+def history(rels: list, installed: set, ed: str, current) -> list:
+    """Every published release up to this app's version, newest first, cut to what this install
+    can use: the changelog page. Unlike `pending`, nothing is marked seen."""
+    cv = _v(current)
+    return [v for v in (_visible(r, installed, ed) for r in rels if not cv or _v(r["version"]) <= cv) if v]
+
+
 def _installed() -> set:
     try:
         import modules
@@ -110,6 +117,13 @@ def read(user: dict = Depends(current_user)):
     if not rels and seen != current:
         _mark(user["id"], current)          # nothing to tell them: up to date from here
     return {"current": current, "releases": rels}
+
+
+@router.get("/all")
+def changelog(user: dict = Depends(current_user)):
+    """The changelog page: every release so far, whatever this user has already been shown."""
+    current = _current()
+    return {"current": current, "releases": history(releases(), _installed(), _edition(), current)}
 
 
 @router.post("/seen")

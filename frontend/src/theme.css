@@ -9393,3 +9393,19 @@ a.auth-topbrand:hover { opacity: 0.8; }
 .agent-life-head > svg { color: var(--tone-bad); }
 .agent-life-link { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--text-secondary); text-decoration: underline; }
 .agent-life .live-life-agent + .live-life-agent { margin-top: 4px; }
+/* Changelog: every release, newest first, grouped by month. */
+.changelog-month { display: flex; flex-direction: column; gap: 10px; }
+.changelog-month-title { margin: 8px 2px 0; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+  text-transform: uppercase; color: var(--text-secondary); }
+.changelog-release { display: flex; flex-direction: column; gap: 10px; }
+.changelog-release-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.changelog-version { font-size: 15px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.changelog-date { font-size: 13px; color: var(--text-secondary); }
+.changelog-current { font-size: 12px; font-weight: 600; color: #fff; background: var(--accent);
+  border-radius: 999px; padding: 2px 10px; }
+.changelog-items { display: flex; flex-direction: column; gap: 8px; }
+.changelog-item { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; }
+.changelog-item h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.changelog-item p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
+.changelog-open { margin-top: 10px; height: 32px; padding: 0 14px; gap: 6px; font-size: 13px; display: inline-flex;
+  align-items: center; text-decoration: none; }

@@ -65,6 +65,7 @@ export default function WhatsNew() {
           ))}
         </div>
         <div className="modal-actions">
+          <button type="button" className="btn btn--ghost" onClick={() => { close(); nav('/changelog') }}>All changes</button>
           <button type="button" className="btn btn--primary" onClick={close}>Got it</button>
         </div>
       </div>

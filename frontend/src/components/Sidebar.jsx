@@ -137,6 +137,7 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
     caps.admin && PAGES.admin,
     PAGES.licence,
     PAGES.disclaimer,
+    PAGES.changelog,
     PAGES.credits,
   ].filter(Boolean)
 

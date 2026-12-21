@@ -776,6 +776,7 @@ export const goalsRunning = () => goalsRunningNow.get()
 export const peekGoalsRunning = () => goalsRunningNow.peek()
 // What's new: what the user can do since the last update they were shown, once.
 export const getWhatsNew = () => req('/whats-new')
+export const getChangelog = () => req('/whats-new/all')
 export const whatsNewSeen = (version) => req('/whats-new/seen', { method: 'POST', body: JSON.stringify({ version }) })
 
 // The Continuum Transfunctioner: the CEO of Autopilot. One per account, each with its own mandate,

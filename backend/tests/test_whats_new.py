@@ -98,6 +98,19 @@ class Pending(unittest.TestCase):
         self.assertEqual(len(wn.pending(None, None, many, set(), "cloud", "1.5.20")), wn.FIRST_TIME_MAX)
 
 
+class Changelog(unittest.TestCase):
+    def test_every_release_whatever_was_seen(self):
+        many = [{"version": f"1.5.{n}", "date": "2026-12-20T00:00:00Z", "items": [{"title": "x", "text": "x"}]}
+                for n in range(20, 0, -1)]
+        self.assertEqual(len(wn.history(many, set(), "cloud", "1.5.20")), 20)
+
+    def test_only_what_they_can_use_and_never_ahead(self):
+        out = wn.history(REL, set(), "cloud", "1.4.190")
+        self.assertEqual([r["version"] for r in out], ["1.4.190", "1.4.188"])
+        out = wn.history(REL, {"indicators"}, "community", "1.4.189")
+        self.assertEqual([i["title"] for r in out for i in r["items"]], ["B paid", "B community", "A"])
+
+
 class Stamp(unittest.TestCase):
     def test_publishing_names_the_notes_being_prepared(self):
         import importlib.util
