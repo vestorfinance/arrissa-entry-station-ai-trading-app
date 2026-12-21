@@ -53,6 +53,29 @@ class ReadingAnAnalysis(unittest.TestCase):
         self.assertEqual([r["name"] for r in rank.rank(rows)], ["EURUSD", "US30", "GBPUSD", "X"])
 
 
+class TiesBrokenBySideBySideComparison(unittest.TestCase):
+    """On the first live run 35 of 40 setups were 3/5 medium, and the ten fell in alphabetical order."""
+    ROWS = [{"symbol": s, "name": s, "direction": "buy", "confidence": 3, "conviction": "medium"}
+            for s in ("AUDJPY", "EURUSD", "US30")]
+
+    def test_the_comparison_orders_the_ties(self):
+        import analysis_agent
+        with mock.patch.object(analysis_agent, "_llm", return_value={"order": ["US30", "EURUSD", "AUDJPY"]}):
+            places, _ = rank.compare({}, self.ROWS)
+        rows = [dict(r, cmp=places.get(r["symbol"])) for r in self.ROWS]
+        self.assertEqual([r["symbol"] for r in rank.rank(rows)], ["US30", "EURUSD", "AUDJPY"])
+
+    def test_it_never_outranks_a_higher_confidence(self):
+        rows = [dict(self.ROWS[0], cmp=0.99), dict(self.ROWS[1], confidence=4)]
+        self.assertEqual(rank.rank(rows)[0]["symbol"], "EURUSD")
+
+    def test_a_failed_comparison_leaves_the_ranking_as_it_was(self):
+        import analysis_agent
+        with mock.patch.object(analysis_agent, "_llm", side_effect=RuntimeError("down")):
+            places, cost = rank.compare({}, self.ROWS)
+        self.assertEqual(places, {})
+
+
 class EachGoalRerankedThroughItsLimits(unittest.TestCase):
     ROWS = [{"symbol": s, "name": s, "group": g, "confidence": c, "direction": "buy", "conviction": "high"}
             for s, g, c in [("BTCUSD", "crypto", 5), ("EURUSD", "majors", 4), ("US30", "indices", 4),

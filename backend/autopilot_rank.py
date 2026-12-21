@@ -53,6 +53,7 @@ GROUP_WORDS = {"majors": "Major pair", "minors": "Minor pair", "crypto": "Crypto
 
 _lock = threading.Lock()
 _running: set = set()
+_BOOT = datetime.now(timezone.utc)    # runs begun before this were cut off by a restart
 _slots = threading.BoundedSemaphore(ACCOUNTS_AT_ONCE)
 
 
@@ -100,11 +101,51 @@ def read_of(text: str) -> dict:
 
 
 def score(row: dict) -> float:
-    """Its own confidence first, then its conviction, then whether it has a side at all."""
+    """Its own confidence first, then its conviction, then whether it has a side at all, then
+    where the side-by-side comparison put it (`cmp`, 0 to just under 1): most analyses grade a
+    decent setup 3 of 5, and without it the ties fell in alphabetical order."""
     if row.get("error"):
         return -1.0
     return ((row.get("confidence") or 0) * 10 + CONVICTION.get(row.get("conviction") or "", 0)
-            + (1 if row.get("direction") in ("buy", "sell") else 0))
+            + (1 if row.get("direction") in ("buy", "sell") else 0) + float(row.get("cmp") or 0))
+
+
+_COMPARE_SYSTEM = (
+    "You compare trade setups, each from a separate full analysis of one instrument (price, "
+    "indicators, news, calendar, central banks, positioning), to choose what to trade today. Order "
+    "ALL the symbols you are given from the best trade to take now to the worst: weigh how clear and "
+    "ripe the setup is, its reward against its risk, and how well the evidence agrees. A 'no trade' "
+    'goes last. Answer as JSON: {"order": ["SYMBOL", ...]} with every symbol exactly once.')
+
+
+def compare(ctx, rows: list) -> tuple[dict, float]:
+    """One cheap call that reads every setup side by side and orders them. Returns
+    ({symbol: cmp in [0, 1)}, cost). Nothing when it fails: the ranking stands without it."""
+    import analysis_agent
+    import billing
+    import random
+    ok = [r for r in rows if not r.get("error")]
+    if len(ok) < 2:
+        return {}, 0.0
+    shown = ok[:]
+    random.shuffle(shown)                 # the order they are listed in must not be the order chosen
+    lines = "\n".join(f"{r['symbol']} | {r.get('direction')} | confidence {r.get('confidence')}/5 | "
+                      f"conviction {r.get('conviction') or '?'} | {r.get('setup') or ''}" for r in shown)
+    c = dict(ctx, _usage={"in": 0, "out": 0, "cache_hit": 0, "calls": 0})
+    try:
+        out = analysis_agent._llm(c, {}, _COMPARE_SYSTEM, lines, want_json=True) or {}
+    except Exception:
+        out = {}
+    cost = 0.0
+    try:
+        cost = billing.cost_of(c.get("_usage"), c.get("_usage_model") or c.get("model")) if c.get("_usage") else 0.0
+    except Exception:
+        pass
+    have = {r["symbol"].upper(): r["symbol"] for r in ok}
+    order = [have[str(x).upper()] for x in (out.get("order") or []) if str(x).upper() in have]
+    order = list(dict.fromkeys(order))
+    n = len(ok)
+    return {sym: round((n - i) / (n + 1), 4) for i, sym in enumerate(order)}, float(cost or 0)
 
 
 def rank(rows: list) -> list:
@@ -242,8 +283,14 @@ def _run(user_id, account, log):
 
     with ThreadPoolExecutor(max_workers=THREADS, thread_name_prefix="rank") as ex:
         done = list(ex.map(one, todo))
-    rows = rank([r for r, _ in done])
+    rows = [r for r, _ in done]
     cost = sum(c for _, c in done)
+    places, extra = compare(base, rows)
+    cost += extra
+    for r in rows:
+        if r["symbol"] in places:
+            r["cmp"] = places[r["symbol"]]
+    rows = rank(rows)
     try:
         if cost:
             billing.charge_cost(user_id, cost, "autopilot-ranking", provider=provider)
@@ -352,8 +399,11 @@ def _loop():
     _time.sleep(90)                       # let the app finish booting
     try:
         with db.connect() as conn:
+            # Only runs begun before this process started: one started since (a goal switched on,
+            # or the admin's run-now in the first minute and a half) is alive and must be left be.
             conn.execute("UPDATE instrument_rankings SET status = 'failed', finished_at = now(), "
-                         "note = 'cut off by a restart' WHERE status = 'running'")
+                         "note = 'cut off by a restart' WHERE status = 'running' AND started_at < %s",
+                         (_BOOT,))
             conn.commit()
     except Exception:
         pass
