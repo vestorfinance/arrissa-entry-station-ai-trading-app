@@ -9395,9 +9395,8 @@ a.auth-topbrand:hover { opacity: 0.8; }
 .agent-life .live-life-agent + .live-life-agent { margin-top: 4px; }
 /* Changelog: every release, newest first, grouped by month. */
 .changelog-month { display: flex; flex-direction: column; gap: 10px; }
-.changelog-month-title { margin: 8px 2px 0; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
-  text-transform: uppercase; color: var(--text-secondary); }
-.changelog-release { display: flex; flex-direction: column; gap: 10px; }
+.changelog-month-title { margin: 14px 6px 4px; font-size: 16px; font-weight: 600; color: var(--text-primary); }
+.changelog-release { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 20px; }
 .changelog-release-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .changelog-version { font-size: 15px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .changelog-date { font-size: 13px; color: var(--text-secondary); }

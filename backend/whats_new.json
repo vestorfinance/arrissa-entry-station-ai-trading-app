@@ -2,6 +2,17 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.232",
+      "items": [
+        {
+          "title": "An easier changelog to read",
+          "text": "The Changelog page now has plain month headings with room around them, and each update sits comfortably inside its card.",
+          "link": "/changelog"
+        }
+      ],
+      "date": "2026-12-21T05:15:59Z"
+    },
+    {
       "version": "1.4.231",
       "items": [
         {
