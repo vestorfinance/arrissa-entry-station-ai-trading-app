@@ -884,3 +884,21 @@ CREATE TABLE IF NOT EXISTS module_licence_checks (
     unconfirmed_since TIMESTAMPTZ,
     checked_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Today's top 10 (autopilot_rank.py): every instrument in the scan run through the user's Full
+-- Market Analysis agent, ranked, once per account every four hours while a goal or a Continuum
+-- desk is on for it. Each goal re-ranks the latest through its own limits.
+CREATE TABLE IF NOT EXISTS instrument_rankings (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    account     TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'running',   -- running | done | failed
+    rows        JSONB NOT NULL DEFAULT '[]',
+    considered  INTEGER NOT NULL DEFAULT 0,
+    skipped     JSONB NOT NULL DEFAULT '[]',
+    cost_usd    NUMERIC NOT NULL DEFAULT 0,
+    note        TEXT,
+    started_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_instrument_rankings ON instrument_rankings(user_id, account, started_at DESC);

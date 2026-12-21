@@ -301,11 +301,13 @@ class OneTradeCannotTakeTheWholeRoom(unittest.TestCase):
     def goal(self, pct=None):
         return {"id": "g", "plan": {"hard": {"max_loss_money": 1111.74, "max_risk_per_trade_pct": pct}}}
 
-    def test_a_quarter_of_the_limit_when_the_client_set_none(self):
+    def test_no_share_of_the_limit_when_the_client_set_none(self):
+        # Owner, 21 Dec: the quarter cap (1.4.206) made goals trade too small to reach their target.
         r = guard.risk_room(self.goal(), {"rows": [], "realised": 0}, self.T())
-        self.assertAlmostEqual(r["max_next_trade_risk"], 277.94, places=1)
-        self.assertEqual(r["per_trade_basis"], "a quarter of the loss limit")
-        self.assertIn("one trade may risk at most 277.9", guard._room_words(r, r["max_next_trade_risk"]))
+        self.assertAlmostEqual(r["max_next_trade_risk"], 1111.74, places=1)
+        self.assertIsNone(r["per_trade_limit"])
+        self.assertIsNone(r["per_trade_basis"])
+        self.assertFalse(hasattr(guard, "ONE_TRADE_SHARE"))
 
     def test_the_clients_own_per_trade_limit_wins(self):
         r = guard.risk_room(self.goal(pct=1.0), {"rows": [], "realised": 0}, self.T())

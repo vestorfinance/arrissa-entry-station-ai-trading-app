@@ -801,6 +801,25 @@ def goal_accounts(user: dict = Depends(current_user)):
     return {"accounts": out}
 
 
+def _top_10(g) -> dict | None:
+    """The goal's top ten from the account's latest full-analysis ranking, for the goal page; or
+    whether one is still being made. None when the goal has no account."""
+    try:
+        import autopilot_hunt as hunt
+        import autopilot_rank
+        top = hunt.top_10(g)
+        if top:
+            return top
+        acct = (((g.get("plan") or {}).get("hard") or {}).get("accounts") or [None])[0]
+        if not acct:
+            return None
+        last = autopilot_rank.latest(g["user_id"], acct, done_only=False)
+        return {"top": [], "status": (last or {}).get("status"), "note": (last or {}).get("note"),
+                "started_at": _iso(last["started_at"]) if last else None}
+    except Exception:
+        return None
+
+
 def _unpriced(p) -> dict:
     """An open position as the goal's own ledger has it, for when the broker cannot be read."""
     it = p["intent"] or {}
@@ -861,6 +880,7 @@ def get_goal(goal_id: str, user: dict = Depends(current_user)):
         "desk": {"clock": clk, "pace": autopilot.pace(g, pl, clk), "risk_room": room,
                  "open": open_rows, "read_error": None if pl.get("ok") else (pl.get("error") or "could not read the account"),
                  "universe": view.get("universe"), "not_trading": view.get("not_trading") or [],
+                 "top_10": _top_10(g),
                  "working": pl.get("working") or [],
                  "board": view.get("board") or [], "tf": view.get("tf"), "htf": view.get("htf"),
                  "reads": autopilot._my_reads(g), "analysis_runs": autopilot._analysis_runs(g),
@@ -1206,6 +1226,21 @@ def review(goal_id: str, user: dict = Depends(current_user)):
     import autopilot_learn
     return {"trades": autopilot_learn.postmortem(g, user["id"], force=True),
             "operation": autopilot_learn.review_self(g, user["id"])}
+
+
+@router.post("/ranking/run")
+def ranking_run(body: dict = Body(default={}), user: dict = Depends(current_user)):
+    """Admin only: rank one of the caller's own accounts now instead of waiting for the schedule.
+    It runs about forty full analyses, so it is not offered to everyone."""
+    from admin_api import require_admin
+    require_admin(user)
+    import threading
+    import autopilot_rank
+    acct = str((body or {}).get("account") or "").strip()
+    if not acct:
+        raise HTTPException(400, "Say which account.")
+    threading.Thread(target=autopilot_rank.run, args=(user["id"], acct), daemon=True, name="ranking").start()
+    return {"started": True, "account": acct}
 
 
 @router.get("/status/workers")

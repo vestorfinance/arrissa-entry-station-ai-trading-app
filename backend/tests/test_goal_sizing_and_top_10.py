@@ -1,0 +1,140 @@
+"""
+Goals trade full-size from today's top 10.
+
+Owner, 21 Dec: since the risk-room changes the Autopilot "seems to now working with tiny trades
+that will drain the goal and ultimately not reach the target". The quarter-of-the-limit cap and
+the sizing of every order down to the room left are gone; a size that does not fit goes out at
+the smallest lot. And goals now trade from a top 10 found by running every instrument through
+the Full Market Analysis agent, re-ranked through each goal's own limits.
+
+    cd backend && python -m unittest tests.test_goal_sizing_and_top_10
+"""
+from __future__ import annotations
+
+import contextlib
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import autopilot_guard as guard  # noqa: E402
+import autopilot_hunt as hunt    # noqa: E402
+import autopilot_rank as rank    # noqa: E402
+
+BULL = """**Bias:** bullish, conviction high.
+**Price & structure:** above the 20 EMA.
+**Trade setup (actionable):** Buy EURUSD at 1.0850, stop 1.0820, target 1.0910. Rates and news agree.
+**Confidence: 4/5**"""
+BEAR = """**Bias:** bearish (medium conviction)
+**Trade setup (actionable):** Sell US30 on a break of 42,100, stop 42,400, target 41,500. Confidence: 3/5"""
+WAIT = """**Bias:** neutral, conviction low.
+**Trade setup (actionable):** No trade: wait for a close above 1.2700. Confidence: 2/5"""
+
+
+class ReadingAnAnalysis(unittest.TestCase):
+    def test_direction_confidence_and_conviction(self):
+        r = rank.read_of(BULL)
+        self.assertEqual((r["direction"], r["confidence"], r["conviction"]), ("buy", 4, "high"))
+        r = rank.read_of(BEAR)
+        self.assertEqual((r["direction"], r["confidence"], r["conviction"]), ("sell", 3, "medium"))
+        self.assertTrue(r["setup"].startswith("(actionable): Sell US30") or "Sell US30" in r["setup"])
+
+    def test_no_trade_ranks_low_whatever_it_says(self):
+        r = rank.read_of(WAIT)
+        self.assertEqual(r["direction"], "none")
+        self.assertEqual(r["confidence"], 1)
+
+    def test_ranked_by_its_own_confidence(self):
+        rows = [{"name": "GBPUSD", **rank.read_of(WAIT)}, {"name": "EURUSD", **rank.read_of(BULL)},
+                {"name": "US30", **rank.read_of(BEAR)}, {"name": "X", "error": "failed"}]
+        self.assertEqual([r["name"] for r in rank.rank(rows)], ["EURUSD", "US30", "GBPUSD", "X"])
+
+
+class EachGoalRerankedThroughItsLimits(unittest.TestCase):
+    ROWS = [{"symbol": s, "name": s, "group": g, "confidence": c, "direction": "buy", "conviction": "high"}
+            for s, g, c in [("BTCUSD", "crypto", 5), ("EURUSD", "majors", 4), ("US30", "indices", 4),
+                            ("EURGBP", "minors", 3), ("ETHUSD", "crypto", 2)]]
+
+    def latest(self, age_h=1):
+        return {"rows": self.ROWS, "considered": 40,
+                "finished_at": datetime.now(timezone.utc) - timedelta(hours=age_h)}
+
+    def test_a_crypto_goal_sees_only_crypto(self):
+        with mock.patch.object(rank, "latest", return_value=self.latest()):
+            top = rank.top_for("u", "1", {"allow_classes": ["crypto"]})
+        self.assertEqual([x["symbol"] for x in top["top"]], ["BTCUSD", "ETHUSD"])
+
+    def test_all_keeps_the_best_ten_and_a_deny_takes_out(self):
+        with mock.patch.object(rank, "latest", return_value=self.latest()):
+            top = rank.top_for("u", "1", {"deny_classes": ["crypto"]})
+        self.assertEqual([x["symbol"] for x in top["top"]], ["EURUSD", "US30", "EURGBP"])
+
+    def test_stale_or_unmatched_means_no_limit(self):
+        with mock.patch.object(rank, "latest", return_value=self.latest(age_h=7)):
+            self.assertIsNone(rank.top_for("u", "1", {}))
+        with mock.patch.object(rank, "latest", return_value=self.latest()):
+            self.assertIsNone(rank.top_for("u", "1", {"allow_classes": ["metals"]}))
+
+    def test_new_trades_only_from_the_ten_or_what_the_client_named(self):
+        goal = {"plan": {"hard": {"instruments_allow": ["XAUUSD"]}}}
+        top = {"top": [{"symbol": "EURUSDm"}], "ranked_at": "2026-12-21T08:00:00+00:00"}
+        with mock.patch.object(hunt, "top_10", return_value=top):
+            self.assertIsNone(hunt.outside_top_10(goal, "EURUSDm"))
+            self.assertIsNone(hunt.outside_top_10(goal, "XAUUSDm"))
+            self.assertEqual(hunt.outside_top_10(goal, "GBPUSDm"), top)
+        with mock.patch.object(hunt, "top_10", return_value=None):
+            self.assertIsNone(hunt.outside_top_10(goal, "GBPUSDm"))
+
+
+class _T:
+    def instrument(self, sym):
+        return {"volume_min": 0.01, "volume_step": 0.01}
+
+
+@contextlib.contextmanager
+def _conn():
+    class C:
+        def execute(self, *a, **k):
+            return self
+
+        def fetchone(self):
+            return {"id": "g"}
+    yield C()
+
+
+class SizedToWhatItChose(unittest.TestCase):
+    def fit(self, vol, room, cap=None):
+        result = {"symbol": "EURUSD", "volume": vol, "per_lot": {"money_per_price_unit": 100000.0},
+                  "sl": {"distance_price": 0.001}, "risk": {"money": vol * 100}}
+        with mock.patch.object(guard.db, "connect", _conn), mock.patch.object(guard, "_trader", return_value=_T()), \
+             mock.patch("user_session.as_user", lambda uid: contextlib.nullcontext()):
+            return guard._fit_result({"user_id": "u"}, "g", result, room, cap)
+
+    def test_a_size_that_fits_is_kept_whole(self):
+        r = self.fit(2.0, room=1000.0, cap=200.0)       # 2 lots x 100 per lot = 200, inside 1000
+        self.assertEqual(r["use_volume"], 2.0)
+
+    def test_one_that_does_not_fit_is_the_smallest_lot_never_a_fraction(self):
+        r = self.fit(5.0, room=230.0, cap=500.0)        # 500 asked, 230 left: not 2.3 lots, 0.01
+        self.assertTrue(r["fits_the_goal"])
+        self.assertEqual(r["use_volume"], 0.01)
+        self.assertIn("smallest lot", r["note_on_size"])
+
+    def test_no_room_even_for_the_smallest_is_still_refused(self):
+        r = self.fit(1.0, room=0.5)
+        self.assertFalse(r["fits_the_goal"])
+        self.assertIsNone(r["use_volume"])
+
+
+class NoQuarterCap(unittest.TestCase):
+    def test_gone(self):
+        self.assertFalse(hasattr(guard, "ONE_TRADE_SHARE"))
+        src = Path(guard.__file__).read_text()
+        self.assertNotIn("Sized down to", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -935,6 +935,7 @@ def _board(row, ctx) -> dict:
                                     "not_on_this_broker": (ctx.get("instruments") or {}).get("not_on_this_broker"),
                                     "too_costly_now": [f"{k}: {v}" for k, v in (ctx.get("too_costly") or {}).items()]},
                     "movement": ctx.get("movement"),
+                    "top_10_today": _top_10_words(ctx.get("top_10")),
                     **({"session": ctx["session"]} if ctx.get("session") else {})},
         "high_impact_next_6h": events,
         "your_recent_decisions": recent,
@@ -943,6 +944,20 @@ def _board(row, ctx) -> dict:
         "working_time": _working_time(s, ctx.get("window")),
         **({"your_life": life} if (life := _life("brief", row["user_id"], s.get("account"))) else {}),
     }
+
+
+def _top_10_words(top) -> dict:
+    """The account's top ten as the desk reads it. Goals trade only from it (and what the client named)."""
+    import autopilot_rank
+    if not top:
+        return {"status": "not ranked yet: the first full-analysis ranking runs a few minutes after a goal or "
+                          "this desk is switched on, then every four hours"}
+    return {"ranked_at": str(top["ranked_at"])[:16].replace("T", " ") + " UTC",
+            "next_ranking_after": str(top["next_ranking_after"])[:16].replace("T", " ") + " UTC",
+            "how": "every major, minor, BTC, ETH and index on this account through the client's Full Market "
+                   "Analysis agent, ranked by each analysis's own confidence, cut to your mandate. Your goals "
+                   "open new trades only on these, so aim a goal at instruments in this list.",
+            "instruments": autopilot_rank.brief_rows(top)}
 
 
 def _life(fn, user_id, account, *a, agent="continuum", **k):
@@ -1328,6 +1343,14 @@ def _cycle(cid, force):
                                              hours=_ahead_hours(s))
     except Exception as e:
         print(f"[continuum] could not read the session on {s['account']}: {e!r}"[:300], flush=True)
+    # Today's top ten on this account, from a full analysis of every instrument, cut to the mandate.
+    # Its goals trade from the same list, so the focus it gives a goal should be inside it.
+    ctx["top_10"] = None
+    try:
+        import autopilot_rank
+        ctx["top_10"] = autopilot_rank.top_for(user_id, s["account"], mandate_limits(s.get("instruments")))
+    except Exception as e:
+        print(f"[continuum] could not read the top 10 on {s['account']}: {e!r}"[:300], flush=True)
     # The last four hours only without it: what a market just did is not where it is going.
     ctx["movement"] = None
     if not (ctx["session"] or {}).get("best_ahead_by_class"):

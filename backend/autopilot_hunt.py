@@ -224,6 +224,9 @@ def universe_report(goal, t, turn=None) -> dict:
     things to trade, including crypto, just about anything, because we said all")."""
     plan = goal.get("plan") or {}
     hard, soft = plan.get("hard") or {}, plan.get("soft") or {}
+    ranked = _ranked_report(goal, t, hard, soft)
+    if ranked:
+        return ranked
     picks = list(hard.get("instruments_allow") or []) + list(soft.get("watch_instruments") or [])
     extras = [x for c in CLASS_EXTRAS.values() for x in c]
     etf = STYLE_TF.get(soft.get("style") or "intraday", STYLE_TF["intraday"])[0]
@@ -266,6 +269,62 @@ def universe_report(goal, t, turn=None) -> dict:
         now = rest
     return {"watching": [{"symbol": r, "class": class_of(r)} for r in mine + now], "left_out": left,
             "own_picks": mine, "in_turns": [r for r in rest if r not in now]}
+
+
+def top_10(goal) -> dict | None:
+    """The goal's own top ten from the account's latest full-analysis ranking, or None."""
+    try:
+        import autopilot_rank
+        return autopilot_rank.for_goal(goal)
+    except Exception:
+        return None
+
+
+def _ranked_report(goal, t, hard, soft) -> dict | None:
+    """The screen when there is a ranking: the instruments the client named, then the goal's top
+    ten, and nothing else. The model's own watch picks stay only where they made the ten.
+    Owner, 21 Dec: find the top ten by full analysis "then it must trade those"."""
+    top = top_10(goal)
+    if not top:
+        return None
+    style = soft.get("style") or "intraday"
+    etf = STYLE_TF.get(style, STYLE_TF["intraday"])[0]
+    acct = (hard.get("accounts") or [None])[0] or _acct(t)
+    rows = t.instruments() or []
+    named, left = [], []
+    for n in hard.get("instruments_allow") or []:
+        r = resolve(t, n, rows)
+        if not r:
+            left.append({"name": n, "why": "this broker does not offer it under any name we know"})
+        elif r not in named and allowed(r, hard):
+            named.append(r)
+    ranked = []
+    for x in top["top"]:
+        r = str(x.get("symbol") or "")
+        if not r or r in named or r in ranked:
+            continue
+        why = skipped(acct, r, etf)
+        if why:
+            left.append({"name": r, "why": why})
+            continue
+        ranked.append(r)
+    watching = named + ranked
+    return {"watching": [{"symbol": r, "class": class_of(r)} for r in watching], "left_out": left,
+            "own_picks": named, "in_turns": [], "top_10": top}
+
+
+def outside_top_10(goal, symbol) -> dict | None:
+    """The goal's top ten when `symbol` is neither in it nor named by the client, else None.
+    No ranking means no limit from it: the goal trades what its plan allows, as before."""
+    top = top_10(goal)
+    if not top:
+        return None
+    s = str(symbol or "").upper()
+    if s in {str(x.get("symbol") or "").upper() for x in top["top"]}:
+        return None
+    if _named(s, ((goal.get("plan") or {}).get("hard") or {}).get("instruments_allow") or []):
+        return None
+    return top
 
 
 def universe(goal, t) -> list:

@@ -754,6 +754,50 @@ function Universe({ d }) {
   )
 }
 
+const GROUP_WORD = { majors: 'Major pair', minors: 'Minor pair', crypto: 'Crypto', indices: 'Index' }
+const SIDE_WORD = { buy: 'buy', sell: 'sell', none: 'no trade' }
+
+// Today's top 10: every major, minor, BTC, ETH and index on the account run through the
+// Full Market Analysis agent, ranked, then cut to what this goal may trade. New trades come
+// from these. Ranked again every four hours.
+function TopTen({ d }) {
+  const t = d.top_10
+  if (!t) return null
+  const rows = t.top || []
+  const sub = rows.length
+    ? `Ranked ${when(t.ranked_at)} from a full analysis of ${t.considered} instruments. New trades come from these. Next ranking after ${when(t.next_ranking_after)}.`
+    : t.status === 'running' ? 'The full analysis of every instrument is running now. Until it finishes it screens everything it may trade.'
+      : t.status === 'failed' ? `The last ranking did not finish${t.note ? `: ${t.note}` : ''}. It tries again shortly; until then it screens everything it may trade.`
+        : 'The first ranking starts a few minutes after the goal does. Until then it screens everything it may trade.'
+  return (
+    <Card title="Today's top 10" sub={sub}>
+      {!!rows.length && (
+        <div className="goal-reads-grid">
+          {rows.map((r, i) => (
+            <article className="goal-readcard" key={r.symbol}>
+              <div className="goal-readcard-top">
+                <span className="goal-top-rank">{i + 1}</span>
+                <InstrumentFlag symbol={r.symbol} />
+                <strong>{r.symbol}</strong>
+                <span className={'pill ' + dirPill(r.direction === 'buy' ? 'long' : r.direction === 'sell' ? 'short' : 'neutral')}>
+                  {SIDE_WORD[r.direction] || r.direction}
+                </span>
+                {r.confidence != null && (
+                  <span className="goal-dots" title={`Confidence ${r.confidence} of 5`}>
+                    {[1, 2, 3, 4, 5].map((k) => <i key={k} className={k <= r.confidence ? 'on' : ''} />)}
+                  </span>
+                )}
+                <span className="goal-readcard-age">{GROUP_WORD[r.group] || r.group}</span>
+              </div>
+              {r.setup && <p>{r.setup}</p>}
+            </article>
+          ))}
+        </div>
+      )}
+    </Card>
+  )
+}
+
 function Market({ d }) {
   const reads = Object.entries(d.reads || {}).sort((a, b) => a[1].minutes_old - b[1].minutes_old)
   const board = d.board || []
@@ -786,6 +830,8 @@ function Market({ d }) {
           </div>
         )}
       </Card>
+
+      <TopTen d={d} />
 
       <Universe d={d} />
 

@@ -9397,7 +9397,7 @@ a.auth-topbrand:hover { opacity: 0.8; }
 .changelog-month { display: flex; flex-direction: column; gap: 10px; }
 .changelog-month-title { margin: 14px 6px 4px; font-size: 16px; font-weight: 600; color: var(--text-primary); }
 .changelog-release { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 20px; }
-.changelog-release-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.changelog-release-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .changelog-version { font-size: 15px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .changelog-date { font-size: 13px; color: var(--text-secondary); }
 .changelog-current { font-size: 12px; font-weight: 600; color: #fff; background: var(--accent);
@@ -9408,3 +9408,7 @@ a.auth-topbrand:hover { opacity: 0.8; }
 .changelog-item p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
 .changelog-open { margin-top: 10px; height: 32px; padding: 0 14px; gap: 6px; font-size: 13px; display: inline-flex;
   align-items: center; text-decoration: none; }
+/* Today's top 10 on the goal page: the rank before each instrument. */
+.goal-top-rank { min-width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center;
+  font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--text-primary);
+  font-variant-numeric: tabular-nums; }

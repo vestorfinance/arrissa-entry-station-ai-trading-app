@@ -662,8 +662,7 @@ def _room_words(room, best) -> str:
     cap = (room or {}).get("loss_limit")
     one = (room or {}).get("per_trade_limit")
     if one is not None and best >= one - 0.005:
-        return (f"one trade may risk at most {one:,.2f} ({(room or {}).get('per_trade_basis') or 'the per-trade limit'}"
-                f"{f' of {cap:,.2f}' if cap and (room or {}).get('per_trade_basis') == 'a quarter of the loss limit' else ''})")
+        return f"one trade may risk at most {one:,.2f} (the client's per-trade limit)"
     if not cap or best >= cap:
         return f"this goal can only put {best:,.2f} more at risk"
     held = []
@@ -725,7 +724,9 @@ def _size_for_goal(ctx, goal, args):
                                        f"each time: {best:,.2f} of room is left in all, and every order you have "
                                        f"working or place now comes out of it. Weigh how sure you are, how many "
                                        f"more chances the time left gives you, and what is already won or lost.")
-        args["risk_money"] = round(min(asked, best), 2)
+        # Sized for what it asked to risk, not squeezed into what is left: a size that does not fit
+        # the room becomes the smallest lot in `_fit_result`, never a fraction of the trade it chose.
+        args["risk_money"] = round(asked, 2)
         args.pop("risk_pct", None)
         _local.rp_cap = args["risk_money"]
     return None
@@ -760,20 +761,18 @@ def _on_instrument(goal_id, pid, args) -> dict:
     return out
 
 
-# With no per-trade limit set by the client, one trade may risk at most this share of the goal's
-# loss limit. FX Scalp Active (18 Dec) put 1,108 of its 1,111.74 limit on one EURUSD sell at
-# conviction 3 of 5: a single stop-out would have ended the goal. A quarter means four straight
-# losers, not one, reach the limit. The client's own per-trade % replaces it.
-ONE_TRADE_SHARE = 0.25
-
-
 def risk_room(goal, pl, t) -> dict:
     """How much more this goal may put at risk, measured at the stops.
 
     Realised, plus what every open trade would come to at its own stop. A stop already
     past entry counts in the goal's favour, so protecting a trade frees up room to take
     the next one, which is how a trader actually thinks about it. One trade never takes
-    more than the client's per-trade limit, or a quarter of the loss limit without one."""
+    more than the client's own per-trade limit, when they set one.
+
+    There is no per-trade share of the loss limit any more. From 1.4.206 to 1.4.232 one trade
+    could risk at most a quarter of it, and together with sizing every order down to the room
+    left it made goals open trade after trade too small to reach their target (owner, 21 Dec:
+    "tiny trades that will drain the goal and ultimately not reach the target")."""
     hard = (goal.get("plan") or {}).get("hard") or {}
     cap, day = _money(hard.get("max_loss_money")), _money(hard.get("daily_loss_stop_money"))
     at_stops, unbounded = 0.0, False
@@ -807,8 +806,6 @@ def risk_room(goal, pl, t) -> dict:
             per_trade = float(b.get("equity") or b.get("balance") or 0) * pct / 100.0
     except Exception:
         pass
-    if per_trade is None and cap:
-        per_trade = cap * ONE_TRADE_SHARE
     limits = [x for x in (room, day_room, per_trade) if x is not None]
     best = max(0.0, min(limits)) if limits else None
     return {"loss_limit": cap, "day_limit": day, "realised": round(realised, 2),
@@ -816,8 +813,7 @@ def risk_room(goal, pl, t) -> dict:
             "room": round(max(room, 0), 2) if room is not None else None,
             "day_room": round(max(day_room, 0), 2) if day_room is not None else None,
             "per_trade_limit": round(per_trade, 2) if per_trade is not None else None,
-            "per_trade_basis": ("the client's per-trade limit" if pct else
-                                "a quarter of the loss limit" if per_trade is not None else None),
+            "per_trade_basis": "the client's per-trade limit" if per_trade is not None else None,
             "max_next_trade_risk": round(best, 2) if best is not None else None,
             "open_position_without_stop": unbounded}
 
@@ -1075,6 +1071,15 @@ def _before_open(ctx, goal, name, args):
         if not hunt.allowed(sym, hard):
             return _refuse(goal_id, name, args, "not_allowed_symbol",
                            f"{sym} is outside what this goal may trade.")
+        # It trades from today's top ten, found by a full analysis of every instrument (owner,
+        # 21 Dec: "then it must trade those"). Closing and managing what it holds is never limited.
+        top = hunt.outside_top_10(goal, sym)
+        if top:
+            names = ", ".join(str(x.get("symbol")) for x in top["top"])
+            return _refuse(goal_id, name, args, "not_in_top_10",
+                           f"{sym} is not in this goal's top 10 for now ({names}), ranked by a full analysis "
+                           f"of every instrument at {str(top['ranked_at'])[11:16]} UTC and ranked again every "
+                           f"four hours. New trades come from those.")
 
         if not hard.get("hold_over_weekend") and not market_hours.always_open(sym) \
                 and market_hours.minutes_to_week_close() <= WEEKEND_CUTOFF_MIN:
@@ -1211,25 +1216,21 @@ def _before_open(ctx, goal, name, args):
                            f"({o.get('ticket_id') or o.get('order_id') or o.get('id')})"
                            for o in pl.get("working") or []] + [f"order {k}, placed a moment ago" for k in placed
                                                                 if k not in str(pl.get("working"))]
-                taken = (f" The room is held by {', '.join(holders[:3])}. That order is in place and fine as it is. "
-                         f"If you want this one as well, cancel it and place both again sized so that together "
-                         f"they fit, for example half each; otherwise leave it." if holders else "")
+                taken = (f" The room is held by {', '.join(holders[:3])}. That order is in place and fine as it is."
+                         if holders else "")
                 return _refuse(goal_id, name, args, "too_much_risk",
                                f"{volume} lots {sym} with a stop at {sl} risks {risk:.2f}, and {_room_words(room, best)}. "
                                f"Even {smallest} lots, the smallest {sym} "
                                f"allows, risks {smallest * per_lot:.2f} at this stop, so a closer stop or a "
                                f"different instrument is the only way to trade within the limit.{taken}",
                                max_risk=best, risk=round(risk, 2))
-            # The stop and the trade are the model's. The size is arithmetic against the client's
-            # limit, so it is taken down to what fits and said so, rather than losing the trade.
-            _local.sized = (f"Sized down to {fits} lots: {volume} lots with a stop at {sl} would have risked "
-                            f"{risk:.2f}, and {_room_words(room, best)}.")
-            if volume and fits / volume < 0.5:
-                # 1.93 lots of ETHUSD went out as 0.12, risking 14 for a 7 target, because another trade
-                # had just taken the rest of the room. A trade that small may not be the one it meant.
-                _local.sized += (f" That is {fits / volume:.0%} of the size you chose. If a trade this small is "
-                                 f"not worth having, close it; next time size the trades of one sitting together.")
-            volume, risk = fits, per_lot * fits
+            # The size it chose does not fit what the client's limit leaves. It goes out at the
+            # smallest lot the instrument allows, and says so. It used to be cut to whatever
+            # fraction of the room was left, which is what filled goals with odd-sized scraps
+            # (owner, 21 Dec: "place the smallest lot allowed").
+            _local.sized = (f"Placed at the smallest lot, {smallest}: {volume} lots with a stop at {sl} would have "
+                            f"risked {risk:.2f}, and {_room_words(room, best)}.")
+            volume, risk = smallest, per_lot * smallest
             args["volume"] = volume
         _local.risk = round(risk, 2)
 
@@ -1357,8 +1358,10 @@ def symbol_facts(goal, t, sym) -> dict:
 
 
 def _fit_result(ctx, goal_id, result, room, cap=None):
-    """The calculator's volume, taken down to what fits the goal's room in whole steps, and said
-    plainly, so the model places a size that will not be refused for size."""
+    """The calculator's volume against the goal's room, said plainly, so the model places a size
+    that will not be refused for size. A size that fits is kept (rounded down to what it asked to
+    risk); one that does not becomes the smallest lot the instrument allows. It is never cut to a
+    fraction of the room: that filled goals with trades too small to reach their target."""
     import user_session
     if room is None:
         return result
@@ -1371,44 +1374,31 @@ def _fit_result(ctx, goal_id, result, room, cap=None):
     with db.connect() as conn:
         goal = conn.execute("SELECT * FROM goals WHERE id = %s", (goal_id,)).fetchone()
     with user_session.as_user(ctx.get("user_id")):
-        # Down to what it asked to risk, as well as to the room: rounding to the nearest step
-        # quietly risked more than it chose.
-        fits, smallest = _fit(_trader(goal), str(result.get("symbol") or ""), per_lot, min(room, cap or room))
-    if fits < smallest:
+        t = _trader(goal)
+        sym = str(result.get("symbol") or "")
+        fits_room, smallest = _fit(t, sym, per_lot, room)
+        # Rounded down to what it asked to risk: rounding to the nearest step quietly risked more
+        # than it chose. That is not the room talking, so it never turns a trade into the minimum.
+        fits_asked = _fit(t, sym, per_lot, cap)[0] if cap else None
+    if fits_room < smallest:
         return {**result, "fits_the_goal": False, "goal_room": round(room, 2),
                 "use_volume": None,
                 "error": (f"No size fits: even {smallest} lots risks {smallest * per_lot:,.2f} at this stop, "
                           f"and this goal has {room:,.2f} of room. Use a closer stop or another instrument.")}
-    if vol > fits + 1e-9 or vol <= 0:
-        vol = fits
-        result = {**result, "volume": vol, "risk": {**(result.get("risk") or {}), "money": round(per_lot * vol, 2)}}
+    note = ""
+    if vol > fits_room + 1e-9 or vol <= 0:
+        note = (f" The size for what you asked to risk ({vol} lots, {per_lot * vol:,.2f}) does not fit the "
+                f"{room:,.2f} of room left, so it is the smallest lot this instrument allows.")
+        vol = smallest
+    elif fits_asked is not None and fits_asked >= smallest and vol > fits_asked + 1e-9:
+        vol = fits_asked
+    result = {**result, "volume": vol, "risk": {**(result.get("risk") or {}), "money": round(per_lot * vol, 2)}}
     used = per_lot * vol
     left = max(0.0, room - used)
-    # Two sizings in one sitting each saw the whole room: BTCUSD came back at 216 of 226 and ETHUSD
-    # at 226, and whichever went second was cut to scraps. What it has already sized here and not
-    # yet placed is named, with the sum, so it can split the room on purpose.
-    sym = str(result.get("symbol") or "").upper()
-    planned = ctx.setdefault("_planned_risk", {}) if isinstance(ctx, dict) else {}
-    others = {k: v for k, v in planned.items() if k != sym}
-    planned[sym] = round(used, 2)
-    together = ""
-    if others and used + sum(others.values()) > room * 1.02:
-        total = used + sum(others.values())
-        together = (f" In this sitting you have also sized {', '.join(f'{k} to risk {v:,.2f}' for k, v in others.items())}, "
-                    f"not placed yet. Together that is {total:,.2f} against {room:,.2f} of room, so placed as they are, "
-                    f"whichever goes second is cut down to what is left. If you mean to place them all, ask again for "
-                    f"each so they add up to at most {room:,.2f}, for example {room / (len(others) + 1):,.2f} each, "
-                    f"or choose the one you want most.")
-    # It said "will not be refused for size" to both sides of a breakout, each sized to the whole
-    # room. True for one order alone, false for two, and the second was refused. Said plainly now.
-    share = ("" if left > room * 0.25 else
-             f" That is all but {left:,.2f} of the room. Any other order you place now, the other side of a "
-             f"breakout included, shares the same {room:,.2f}: size them together so they fit, for example "
-             f"half each, or this one alone takes it.")
     return {**result, "fits_the_goal": True, "goal_room": round(room, 2), "use_volume": vol,
             "room_left_after": round(left, 2),
-            "note_on_size": (f"Use volume {vol}. On its own it risks {used:,.2f} of the {room:,.2f} this goal has "
-                             f"room for, so it fits.{together or share}")}
+            "note_on_size": (f"Use volume {vol}. It risks {used:,.2f} of the {room:,.2f} this goal has room "
+                             f"for.{note}")}
 
 
 def _risk_plan_facts(ctx, goal_id, args, result):

@@ -2,6 +2,22 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.233",
+      "items": [
+        {
+          "title": "Autopilot picks from today's top 10",
+          "text": "Autopilot now decides what to trade from a top 10. Every major and minor pair, Bitcoin, Ethereum and the indices on your account go through your Full Market Analysis agent, the one Hexapus uses, and are ranked by how strong each setup is, again every four hours. Each goal keeps the best ten of what you let it trade and opens new trades on those, and the Continuum aims its goals at them. You can see the list on each goal's Market tab.",
+          "link": "/goals"
+        },
+        {
+          "title": "Autopilot trades at the size it chooses",
+          "text": "Autopilot no longer cuts its trades into small pieces to fit what is left of the loss limit. It places the size it chose, and when that would go past your limit it uses the smallest lot the instrument allows. Your loss limit, daily stop and any per-trade limit you set still hold.",
+          "link": "/goals"
+        }
+      ],
+      "date": "2026-12-21T07:47:01Z"
+    },
+    {
       "version": "1.4.232",
       "items": [
         {

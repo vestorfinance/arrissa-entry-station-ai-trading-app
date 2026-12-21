@@ -200,6 +200,11 @@ def _startup():
     except Exception:
         pass
     try:
+        import autopilot_rank
+        autopilot_rank.start()  # today's top 10 per account, every 4h while a goal or desk is on
+    except Exception:
+        pass
+    try:
         import agent_schedule
         agent_schedule.start()  # agents carrying a "Trigger on Intervals" node run themselves
     except Exception:

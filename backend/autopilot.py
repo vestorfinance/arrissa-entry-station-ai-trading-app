@@ -1217,6 +1217,29 @@ def _analyst_ctx(uid, provider, model) -> dict:
     return {}
 
 
+TOP_10_HOW = ("Your screen is the instruments the client named plus top_10_today: every major, minor, BTC, ETH "
+              "and index this account offers, run through the client's Full Market Analysis agent and ranked by "
+              "each analysis's own confidence, then cut to what this goal may trade. New trades come from these; "
+              "anything else is refused. It is ranked again every four hours. An instrument that drops out keeps "
+              "being managed while you hold it. Each entry's setup is that analysis's own words: you may record a "
+              "read from it while it is fresh enough, or run the analysis again for a closer look.")
+
+
+def _top_10_brief(goal) -> dict:
+    """Today's top ten as the desk shows it, or why there is none yet."""
+    try:
+        import autopilot_rank
+        top = hunt.top_10(goal)
+    except Exception:
+        top = None
+    if not top:
+        return {"status": "not ranked yet for this account (the first ranking takes a few minutes after a goal "
+                          "starts): until then the screen goes round everything the client allows"}
+    return {"ranked_at": str(top["ranked_at"])[:16].replace("T", " ") + " UTC",
+            "next_ranking_after": str(top["next_ranking_after"])[:16].replace("T", " ") + " UTC",
+            "out_of": top.get("considered"), "instruments": autopilot_rank.brief_rows(top)}
+
+
 def _model_label(provider, model, key) -> str:
     """The house model is never named to a user. On their own key it is what they
     picked, so it is. Decided by the key the run actually used."""
@@ -1290,7 +1313,7 @@ WHAT YOU KNOW
 `client` is who you work for: what they have told you, their rules, what they have been asking, and what they hold themselves. Respect it, and count their open positions as part of the risk. `market_intel` is everything this platform knows right now: news, political posts, the calendar with actual against forecast, Fed Watch and how its odds have moved, yields, the retail crowd, today's watch list. `board` is only price: entry timeframe, higher timeframe, and the day (`day_change_pct`, `prev_day_change_pct`). `screen` says what is trading now, what is not yet (its market opens later, as metals and indices do after forex on Sunday), and what the client lets you trade: when that is anything, the screen is yours to choose from everything the broker offers, so put on it what deserves watching today. A break on the entry timeframe means little until you have seen it against the day. If a source says unavailable you do not have it, so do not act as if you do. Think as a trader does: why should this move, what is already priced in, what changes the picture today, who is wrong. Price tells you when, not why.
 
 A TRADE RESTS ON A READ
-Before opening anything on an instrument you need a current read on it. Run an analysis agent (analysis_*) on it with the exact symbol in `request`, weigh what it says against market_intel, then call record_read with your direction, conviction and why. An order with no read or an old one is refused, and so is a market order against your read's direction. A resting order only trades if price gets there, so resting orders either side of a range fit a neutral read. Never record a conviction you do not hold to get an order through. Both sides of a breakout count against your limit until one is cancelled, so size them knowing that, and when one fills decide whether the other stays. Size every order with risk_plan first and use its use_volume as it is: inside a goal it is already capped to your room and rounded down, so it is never refused for size. Never pick a volume by hand. If an order is still too big it is sized down to what fits, and its result says so. Only read the instruments you are actually close to trading, one or two at a sitting, at most three: a read costs as much as the sitting. Not the whole board. `my_reads` shows what you hold and how old it is, and `analysis_runs` what you already ran: do not repeat one that is still good. If the analyst you want does not exist, build it: use_tool with create_analysis_agent.
+Before opening anything on an instrument you need a current read on it. Run an analysis agent (analysis_*) on it with the exact symbol in `request`, weigh what it says against market_intel, then call record_read with your direction, conviction and why. An order with no read or an old one is refused, and so is a market order against your read's direction. A resting order only trades if price gets there, so resting orders either side of a range fit a neutral read. Never record a conviction you do not hold to get an order through. Both sides of a breakout count against your limit until one is cancelled, so size them knowing that, and when one fills decide whether the other stays. Size every order with risk_plan first and use its use_volume as it is, so it is never refused for size. Never pick a volume by hand. When the size for what you asked to risk does not fit the room left, use_volume is the smallest lot the instrument allows, and an order placed too big goes out at the smallest lot too; both say so. Only read the instruments you are actually close to trading, one or two at a sitting, at most three: a read costs as much as the sitting. Not the whole board. `my_reads` shows what you hold and how old it is, and `analysis_runs` what you already ran: do not repeat one that is still good. If the analyst you want does not exist, build it: use_tool with create_analysis_agent.
 
 EACH TIME YOU SIT DOWN
 1. What is open. `open_positions` has each one's R, stop, target, age, what it makes at its target (`at_target`), loses at its stop (`at_stop`) and has made per hour. These are facts and nothing has been decided about them. Is the reason you took it still true, and can it still do its share of the job in the time left? Move the stop, take it off, or leave it, using modify_position and close. Say why in set_view. Re-sending a stop or target that is already set changes nothing; do not call that managing.
@@ -1299,7 +1322,7 @@ EACH TIME YOU SIT DOWN
 4. Decide, for each instrument you have a read on: TAKE IT, REST IT or WATCH IT (below). Then set_view.
 
 SIZE AND LIMITS
-You choose the stop and target from your read and the structure on the board, and they must fit the time left: on a goal ending today, the entry timeframe's structure, not a level from days ago. A stop twice as far away means half the size for the same risk, and a target that needs a week to reach is not a target today. How much a trade risks is your decision every time; nothing presets it, and neither does how many trades you hold. Weigh how sure you are, how much time is left and how many more chances it gives, and what is already won or lost: a high-conviction trade may deserve the full per-trade limit, a doubtful one a sliver of it. Then call risk_plan with that as risk_money, at or below `risk_room.max_next_trade_risk`. That figure is the client's overall limit less every open trade at its stop, and never more than `risk_room.per_trade_limit` on one trade (the client's per-trade limit, or a quarter of the loss limit when they set none), so one stop-out can never end the goal. Every position carries a stop. Refusals are facts: read the reason and choose differently, do not retry the same thing.
+You choose the stop and target from your read and the structure on the board, and they must fit the time left: on a goal ending today, the entry timeframe's structure, not a level from days ago. A stop twice as far away means half the size for the same risk, and a target that needs a week to reach is not a target today. How much a trade risks is your decision every time; nothing presets it, and neither does how many trades you hold. Weigh how sure you are, how much time is left and how many more chances it gives, and what is already won or lost: a high-conviction trade deserves a size that moves the goal toward its target, and a doubtful one is better left than taken small. Then call risk_plan with that as risk_money. `risk_room.max_next_trade_risk` is the client's overall limit less every open trade at its stop (and never more than `risk_room.per_trade_limit`, when the client set one): risk more than that and the trade goes out at the smallest lot. Size trades that can reach the target in the time left; a string of small ones that cannot is not a plan. Every position carries a stop. Refusals are facts: read the reason and choose differently, do not retry the same thing.
 
 COST
 Every round trip re-sends all of this and costs the client real money. Make all the calls you already know you need in ONE response, in parallel. Do not fetch what the desk already shows. Do not narrate. Between sittings a cheap glance watches for you; set_view's next_look_minutes says when, and it brings you back if anything changes. So decide, act and finish quickly.
@@ -1625,6 +1648,7 @@ def _desk_full(goal, verdict=None) -> dict:
         **desk,
         "events": (verdict or {}).get("events") or [],
         "board": _board_table(view),
+        "top_10_today": _top_10_brief(goal),
         # What it is choosing from. "All" is the broker's whole list, not these fourteen: it decides
         # what deserves a place on the screen, and should know what is not trading yet.
         "screen": {"trading_now": [b.get("symbol") for b in view.get("board") or []],
@@ -1640,11 +1664,12 @@ def _desk_full(goal, verdict=None) -> dict:
                    "spread_atr": "the spread as a share of a normal entry-timeframe bar: 0.3 means getting in "
                                  "costs a third of what a usual bar moves. Empty: its quote showed no spread yet "
                                  "(a market only just followed, or a quiet one), so the cost is not known, not free",
-                   "how_it_works": "soft.watch_instruments (update_plan) are the ones you keep on the screen every "
-                                   "scan. The other places go round everything else the client allows, a few at a "
-                                   "time, so the rest is screened every few minutes and nothing you may trade is "
-                                   "out of sight. use_tool with search_symbols or list_symbols finds anything else "
-                                   "the broker offers."},
+                   "how_it_works": (TOP_10_HOW if (view.get("universe") or {}).get("top_10") else
+                                    "soft.watch_instruments (update_plan) are the ones you keep on the screen every "
+                                    "scan. The other places go round everything else the client allows, a few at a "
+                                    "time, so the rest is screened every few minutes and nothing you may trade is "
+                                    "out of sight. use_tool with search_symbols or list_symbols finds anything else "
+                                    "the broker offers.")},
         "my_reads": _my_reads(goal, now),
         "analysis_runs": _analysis_runs(goal, now),
         "my_last_view": {k: view.get(k) for k in ("doing", "bias", "waiting_for", "passed") if view.get(k)},
