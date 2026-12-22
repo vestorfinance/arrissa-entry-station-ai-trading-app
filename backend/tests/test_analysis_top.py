@@ -91,14 +91,16 @@ class Model(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"main": fake_main}), mock.patch.object(ai_keys, "resolve", res):
             return analysis_api._top_ctx("u", model)
 
-    def test_gpt_41_mini_first(self):
-        self.assertEqual(self.ctx({"openai:gpt-4.1-mini", "groq:tiny"})["model"], "gpt-4.1-mini")
+    def test_the_chat_model_it_answers_on(self):
+        self.assertEqual(self.ctx({"openai:gpt-4.1-mini", "groq:tiny"})["model"], "tiny")
 
-    def test_the_chat_model_when_there_is_no_openai_key(self):
-        self.assertEqual(self.ctx({"groq:tiny"})["model"], "tiny")
+    def test_no_model_fixed_in_code(self):
+        self.assertFalse(hasattr(analysis_api, "TOP_MODEL"))
+        self.assertIsNone(self.ctx({"openai:gpt-4.1-mini"}))
 
     def test_a_named_model_or_nothing(self):
-        self.assertIsNone(self.ctx({"openai:gpt-4.1-mini"}, model="x:y"))
+        self.assertIsNone(self.ctx({"groq:tiny"}, model="x:y"))
+        self.assertEqual(self.ctx({"x:y"}, model="x:y")["model"], "y")
 
 
 class ScanPart(unittest.TestCase):

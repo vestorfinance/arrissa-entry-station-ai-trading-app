@@ -387,29 +387,23 @@ _PICK_SYSTEM = (
     '{{"picks": [{{"symbol": "SYMBOL", "why": "one short line"}}]}}')
 
 
-TOP_MODEL = "openai:gpt-4.1-mini"   # owner, 22 Dec: top picks run on gpt-4.1-mini
-
-
 def _top_ctx(uid, model=None):
-    """The model a pass runs on: the one asked for, else gpt-4.1-mini (on the user's own OpenAI key
-    when they connected one), else the chat model. None when none of them can run."""
+    """The model a pass runs on: the one asked for, else the model Hexapus answers on (the
+    instance's default, or what the user chose in chat). None when it cannot run.
+    No model is fixed in code: each instance sets its own default (the cloud runs its house tier)."""
     import main
     import ai_keys
-    tries = [model] if model else [TOP_MODEL, main._user_chat_model(uid) or ai_keys.default_alias(uid)]
-    for alias_name in tries:
-        if not alias_name:
-            continue
-        try:
-            provider, real_model, key = ai_keys.resolve(uid, alias_name)
-        except Exception:
-            continue
-        if provider and real_model and key:
-            return {"provider": provider, "api_key": key, "model": real_model, "user_id": uid,
-                    "agent_tools": {},
-                    # The default is ours, so it is named as the house tier, never as the model.
-                    "_model_label": ("hexapus-chat" if alias_name == TOP_MODEL and not model
-                                     else alias_name if ":" not in alias_name else None)}
-    return None
+    alias_name = model or main._user_chat_model(uid) or ai_keys.default_alias(uid)
+    if not alias_name:
+        return None
+    try:
+        provider, real_model, key = ai_keys.resolve(uid, alias_name)
+    except Exception:
+        return None
+    if not (provider and real_model and key):
+        return None
+    return {"provider": provider, "api_key": key, "model": real_model, "user_id": uid, "agent_tools": {},
+            "_model_label": (alias_name if ":" not in alias_name else None)}
 
 
 def _priced(ctx, res=None) -> float:
@@ -555,7 +549,7 @@ def analysis_top_start(
     if not (row.get("flow") or {}).get("nodes"):
         raise HTTPException(400, f"“{row['name']}” has no flow yet, build it on the canvas first.")
     if not _top_ctx(uid, model):
-        raise HTTPException(400, f"No AI model can run this: {'that model is not available to you' if model else 'connect an OpenAI key in Connections'}.")
+        raise HTTPException(400, f"No AI model can run this: {'that model is not available to you' if model else 'choose a model in chat or connect a key in Connections'}.")
 
     job = new_analysis_id()
     with _JOBS_LOCK:
