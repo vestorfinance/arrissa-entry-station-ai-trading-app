@@ -73,6 +73,34 @@ class Pass(unittest.TestCase):
         self.assertEqual([p["symbol"] for p in picks], ["GBPUSD", "EURUSD"])
 
 
+class NotWritten(Pass):
+    def test_raw_data_with_no_verdict_is_a_failure(self):
+        raw = dict(ANALYSES, EURUSD="Analysis complete. Latest result: {\"posts\": []}")
+        (picks, analysed, _), llm_calls, _ = self.go(raw, ["EURUSD", "GBPUSD"])
+        self.assertNotIn("### EURUSD", llm_calls[0])
+        self.assertIn("not written", next(a for a in analysed if a["symbol"] == "EURUSD")["error"])
+        self.assertEqual([p["symbol"] for p in picks], ["GBPUSD"])
+
+
+class Model(unittest.TestCase):
+    def ctx(self, can, model=None):
+        import ai_keys
+        import types
+        fake_main = types.SimpleNamespace(_user_chat_model=lambda uid: "groq:tiny")
+        res = lambda uid, a: (a.split(":")[0], a.split(":")[1], "k") if a in can else (None, None, None)  # noqa: E731
+        with mock.patch.dict(sys.modules, {"main": fake_main}), mock.patch.object(ai_keys, "resolve", res):
+            return analysis_api._top_ctx("u", model)
+
+    def test_gpt_41_mini_first(self):
+        self.assertEqual(self.ctx({"openai:gpt-4.1-mini", "groq:tiny"})["model"], "gpt-4.1-mini")
+
+    def test_the_chat_model_when_there_is_no_openai_key(self):
+        self.assertEqual(self.ctx({"groq:tiny"})["model"], "tiny")
+
+    def test_a_named_model_or_nothing(self):
+        self.assertIsNone(self.ctx({"openai:gpt-4.1-mini"}, model="x:y"))
+
+
 class ScanPart(unittest.TestCase):
     def test_only_majors_and_minors(self):
         part = [(n, g) for n, g in autopilot_rank.SCAN if g in analysis_api.TOP_GROUPS]

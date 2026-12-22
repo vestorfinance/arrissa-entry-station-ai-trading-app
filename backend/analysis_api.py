@@ -387,14 +387,29 @@ _PICK_SYSTEM = (
     '{{"picks": [{{"symbol": "SYMBOL", "why": "one short line"}}]}}')
 
 
+TOP_MODEL = "openai:gpt-4.1-mini"   # owner, 22 Dec: top picks run on gpt-4.1-mini
+
+
 def _top_ctx(uid, model=None):
-    """The model Hexapus answers on (the chat model), as a run context."""
+    """The model a pass runs on: the one asked for, else gpt-4.1-mini (on the user's own OpenAI key
+    when they connected one), else the chat model. None when none of them can run."""
     import main
     import ai_keys
-    alias_name = model or main._user_chat_model(uid) or ai_keys.default_alias(uid) or billing.DEFAULT_MODEL
-    provider, real_model, key = ai_keys.resolve(uid, alias_name)
-    return {"provider": provider, "api_key": key, "model": real_model, "user_id": uid, "agent_tools": {},
-            "_model_label": (alias_name if ":" not in (alias_name or "") else None)}
+    tries = [model] if model else [TOP_MODEL, main._user_chat_model(uid) or ai_keys.default_alias(uid)]
+    for alias_name in tries:
+        if not alias_name:
+            continue
+        try:
+            provider, real_model, key = ai_keys.resolve(uid, alias_name)
+        except Exception:
+            continue
+        if provider and real_model and key:
+            return {"provider": provider, "api_key": key, "model": real_model, "user_id": uid,
+                    "agent_tools": {},
+                    # The default is ours, so it is named as the house tier, never as the model.
+                    "_model_label": ("hexapus-chat" if alias_name == TOP_MODEL and not model
+                                     else alias_name if ":" not in alias_name else None)}
+    return None
 
 
 def _priced(ctx, res=None) -> float:
@@ -447,6 +462,10 @@ def _top_pass(uid, row, todo, style, n, model, job):
             out.update(cost=_priced(ctx, res), response=res.get("response"), trace=res.get("trace"))
             if res.get("llm_error") or res.get("error") or not res.get("response"):
                 out["error"] = str(res.get("llm_error") or res.get("error") or "no analysis came back")[:200]
+            elif rank.read_of(res["response"]).get("confidence") is None:
+                # Every analysis ends "Confidence: N/5". One that does not was never written:
+                # the nodes ran with no model and only their raw data came back.
+                out["error"] = "the analysis was not written: no verdict came back"
         with _JOBS_LOCK:
             j = _JOBS.get(job)
             if j:
@@ -503,7 +522,7 @@ def analysis_top_start(
     groups: str = Query("majors,minors", description="majors, minors or both, comma separated"),
     style: str = Query("day trader", description="Who the trade is for: scalper, day trader, swing trader"),
     analysis_agent_id: str = Query(None, description="An agent of yours; default your Full Market Analysis"),
-    model: str = Query(None, description="Branded model alias (hexapus-chat | hexapus-pro)"),
+    model: str = Query(None, description="Leave empty for the default, or any model you can run (provider:model)"),
     include: str = Query("", description="analysis = the full written analysis of each pick"),
 ):
     """Analyse every open major and minor pair and return the best `count` to trade right now,
@@ -535,6 +554,8 @@ def analysis_top_start(
                "saved": bool(aid)}
     if not (row.get("flow") or {}).get("nodes"):
         raise HTTPException(400, f"“{row['name']}” has no flow yet, build it on the canvas first.")
+    if not _top_ctx(uid, model):
+        raise HTTPException(400, f"No AI model can run this: {'that model is not available to you' if model else 'connect an OpenAI key in Connections'}.")
 
     job = new_analysis_id()
     with _JOBS_LOCK:
@@ -562,7 +583,7 @@ def analysis_top_start(
             try:
                 if cost:
                     credits = billing.charge_cost(uid, cost, "analysis-api-top",
-                                                  provider=_top_ctx(uid, model).get("provider"))
+                                                  provider=(_top_ctx(uid, model) or {}).get("provider"))
             except Exception:
                 pass
             worked = [a for a in analysed if not a.get("error")]

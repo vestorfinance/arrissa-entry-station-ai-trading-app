@@ -177,7 +177,7 @@ export default function AnalysisApiGuide() {
         { name: 'groups', example: 'majors,minors', level: O, desc: 'majors, minors or both. Default both (28 pairs).' },
         { name: 'style', example: 'day trader', level: O, desc: 'Who the trades are for: scalper, day trader or swing trader.' },
         { name: 'analysis_agent_id', example: '', level: O, desc: 'An agent of yours. Default your Full Market Analysis, the one Hexapus uses.' },
-        { name: 'model', example: '', level: O, desc: 'hexapus-chat (default) | hexapus-pro.' },
+        { name: 'model', example: '', level: O, desc: 'Leave empty for the default. Or any model you can run, as provider:model.' },
         { name: 'include', example: '', level: O, desc: 'analysis = also return the full written analysis of each pick.' },
       ],
     },
