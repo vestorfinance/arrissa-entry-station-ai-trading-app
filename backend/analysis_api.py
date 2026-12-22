@@ -143,12 +143,26 @@ def analysis(
     if not (row["flow"] or {}).get("nodes"):
         raise HTTPException(400, f"“{row['name']}” has no flow yet, build it on the canvas first.")
 
-    # The user's own chat model (branded) resolved to the real provider/model + the
-    # app's key: same path as chat and the canvas Test run.
+    out = _analyse(uid, row, msg, model)
+    if "trace" not in (include or "").lower():
+        out.pop("trace", None)
+    return out
+
+
+def _model(uid, model=None):
+    """The user's own chat model (branded) resolved to (label, provider, real model, the app's key):
+    the same path as chat and the canvas Test run."""
     import main
     import ai_keys
     alias_name = model or main._user_analysis_model(uid) or billing.DEFAULT_MODEL
     provider, real_model, key = ai_keys.resolve(uid, alias_name)
+    return alias_name, provider, real_model, key
+
+
+def _analyse(uid, row, msg, model=None):
+    """One analysis by agent `row` ({id, name, flow}), shared inside the window and metered.
+    The caller's broker session must already be bound (api_user, or user_session.bind)."""
+    alias_name, provider, real_model, key = _model(uid, model)
 
     import analysis_agent, analysis_cache
 
@@ -161,9 +175,10 @@ def analysis(
                # model only when they chose it themselves.
                "_model_label": (alias_name if ":" not in (alias_name or "") else None),
                "_analysis_id": analysis_id}      # stored on the run, for tracing back
-        # api_user() already bound this user's broker session + active account, so the
+        # The broker session is already bound to this user and their active account, so the
         # account-dependent nodes (market-data, risk-management, hmr) work as in chat.
-        res = analysis_agent.run_flow(row["flow"], msg, ctx, agent_id=str(row["id"]), source="api")
+        agent_id = str(row["id"]) if row.get("id") and row.get("saved", True) else None
+        res = analysis_agent.run_flow(row["flow"], msg, ctx, agent_id=agent_id, source="api")
         sig = analysis_agent.extract_signal(res, ctx, msg)
         # Meter the run + the extraction call as one charge. ctx usage covers every LLM
         # call made here, so re-pricing it is the whole bill, EXCEPT on a cache hit,
@@ -218,8 +233,6 @@ def analysis(
     out["credits_used"] = credits
     if shared_from is not None:
         out["shared_analysis_age_s"] = round(time.time() - shared_from, 1)
-    if "trace" not in (include or "").lower():
-        out.pop("trace", None)
     return out
 
 
@@ -350,6 +363,205 @@ def analysis_result(api_key: str = Query(...), id: str = Query(..., description=
     out["analysis_id"] = out.get("analysis_id") or id
     out["took_s"] = job.get("took_s")
     return out
+
+
+# ── Top picks: every major and minor pair analysed, the best few back as signals ──
+#
+# What Hexapus does when asked "which pairs should I trade right now": run the full analysis on
+# each, read every verdict, compare the setups side by side, and name the best. Each pair is a
+# normal /api/analysis run (same agent, same sharing window, same metering), so a pick's signal
+# is exactly what /api/analysis would have answered for it. Closed markets and pairs the account
+# does not offer are skipped before anything is spent. Start, then poll: a full pass is two
+# dozen analyses and takes minutes.
+TOP_GROUPS = ("majors", "minors")
+TOP_MAX = 10
+TOP_THREADS = 4
+
+
+def _top_row(read: dict, sig: dict) -> dict:
+    """One pair's verdict for ranking: the signal's own direction and quality win over what the
+    text reads as, and a no-trade never outranks a trade."""
+    d = str((sig or {}).get("direction") or "").upper()
+    direction = {"BUY": "buy", "SELL": "sell", "NONE": "none"}.get(d, read.get("direction") or "none")
+    q = (sig or {}).get("quality")
+    conf = int(q) if isinstance(q, (int, float)) else read.get("confidence")
+    if direction == "none" and conf is not None:
+        conf = min(conf, 1)
+    return {**read, "direction": direction, "confidence": conf}
+
+
+def _top_pass(uid, row, todo, style, model, job):
+    """Analyse every pair in `todo`, rank them, keep the result on the job."""
+    import autopilot_rank as rank
+    import user_session
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(item):
+        name, sym, group = item
+        msg = f"Analyse {sym} for a {style} to trade right now"
+        base = {"symbol": sym, "group": group}
+        try:
+            user_session.bind(uid)
+            out = _analyse(uid, row, msg, model)
+        except HTTPException as e:
+            r = {**base, "error": str(e.detail)}
+        except Exception as e:
+            r = {**base, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+        else:
+            if out.get("error") and not out.get("analysis"):
+                r = {**base, "error": str(out["error"])[:200], "credits_used": out.get("credits_used") or 0}
+            else:
+                r = {**base, **_top_row(rank.read_of(out.get("analysis") or ""), out.get("signals") or {}),
+                     "signals": out.get("signals"), "analysis": out.get("analysis"),
+                     "analysis_id": out.get("analysis_id"), "credits_used": out.get("credits_used") or 0}
+        with _JOBS_LOCK:
+            j = _JOBS.get(job)
+            if j:
+                j["done"] = j.get("done", 0) + 1
+        return r
+
+    with ThreadPoolExecutor(max_workers=TOP_THREADS, thread_name_prefix=f"top-{job}") as ex:
+        rows = list(ex.map(one, todo))
+    credits = sum(float(r.get("credits_used") or 0) for r in rows)
+    # Most analyses grade a decent setup 3 of 5: one cheap call orders the ties by reading every
+    # setup side by side, the same as the Autopilot top 10.
+    try:
+        _label, provider, real_model, key = _model(uid, model)
+        places, cost = rank.compare({"provider": provider, "api_key": key, "model": real_model,
+                                     "user_id": uid, "agent_tools": {}}, rows)
+        for r in rows:
+            if r["symbol"] in places:
+                r["cmp"] = places[r["symbol"]]
+        if cost:
+            credits += float(billing.charge_cost(uid, cost, "analysis-api-top", provider=provider) or 0)
+    except Exception:
+        pass
+    return rank.rank(rows), credits
+
+
+@router.get("/analysis/top/start")
+@alias.get("/analysis/top/start")
+def analysis_top_start(
+    api_key: str = Query(...),
+    count: int = Query(5, description="How many picks to return, 1 to 10"),
+    groups: str = Query("majors,minors", description="majors, minors or both, comma separated"),
+    style: str = Query("day trader", description="Who the trade is for: scalper, day trader, swing trader"),
+    analysis_agent_id: str = Query(None, description="An agent of yours; default your Full Market Analysis"),
+    model: str = Query(None, description="Branded model alias (hexapus-chat | hexapus-pro)"),
+    include: str = Query("", description="analysis = the full written analysis of each pick"),
+):
+    """Analyse every open major and minor pair and return the best `count` to trade right now,
+    each with its signal. Returns an id at once; collect from /api/analysis/top/result?id=..."""
+    u = api_user(api_key)
+    uid = u["user_id"]
+    _elite(uid)
+    want = [g.strip().lower() for g in (groups or "").split(",") if g.strip()]
+    bad = [g for g in want if g not in TOP_GROUPS]
+    if bad or not want:
+        raise HTTPException(400, "groups takes majors, minors or both, e.g. groups=majors,minors")
+    n = max(1, min(int(count or 5), TOP_MAX))
+    style = (style or "day trader").strip()[:40] or "day trader"
+
+    import autopilot_rank as rank
+    if analysis_agent_id:
+        with db.connect() as conn:
+            try:
+                row = conn.execute("SELECT id, name, flow FROM analysis_agents WHERE id = %s "
+                                   "AND (user_id = %s OR is_public)", (analysis_agent_id.strip(), uid)).fetchone()
+            except Exception:
+                row = None
+        if not row:
+            raise HTTPException(404, "Analysis agent not found")
+        row = dict(row)
+    else:
+        flow, aid = rank._agent(uid)
+        row = {"id": aid or "full-market-analysis", "name": "Full Market Analysis", "flow": flow,
+               "saved": bool(aid)}
+    if not (row.get("flow") or {}).get("nodes"):
+        raise HTTPException(400, f"“{row['name']}” has no flow yet, build it on the canvas first.")
+
+    job = new_analysis_id()
+    with _JOBS_LOCK:
+        _job_sweep()
+        _JOBS[job] = {"status": "running", "kind": "top", "user_id": uid, "at": time.time(),
+                      "started": time.time(), "done": 0, "total": None}
+
+    def work():
+        import trading_api
+        import user_session
+        try:
+            user_session.bind(uid)
+            scan = [(nm, g) for nm, g in rank.SCAN if g in want]
+            todo, skipped = rank._todo(trading_api.trader(), scan)
+            with _JOBS_LOCK:
+                if job in _JOBS:
+                    _JOBS[job]["total"] = len(todo)
+            if not todo:
+                raise HTTPException(409, "No pair in the scan can be traded right now: "
+                                         + ("their markets are closed." if any(
+                                             x.get("why") == "its market is closed" for x in skipped)
+                                            else "this account offers none of them."))
+            ranked, credits = _top_pass(uid, row, todo, style, model, job)
+            ok = [r for r in ranked if not r.get("error")]
+            if not ok:
+                raise HTTPException(502, f"Every analysis failed. The first: {ranked[0].get('error')}")
+            trades = [r for r in ok if r.get("direction") in ("buy", "sell")]
+            full = "analysis" in (include or "").lower()
+            picks = [{"rank": i, "symbol": r["symbol"], "group": r["group"], "score": round(r["score"], 3),
+                      "conviction": r.get("conviction"), "setup": r.get("setup"),
+                      "signals": r.get("signals"), "analysis_id": r.get("analysis_id"),
+                      **({"analysis": r.get("analysis")} if full else {})}
+                     for i, r in enumerate(trades[:n], 1)]
+            result = {
+                "agent": {"analysis_agent_id": row["id"] if row.get("saved", True) else None,
+                          "name": row["name"]},
+                "style": style, "count": n, "top": picks,
+                "note": (None if len(picks) >= n else
+                         f"Only {len(picks)} of the {len(ok)} pairs analysed have a trade right now; "
+                         f"the rest said to stay out."),
+                "ranked": [{"rank": r["rank"], "symbol": r["symbol"], "direction": r.get("direction"),
+                            "quality": r.get("confidence"), "score": round(r["score"], 3),
+                            **({"error": r["error"]} if r.get("error") else {})} for r in ranked],
+                "considered": len(todo), "skipped": skipped,
+                "credits_used": round(credits, 4),
+            }
+            done = {"status": "done", "result": result}
+        except HTTPException as e:
+            done = {"status": "error", "http_status": e.status_code, "error": str(e.detail)}
+        except Exception as e:
+            done = {"status": "error", "http_status": 500, "error": f"{type(e).__name__}: {e}"}
+        with _JOBS_LOCK:
+            prev = _JOBS.get(job) or {}
+            done.update({"kind": "top", "user_id": prev.get("user_id"), "at": time.time(),
+                         "started": prev.get("started"), "total": prev.get("total"), "done": prev.get("done"),
+                         "took_s": round(time.time() - (prev.get("started") or time.time()), 1)})
+            _JOBS[job] = done
+
+    threading.Thread(target=work, daemon=True, name=f"analysis-top-{job}").start()
+    return {"top_id": job, "status": "running", "count": n, "groups": want, "style": style,
+            "poll": f"/api/analysis/top/result?api_key=…&id={job}",
+            "note": "Poll every 10 seconds or so. A full pass over the majors and minors takes 3 to 5 minutes."}
+
+
+@router.get("/analysis/top/result")
+@alias.get("/analysis/top/result")
+def analysis_top_result(api_key: str = Query(...), id: str = Query(..., description="top_id from /analysis/top/start")):
+    """Collect a top-picks pass. Answers at once: running (with how many pairs are done), done
+    (with `top`) or error. Kept 30 minutes."""
+    u = api_user(api_key)
+    with _JOBS_LOCK:
+        job = _JOBS.get((id or "").strip())
+        job = dict(job) if job else None
+    if not job or job.get("kind") != "top" or job.get("user_id") != u["user_id"]:
+        raise HTTPException(404, "No such top_id, it may have expired (results are kept 30 minutes) "
+                                 "or never started.")
+    base = {"top_id": id, "analysed": job.get("done") or 0, "total": job.get("total")}
+    if job["status"] == "running":
+        return {"status": "running", **base,
+                "waiting_s": round(time.time() - (job.get("started") or time.time()), 1)}
+    if job["status"] == "error":
+        return {"status": "error", **base, "error": job.get("error"), "http_status": job.get("http_status")}
+    return {"status": "done", **base, "took_s": job.get("took_s"), **(job.get("result") or {})}
 
 
 # ── Daily Market Scan (the app's own agent, run once a day at 00:00 UTC) ────────

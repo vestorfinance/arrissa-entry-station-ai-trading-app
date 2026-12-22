@@ -1,7 +1,7 @@
 import InstrumentFlag from '../components/InstrumentFlag.jsx'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { KeyRound, Bot, Signal, Workflow, CalendarClock, Clock, Play, Copy, Check, Eye, RefreshCw } from 'lucide-react'
+import { KeyRound, Bot, Signal, Workflow, CalendarClock, Clock, Play, Copy, Check, Eye, RefreshCw, Trophy } from 'lucide-react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import CopyId from '../components/CopyId.jsx'
 import { ApiEndpoint, buildUrl } from '../components/ApiEndpoint.jsx'
@@ -165,6 +165,29 @@ export default function AnalysisApiGuide() {
         { label: 'Point in time: as of 25 Aug 2026, 13:12 UTC',
           hint: 'Run this and compare it with the URL above. Anything published after that moment is gone; a release scheduled for later is still listed, with its actual blanked.',
           params: { pretend_date: '2026-08-25', pretend_time: '13:12' } },
+      ],
+    },
+    {
+      id: 'analysis-top-start',
+      path: '/api/analysis/top/start',
+      title: 'Top picks: start a pass over the majors and minors',
+      desc: 'Runs the full analysis on every open major and minor pair, ranks them and keeps the best few that have a trade. Returns a top_id at once; collect the picks from /api/analysis/top/result. Each pair is metered like one /api/analysis run.',
+      params: [
+        { name: 'count', example: '5', level: O, desc: 'How many picks, 1 to 10. Default 5.' },
+        { name: 'groups', example: 'majors,minors', level: O, desc: 'majors, minors or both. Default both (28 pairs).' },
+        { name: 'style', example: 'day trader', level: O, desc: 'Who the trades are for: scalper, day trader or swing trader.' },
+        { name: 'analysis_agent_id', example: '', level: O, desc: 'An agent of yours. Default your Full Market Analysis, the one Hexapus uses.' },
+        { name: 'model', example: '', level: O, desc: 'hexapus-chat (default) | hexapus-pro.' },
+        { name: 'include', example: '', level: O, desc: 'analysis = also return the full written analysis of each pick.' },
+      ],
+    },
+    {
+      id: 'analysis-top-result',
+      path: '/api/analysis/top/result',
+      title: 'Top picks: collect the result',
+      desc: 'Answers at once. status is running (with analysed and total so far), done (with top) or error. Results are kept for 30 minutes.',
+      params: [
+        { name: 'id', example: 'TOP_ID', level: R, desc: 'The top_id from /api/analysis/top/start.' },
       ],
     },
     {
@@ -348,6 +371,7 @@ export default function AnalysisApiGuide() {
           </div>
         </section>
 
+        <TopPicksCard apiKey={apiKey} base={base} />
         <WatchListCard apiKey={apiKey} base={base} />
         <DailyScanCard apiKey={apiKey} base={base} />
 
@@ -376,6 +400,196 @@ export default function AnalysisApiGuide() {
         </section>
       </div>
     </DashboardLayout>
+  )
+}
+
+const TOP_EXAMPLE = `{
+  "status": "done",
+  "analysed": 28, "total": 28,
+  "style": "day trader",
+  "top": [
+    {
+      "rank": 1,
+      "symbol": "AUDJPYm",
+      "group": "minors",
+      "conviction": "high",
+      "setup": "Sell below 96.80, stop above the Asian high, target the 95.90 shelf.",
+      "signals": { "symbol": "AUDJPYm", "direction": "SELL", "order_type": "SELL_STOP",
+                   "entry": 96.8, "sl": 97.25, "tp": 95.9, "rr": 2.0, "quality": 4,
+                   "analysis_id": "K7M2PQXT4BHV", "comment": "AUDJPYm_K7M2PQXT4BHV" }
+    }
+  ],
+  "ranked": [ { "rank": 1, "symbol": "AUDJPYm", "direction": "sell", "quality": 4, "score": 44.9 } ],
+  "considered": 28,
+  "credits_used": 0.31
+}`
+
+const COUNTS = [3, 5, 10]
+const GROUPS = [['majors,minors', 'Majors and minors'], ['majors', 'Majors'], ['minors', 'Minors']]
+const STYLES = [['scalper', 'Scalper'], ['day trader', 'Day trader'], ['swing trader', 'Swing trader']]
+
+// Hexapus's own question, as an API: analyse every pair, give me the best ones to trade now.
+function TopPicksCard({ apiKey, base }) {
+  const [count, setCount] = useState(5)
+  const [groups, setGroups] = useState('majors,minors')
+  const [style, setStyle] = useState('day trader')
+  const [job, setJob] = useState(null)       // {status, analysed, total, ...}
+  const [res, setRes] = useState(null)       // {status, body}
+  const [copied, setCopied] = useState('')
+  const key = apiKey || 'YOUR_API_KEY'
+  const q = `count=${count}&groups=${encodeURIComponent(groups)}&style=${encodeURIComponent(style)}`
+  const startUrl = `${base}/api/analysis/top/start?api_key=${key}&${q}`
+  const resultUrl = `${base}/api/analysis/top/result?api_key=${key}&id=TOP_ID`
+  const running = job?.status === 'running'
+
+  function copy(text, which) {
+    navigator.clipboard.writeText(text)
+    setCopied(which)
+    setTimeout(() => setCopied(''), 1500)
+  }
+
+  useEffect(() => {
+    if (!running || !job?.top_id) return undefined
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch(`${base}/api/analysis/top/result?api_key=${encodeURIComponent(apiKey)}&id=${job.top_id}`)
+        const body = await r.json()
+        if (!r.ok) { setJob(null); setRes({ status: r.status, body }); return }
+        if (body.status === 'running') setJob((j) => ({ ...j, ...body }))
+        else { setJob(null); setRes({ status: body.status === 'done' ? 200 : body.http_status || 500, body }) }
+      } catch (e) { /* a missed poll is retried on the next tick */ }
+    }, 5000)
+    return () => clearInterval(t)
+  }, [running, job?.top_id, apiKey, base])
+
+  async function run() {
+    setRes(null)
+    try {
+      const r = await fetch(`${base}/api/analysis/top/start?api_key=${encodeURIComponent(apiKey)}&${q}`)
+      const body = await r.json()
+      if (!r.ok) { setRes({ status: r.status, body }); return }
+      setJob({ ...body, analysed: 0, total: null })
+    } catch (e) {
+      setRes({ status: 'ERR', body: { detail: String(e) } })
+    }
+  }
+
+  const pills = (opts, value, set) => (
+    <div className="pill-group" role="group">
+      {opts.map(([v, label]) => (
+        <button key={v} type="button" className={'pill pill-opt' + (value === v ? ' pill-opt--on' : '')}
+                disabled={running} onClick={() => set(v)}>{label}</button>
+      ))}
+    </div>
+  )
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <Trophy size={18} strokeWidth={1.75} />
+        <div>
+          <h2 className="card-title">Top picks: the best pairs to trade right now</h2>
+          <p className="card-sub">
+            What Hexapus does when you ask which pairs to trade: it runs your Full Market Analysis agent on
+            every major and minor pair that is open on your account, reads each verdict, compares the setups
+            side by side and hands back the best few, each with its full <code>signals</code> object, ready
+            to place. Pairs that say to stay out are never picked. Closed markets are skipped, so nothing is
+            spent on them.
+          </p>
+        </div>
+      </div>
+      <div className="card-body">
+        <div className="field-label">How many</div>
+        {pills(COUNTS.map((n) => [n, String(n)]), count, setCount)}
+        <div className="field-label" style={{ marginTop: 12 }}>Which pairs</div>
+        {pills(GROUPS, groups, setGroups)}
+        <div className="field-label" style={{ marginTop: 12 }}>Trading style</div>
+        {pills(STYLES, style, setStyle)}
+
+        <p className="muted" style={{ marginTop: 14, lineHeight: 1.7 }}>
+          A pass is one analysis per pair, 28 for majors and minors, so it takes 3 to 5 minutes and costs
+          about as much as that many <code>/api/analysis</code> calls. Start it, then poll the result every
+          10 seconds or so: it answers at once every time, with how many pairs are done.
+        </p>
+
+        <div className="field-label" style={{ marginTop: 16 }}>1. Start</div>
+        <div className="code-block">
+          <code className="code-text">{startUrl}</code>
+          <div className="code-actions">
+            <button className="btn btn--ghost btn--icon" title="Copy URL" onClick={() => copy(startUrl, 'start')}>
+              {copied === 'start' ? <Check size={16} /> : <Copy size={16} />}
+            </button>
+          </div>
+        </div>
+        <div className="field-label">2. Poll until status is done</div>
+        <div className="code-block">
+          <code className="code-text">{resultUrl}</code>
+          <div className="code-actions">
+            <button className="btn btn--ghost btn--icon" title="Copy URL" onClick={() => copy(resultUrl, 'result')}>
+              {copied === 'result' ? <Check size={16} /> : <Copy size={16} />}
+            </button>
+          </div>
+        </div>
+
+        <div className="field-label" style={{ marginTop: 16 }}>Example response</div>
+        <pre className="response-body">{TOP_EXAMPLE}</pre>
+
+        <div className="endpoint-run">
+          <button className="btn btn--primary" onClick={run} disabled={running || !apiKey}>
+            {running ? <RefreshCw size={16} strokeWidth={2} /> : <Play size={16} strokeWidth={2} />}
+            {running ? (job.total ? `Analysed ${job.analysed || 0} of ${job.total}` : 'Starting…') : `Find the top ${count} now`}
+          </button>
+        </div>
+
+        {res && <TopResult res={res} />}
+      </div>
+    </section>
+  )
+}
+
+function TopResult({ res }) {
+  const b = res.body || {}
+  const top = b.top || []
+  return (
+    <div className="response">
+      <div className="response-head">
+        <span className={`pill ${res.status === 200 ? 'pill--ok' : 'pill--warn'}`}>
+          {res.status === 200 ? 'Done' : `Status ${res.status}`}
+        </span>
+        {b.considered != null && <span className="muted">{b.considered} pairs analysed{b.took_s ? ` in ${Math.round(b.took_s)}s` : ''}</span>}
+      </div>
+      {(b.error || b.detail) && <p className="form-error">{b.error || b.detail}</p>}
+      {b.note && <p className="card-sub" style={{ margin: '10px 0' }}>{b.note}</p>}
+      {top.length > 0 && (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="params">
+            <thead>
+              <tr><th>#</th><th>Symbol</th><th>Trade</th><th>Entry</th><th>SL</th><th>TP</th><th>RR</th><th>Q</th><th>Setup</th></tr>
+            </thead>
+            <tbody>
+              {top.map((p) => {
+                const s = p.signals || {}
+                return (
+                  <tr key={p.symbol}>
+                    <td>{p.rank}</td>
+                    <td><strong><InstrumentFlag symbol={p.symbol} size="sm" /> {p.symbol}</strong></td>
+                    <td><span className={`pill ${s.direction === 'BUY' ? 'pill--ok' : 'pill--warn'}`}>{s.direction}</span>{' '}
+                        <code>{s.order_type}</code></td>
+                    <td><code>{s.entry ?? '-'}</code></td>
+                    <td><code>{s.sl ?? '-'}</code></td>
+                    <td><code>{s.tp ?? '-'}</code></td>
+                    <td>{s.rr ?? '-'}</td>
+                    <td>{s.quality ?? '-'}</td>
+                    <td style={{ minWidth: 220 }}>{p.setup}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <pre className="response-body">{JSON.stringify(b, null, 2)}</pre>
+    </div>
   )
 }
 

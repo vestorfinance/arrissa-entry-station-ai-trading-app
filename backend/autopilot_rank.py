@@ -201,14 +201,15 @@ def _agent(user_id):
     return default_agents.fit(tpl["flow"]), None
 
 
-def _todo(t) -> tuple[list, list]:
-    """(instruments to analyse now, the ones left out and why), as this broker names them."""
+def _todo(t, scan=None) -> tuple[list, list]:
+    """(instruments to analyse now, the ones left out and why), as this broker names them. `scan`
+    is a part of SCAN ((name, group) pairs); the whole of it by default."""
     import autopilot_hunt as hunt
     import market_hours
     rows = t.instruments() or []
     cats = {str(i.get("symbol")).upper(): i.get("category") for i in rows}
     todo, skipped = [], []
-    for name, group in SCAN:
+    for name, group in (scan or SCAN):
         sym = hunt.resolve(t, name, rows)
         if not sym:
             skipped.append({"name": name, "why": "not offered on this account"})
