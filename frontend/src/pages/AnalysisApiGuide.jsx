@@ -171,7 +171,7 @@ export default function AnalysisApiGuide() {
       id: 'analysis-top-start',
       path: '/api/analysis/top/start',
       title: 'Top picks: start a pass over the majors and minors',
-      desc: 'Runs the full analysis on every open major and minor pair, ranks them and keeps the best few that have a trade. Returns a top_id at once; collect the picks from /api/analysis/top/result. Each pair is metered like one /api/analysis run.',
+      desc: 'Runs the full analysis on every open major and minor pair the way Hexapus does, reads them all together and keeps the best few that have a trade. Returns a top_id at once; collect the picks from /api/analysis/top/result. Each pair is metered like one /api/analysis run.',
       params: [
         { name: 'count', example: '5', level: O, desc: 'How many picks, 1 to 10. Default 5.' },
         { name: 'groups', example: 'majors,minors', level: O, desc: 'majors, minors or both. Default both (28 pairs).' },
@@ -412,14 +412,13 @@ const TOP_EXAMPLE = `{
       "rank": 1,
       "symbol": "AUDJPYm",
       "group": "minors",
-      "conviction": "high",
-      "setup": "Sell below 96.80, stop above the Asian high, target the 95.90 shelf.",
+      "why": "Clean break of the Asian low with yen strength across the board.",
       "signals": { "symbol": "AUDJPYm", "direction": "SELL", "order_type": "SELL_STOP",
                    "entry": 96.8, "sl": 97.25, "tp": 95.9, "rr": 2.0, "quality": 4,
                    "analysis_id": "K7M2PQXT4BHV", "comment": "AUDJPYm_K7M2PQXT4BHV" }
     }
   ],
-  "ranked": [ { "rank": 1, "symbol": "AUDJPYm", "direction": "sell", "quality": 4, "score": 44.9 } ],
+  "analysed": [ { "symbol": "AUDJPYm", "direction": "sell", "quality": 4 }, { "symbol": "EURUSDm", "direction": "none", "quality": 1 } ],
   "considered": 28,
   "credits_used": 0.31
 }`
@@ -491,9 +490,9 @@ function TopPicksCard({ apiKey, base }) {
           <h2 className="card-title">Top picks: the best pairs to trade right now</h2>
           <p className="card-sub">
             What Hexapus does when you ask which pairs to trade: it runs your Full Market Analysis agent on
-            every major and minor pair that is open on your account, reads each verdict, compares the setups
-            side by side and hands back the best few, each with its full <code>signals</code> object, ready
-            to place. Pairs that say to stay out are never picked. Closed markets are skipped, so nothing is
+            every major and minor pair that is open on your account, several at once, reads all of them
+            together and hands back the best few, each with its full <code>signals</code> object, ready to
+            place. Pairs that say to stay out are never picked. Closed markets are skipped, so nothing is
             spent on them.
           </p>
         </div>
@@ -507,8 +506,8 @@ function TopPicksCard({ apiKey, base }) {
         {pills(STYLES, style, setStyle)}
 
         <p className="muted" style={{ marginTop: 14, lineHeight: 1.7 }}>
-          A pass is one analysis per pair, 28 for majors and minors, so it takes 3 to 5 minutes and costs
-          about as much as that many <code>/api/analysis</code> calls. Start it, then poll the result every
+          A pass is one analysis per pair, 28 for majors and minors, run eight at a time, plus one read
+          that picks the best. Only the picks are turned into signals. Start it, then poll the result every
           10 seconds or so: it answers at once every time, with how many pairs are done.
         </p>
 
@@ -564,7 +563,7 @@ function TopResult({ res }) {
         <div style={{ overflowX: 'auto' }}>
           <table className="params">
             <thead>
-              <tr><th>#</th><th>Symbol</th><th>Trade</th><th>Entry</th><th>SL</th><th>TP</th><th>RR</th><th>Q</th><th>Setup</th></tr>
+              <tr><th>#</th><th>Symbol</th><th>Trade</th><th>Entry</th><th>SL</th><th>TP</th><th>RR</th><th>Q</th><th>Why</th></tr>
             </thead>
             <tbody>
               {top.map((p) => {
@@ -580,7 +579,7 @@ function TopResult({ res }) {
                     <td><code>{s.tp ?? '-'}</code></td>
                     <td>{s.rr ?? '-'}</td>
                     <td>{s.quality ?? '-'}</td>
-                    <td style={{ minWidth: 220 }}>{p.setup}</td>
+                    <td style={{ minWidth: 220 }}>{p.why}</td>
                   </tr>
                 )
               })}

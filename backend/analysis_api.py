@@ -367,76 +367,132 @@ def analysis_result(api_key: str = Query(...), id: str = Query(..., description=
 
 # ── Top picks: every major and minor pair analysed, the best few back as signals ──
 #
-# What Hexapus does when asked "which pairs should I trade right now": run the full analysis on
-# each, read every verdict, compare the setups side by side, and name the best. Each pair is a
-# normal /api/analysis run (same agent, same sharing window, same metering), so a pick's signal
-# is exactly what /api/analysis would have answered for it. Closed markets and pairs the account
-# does not offer are skipped before anything is spent. Start, then poll: a full pass is two
-# dozen analyses and takes minutes.
+# Exactly what Hexapus does when asked "analyse all the majors and minors and give me the top 5":
+# run the Full Market Analysis agent on each pair, several at once, read every analysis together
+# in one call, and pick the best. Only the chosen few are then turned into a signal (the same
+# signal /api/analysis returns), so nothing is spent on pairs that were not picked. Closed
+# markets and pairs the account does not offer are skipped before anything runs. Start, then
+# poll: it is two dozen analyses.
 TOP_GROUPS = ("majors", "minors")
 TOP_MAX = 10
-TOP_THREADS = 4
+TOP_THREADS = 8             # as many at once as the chat runs Hexapus's tool calls
+TOP_READ_CHARS = 2500       # of each analysis, its end: the setup, the levels and the confidence
+
+_PICK_SYSTEM = (
+    "You are Hexapus, choosing trades for a client. Below is a full analysis of each instrument, written "
+    "for a {style} who wants to trade right now. Choose the best {n} trades to take now: a clear side, a "
+    "setup that is ripe, a good reward against the risk, and evidence that agrees. Never choose an "
+    "analysis that says there is no trade or stay out. Fewer than {n} is the right answer when fewer are "
+    "worth taking. Answer as JSON, best first: "
+    '{{"picks": [{{"symbol": "SYMBOL", "why": "one short line"}}]}}')
 
 
-def _top_row(read: dict, sig: dict) -> dict:
-    """One pair's verdict for ranking: the signal's own direction and quality win over what the
-    text reads as, and a no-trade never outranks a trade."""
-    d = str((sig or {}).get("direction") or "").upper()
-    direction = {"BUY": "buy", "SELL": "sell", "NONE": "none"}.get(d, read.get("direction") or "none")
-    q = (sig or {}).get("quality")
-    conf = int(q) if isinstance(q, (int, float)) else read.get("confidence")
-    if direction == "none" and conf is not None:
-        conf = min(conf, 1)
-    return {**read, "direction": direction, "confidence": conf}
+def _top_ctx(uid, model=None):
+    """The model Hexapus answers on (the chat model), as a run context."""
+    import main
+    import ai_keys
+    alias_name = model or main._user_chat_model(uid) or ai_keys.default_alias(uid) or billing.DEFAULT_MODEL
+    provider, real_model, key = ai_keys.resolve(uid, alias_name)
+    return {"provider": provider, "api_key": key, "model": real_model, "user_id": uid, "agent_tools": {},
+            "_model_label": (alias_name if ":" not in (alias_name or "") else None)}
 
 
-def _top_pass(uid, row, todo, style, model, job):
-    """Analyse every pair in `todo`, rank them, keep the result on the job."""
+def _priced(ctx, res=None) -> float:
+    usage = ctx.get("_usage")
+    cost = billing.cost_of(usage, ctx.get("_usage_model") or ctx.get("model")) if usage else 0.0
+    return float(cost or (res or {}).get("cost_usd") or 0)
+
+
+def _choose(base, rows, n, style):
+    """One call reads every analysis and names the best `n`. ([(symbol, why)], cost)."""
+    import analysis_agent
+    have = {r["symbol"].upper(): r["symbol"] for r in rows}
+    text = "\n\n".join(f"### {r['symbol']}\n{(r['response'] or '')[-TOP_READ_CHARS:]}" for r in rows)
+    ctx = dict(base, _usage={"in": 0, "out": 0, "cache_hit": 0, "calls": 0})
+    try:
+        out = analysis_agent._llm(ctx, {}, _PICK_SYSTEM.format(style=style, n=n), text, want_json=True) or {}
+    except Exception:
+        out = {}
+    picks, seen = [], set()
+    for p in (out.get("picks") or []) if isinstance(out, dict) else []:
+        sym = have.get(str((p or {}).get("symbol") or "").upper())
+        if sym and sym not in seen:
+            seen.add(sym)
+            picks.append((sym, str(p.get("why") or "")[:300]))
+    return picks[:n], _priced(ctx)
+
+
+def _top_pass(uid, row, todo, style, n, model, job):
+    """Analyse every pair in `todo`, pick the best `n`, turn those into signals.
+    Returns (picks, analysed, cost_usd)."""
+    import analysis_agent
     import autopilot_rank as rank
     import user_session
     from concurrent.futures import ThreadPoolExecutor
+    base = _top_ctx(uid, model)
+    agent_id = str(row["id"]) if row.get("saved", True) else None
 
     def one(item):
         name, sym, group = item
         msg = f"Analyse {sym} for a {style} to trade right now"
-        base = {"symbol": sym, "group": group}
+        out = {"symbol": sym, "group": group, "request": msg}
+        ctx = dict(base, last_user=msg, _usage={"in": 0, "out": 0, "cache_hit": 0, "calls": 0})
         try:
             user_session.bind(uid)
-            out = _analyse(uid, row, msg, model)
-        except HTTPException as e:
-            r = {**base, "error": str(e.detail)}
+            res = analysis_agent.run_flow(row["flow"], msg, ctx, agent_id=agent_id, source="api")
         except Exception as e:
-            r = {**base, "error": f"{type(e).__name__}: {str(e)[:200]}"}
-        else:
-            if out.get("error") and not out.get("analysis"):
-                r = {**base, "error": str(out["error"])[:200], "credits_used": out.get("credits_used") or 0}
-            else:
-                r = {**base, **_top_row(rank.read_of(out.get("analysis") or ""), out.get("signals") or {}),
-                     "signals": out.get("signals"), "analysis": out.get("analysis"),
-                     "analysis_id": out.get("analysis_id"), "credits_used": out.get("credits_used") or 0}
+            out["error"] = f"{type(e).__name__}: {str(e)[:200]}"
+            res = None
+        if res is not None:
+            out.update(cost=_priced(ctx, res), response=res.get("response"), trace=res.get("trace"))
+            if res.get("llm_error") or res.get("error") or not res.get("response"):
+                out["error"] = str(res.get("llm_error") or res.get("error") or "no analysis came back")[:200]
         with _JOBS_LOCK:
             j = _JOBS.get(job)
             if j:
                 j["done"] = j.get("done", 0) + 1
-        return r
+        return out
 
     with ThreadPoolExecutor(max_workers=TOP_THREADS, thread_name_prefix=f"top-{job}") as ex:
         rows = list(ex.map(one, todo))
-    credits = sum(float(r.get("credits_used") or 0) for r in rows)
-    # Most analyses grade a decent setup 3 of 5: one cheap call orders the ties by reading every
-    # setup side by side, the same as the Autopilot top 10.
-    try:
-        _label, provider, real_model, key = _model(uid, model)
-        places, cost = rank.compare({"provider": provider, "api_key": key, "model": real_model,
-                                     "user_id": uid, "agent_tools": {}}, rows)
-        for r in rows:
-            if r["symbol"] in places:
-                r["cmp"] = places[r["symbol"]]
-        if cost:
-            credits += float(billing.charge_cost(uid, cost, "analysis-api-top", provider=provider) or 0)
-    except Exception:
-        pass
-    return rank.rank(rows), credits
+    cost = sum(float(r.get("cost") or 0) for r in rows)
+    ok = [r for r in rows if not r.get("error")]
+    for r in ok:
+        r.update({k: v for k, v in rank.read_of(r["response"]).items() if k in ("direction", "confidence")})
+    analysed = [{"symbol": r["symbol"], "direction": r.get("direction"), "quality": r.get("confidence"),
+                 **({"error": r["error"]} if r.get("error") else {})} for r in rows]
+    if not ok:
+        return [], analysed, cost
+
+    chosen, extra = _choose(base, ok, n, style)
+    cost += extra
+    if not chosen:   # the pick could not be read: the analyses' own confidence orders them
+        trades = rank.rank([dict(r) for r in ok if r.get("direction") in ("buy", "sell")])
+        chosen = [(r["symbol"], "") for r in trades[:n]]
+    by_sym = {r["symbol"]: r for r in ok}
+
+    def signal(pick):
+        sym, why = pick
+        r = by_sym[sym]
+        ctx = dict(base, last_user=r["request"], _usage={"in": 0, "out": 0, "cache_hit": 0, "calls": 0})
+        try:
+            user_session.bind(uid)
+            sig = analysis_agent.extract_signal({"response": r["response"], "trace": r["trace"]}, ctx, r["request"])
+        except Exception:
+            return None, _priced(ctx)
+        aid = new_analysis_id()
+        sig["analysis_id"] = aid
+        sig["comment"] = trade_comment(sig.get("symbol") or sym, aid)
+        return {"symbol": sym, "group": r["group"], "why": why, "signals": sig,
+                "analysis": r["response"]}, _priced(ctx)
+
+    with ThreadPoolExecutor(max_workers=max(1, len(chosen)), thread_name_prefix=f"top-sig-{job}") as ex:
+        done = list(ex.map(signal, chosen))
+    cost += sum(c for _, c in done)
+    picks = [p for p, _ in done if p and str((p["signals"] or {}).get("direction") or "").upper() in ("BUY", "SELL")]
+    for i, p in enumerate(picks, 1):
+        p["rank"] = i
+    return picks, analysed, cost
 
 
 @router.get("/analysis/top/start")
@@ -501,29 +557,30 @@ def analysis_top_start(
                                          + ("their markets are closed." if any(
                                              x.get("why") == "its market is closed" for x in skipped)
                                             else "this account offers none of them."))
-            ranked, credits = _top_pass(uid, row, todo, style, model, job)
-            ok = [r for r in ranked if not r.get("error")]
-            if not ok:
-                raise HTTPException(502, f"Every analysis failed. The first: {ranked[0].get('error')}")
-            trades = [r for r in ok if r.get("direction") in ("buy", "sell")]
+            picks, analysed, cost = _top_pass(uid, row, todo, style, n, model, job)
+            credits = 0
+            try:
+                if cost:
+                    credits = billing.charge_cost(uid, cost, "analysis-api-top",
+                                                  provider=_top_ctx(uid, model).get("provider"))
+            except Exception:
+                pass
+            worked = [a for a in analysed if not a.get("error")]
+            if not worked:
+                first = next((a.get("error") for a in analysed if a.get("error")), "none ran")
+                raise HTTPException(502, f"Every analysis failed. The first: {first}")
             full = "analysis" in (include or "").lower()
-            picks = [{"rank": i, "symbol": r["symbol"], "group": r["group"], "score": round(r["score"], 3),
-                      "conviction": r.get("conviction"), "setup": r.get("setup"),
-                      "signals": r.get("signals"), "analysis_id": r.get("analysis_id"),
-                      **({"analysis": r.get("analysis")} if full else {})}
-                     for i, r in enumerate(trades[:n], 1)]
+            top = [{"rank": p["rank"], "symbol": p["symbol"], "group": p["group"], "why": p["why"],
+                    "signals": p["signals"], **({"analysis": p["analysis"]} if full else {})} for p in picks]
             result = {
                 "agent": {"analysis_agent_id": row["id"] if row.get("saved", True) else None,
                           "name": row["name"]},
-                "style": style, "count": n, "top": picks,
-                "note": (None if len(picks) >= n else
-                         f"Only {len(picks)} of the {len(ok)} pairs analysed have a trade right now; "
-                         f"the rest said to stay out."),
-                "ranked": [{"rank": r["rank"], "symbol": r["symbol"], "direction": r.get("direction"),
-                            "quality": r.get("confidence"), "score": round(r["score"], 3),
-                            **({"error": r["error"]} if r.get("error") else {})} for r in ranked],
+                "style": style, "count": n, "top": top,
+                "note": (None if len(top) >= n else
+                         f"Only {len(top)} of the {len(worked)} pairs analysed have a trade worth taking right now."),
+                "analysed": analysed,
                 "considered": len(todo), "skipped": skipped,
-                "credits_used": round(credits, 4),
+                "credits_used": credits,
             }
             done = {"status": "done", "result": result}
         except HTTPException as e:
@@ -540,7 +597,7 @@ def analysis_top_start(
     threading.Thread(target=work, daemon=True, name=f"analysis-top-{job}").start()
     return {"top_id": job, "status": "running", "count": n, "groups": want, "style": style,
             "poll": f"/api/analysis/top/result?api_key=…&id={job}",
-            "note": "Poll every 10 seconds or so. A full pass over the majors and minors takes 3 to 5 minutes."}
+            "note": "Poll every 10 seconds or so until status is done."}
 
 
 @router.get("/analysis/top/result")

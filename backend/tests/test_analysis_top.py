@@ -1,4 +1,5 @@
-"""Top picks: every major and minor pair analysed, ranked, the best few back with their signals."""
+"""Top picks: every major and minor pair analysed the way Hexapus does it, one read picks the best,
+and only the picked ones are turned into signals."""
 import os
 import sys
 import unittest
@@ -7,61 +8,69 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import analysis_api  # noqa: E402
+import analysis_agent  # noqa: E402
 import autopilot_rank  # noqa: E402
 
 
-def _out(direction, quality, conv="medium"):
-    side = {"BUY": "Buy", "SELL": "Sell", "NONE": "No trade"}[direction]
-    return {"analysis": f"Bias: neutral\nConviction: {conv}\nTrade setup: {side} here.\nConfidence: {quality}/5",
-            "signals": {"direction": direction, "quality": quality, "sl": 1.0, "tp": 2.0},
-            "analysis_id": "ID" + direction, "credits_used": 0.01}
+def _text(side, q):
+    return f"Bias: neutral\nTrade setup: {side} here.\nConfidence: {q}/5"
 
 
-class TopRow(unittest.TestCase):
-    def test_the_signal_wins_over_the_text(self):
-        r = analysis_api._top_row({"direction": "buy", "confidence": 2}, {"direction": "SELL", "quality": 4})
-        self.assertEqual((r["direction"], r["confidence"]), ("sell", 4))
-
-    def test_no_trade_never_outranks_a_trade(self):
-        r = analysis_api._top_row({"direction": "buy", "confidence": 5}, {"direction": "NONE", "quality": 5})
-        self.assertEqual((r["direction"], r["confidence"]), ("none", 1))
+ANALYSES = {"EURUSD": _text("Buy", 3), "GBPUSD": _text("Sell", 4), "USDJPY": _text("No trade", 0)}
 
 
 class Pass(unittest.TestCase):
-    def run_pass(self, outs):
-        todo = [(s, s, "majors") for s in outs]
+    def go(self, analyses, picked, fail=()):
+        todo = [(s, s, "majors") for s in analyses]
         analysis_api._JOBS["J"] = {"status": "running", "done": 0}
-        with mock.patch.object(analysis_api, "_analyse", lambda uid, row, msg, model=None: outs[msg.split()[1]]), \
-             mock.patch.object(analysis_api, "_model", return_value=("x", "p", "m", "k")), \
-             mock.patch.object(autopilot_rank, "compare", return_value=({}, 0.0)), \
-             mock.patch("user_session.bind", lambda uid: None):
-            return analysis_api._top_pass("u", {"id": "a", "name": "A", "flow": {}}, todo, "scalper", None, "J")
+        llm_calls, signals = [], []
 
-    def test_ranked_by_quality_and_every_pair_counted(self):
-        ranked, credits = self.run_pass({"EURUSD": _out("BUY", 3), "GBPUSD": _out("SELL", 4, "high"),
-                                         "USDJPY": _out("NONE", 0)})
-        self.assertEqual([r["symbol"] for r in ranked], ["GBPUSD", "EURUSD", "USDJPY"])
-        self.assertEqual(ranked[0]["signals"]["direction"], "SELL")
-        self.assertAlmostEqual(credits, 0.03)
+        def run_flow(flow, msg, ctx, agent_id=None, source=None):
+            sym = msg.split()[1]
+            if sym in fail:
+                return {"response": "AI model could not be reached", "llm_error": "too long"}
+            return {"response": analyses[sym], "trace": [], "cost_usd": 0.01}
+
+        def llm(ctx, node, system, user, want_json=False):
+            llm_calls.append(user)
+            return {"picks": [{"symbol": s, "why": "w"} for s in picked]}
+
+        def extract(res, ctx, req):
+            sym = req.split()[1]
+            signals.append(sym)
+            return {"symbol": sym, "direction": "NONE" if "No trade" in res["response"] else "BUY"}
+
+        with mock.patch.object(analysis_agent, "run_flow", run_flow), \
+             mock.patch.object(analysis_agent, "_llm", llm), \
+             mock.patch.object(analysis_agent, "extract_signal", extract), \
+             mock.patch.object(analysis_api, "_top_ctx", return_value={"model": "m"}), \
+             mock.patch("user_session.bind", lambda uid: None):
+            out = analysis_api._top_pass("u", {"id": "a", "name": "A", "flow": {}}, todo, "scalper", 2, None, "J")
+        return out, llm_calls, signals
+
+    def test_one_read_picks_and_only_the_picks_get_a_signal(self):
+        (picks, analysed, cost), llm_calls, signals = self.go(ANALYSES, ["GBPUSD", "EURUSD"])
+        self.assertEqual([p["symbol"] for p in picks], ["GBPUSD", "EURUSD"])
+        self.assertEqual([p["rank"] for p in picks], [1, 2])
+        self.assertEqual(len(llm_calls), 1)                      # one read of every analysis
+        self.assertIn("### USDJPY", llm_calls[0])
+        self.assertEqual(sorted(signals), ["EURUSD", "GBPUSD"])  # nothing spent on USDJPY
+        self.assertEqual(len(analysed), 3)
         self.assertEqual(analysis_api._JOBS["J"]["done"], 3)
 
-    def test_a_failed_pair_is_last_not_fatal(self):
-        def boom():
-            raise RuntimeError("no data")
-        outs = {"EURUSD": _out("BUY", 2)}
-        todo = [("EURUSD", "EURUSD", "majors"), ("NZDUSD", "NZDUSD", "majors")]
-        analysis_api._JOBS["J"] = {"status": "running", "done": 0}
+    def test_a_pick_whose_signal_says_no_trade_is_dropped(self):
+        (picks, _, _), _, _ = self.go(ANALYSES, ["USDJPY", "GBPUSD"])
+        self.assertEqual([p["symbol"] for p in picks], ["GBPUSD"])
 
-        def fake(uid, row, msg, model=None):
-            sym = msg.split()[1]
-            return outs[sym] if sym in outs else boom()
-        with mock.patch.object(analysis_api, "_analyse", fake), \
-             mock.patch.object(analysis_api, "_model", return_value=("x", "p", "m", "k")), \
-             mock.patch.object(autopilot_rank, "compare", return_value=({}, 0.0)), \
-             mock.patch("user_session.bind", lambda uid: None):
-            ranked, _ = analysis_api._top_pass("u", {"id": "a", "name": "A", "flow": {}}, todo, "scalper", None, "J")
-        self.assertEqual(ranked[0]["symbol"], "EURUSD")
-        self.assertIn("no data", ranked[1]["error"])
+    def test_a_failed_analysis_is_never_read_or_picked(self):
+        (picks, analysed, _), llm_calls, _ = self.go(ANALYSES, ["GBPUSD", "EURUSD"], fail=("GBPUSD",))
+        self.assertNotIn("### GBPUSD", llm_calls[0])
+        self.assertEqual([p["symbol"] for p in picks], ["EURUSD"])
+        self.assertIn("too long", next(a for a in analysed if a["symbol"] == "GBPUSD")["error"])
+
+    def test_unreadable_pick_falls_back_to_their_own_confidence(self):
+        (picks, _, _), _, _ = self.go(ANALYSES, [])
+        self.assertEqual([p["symbol"] for p in picks], ["GBPUSD", "EURUSD"])
 
 
 class ScanPart(unittest.TestCase):
