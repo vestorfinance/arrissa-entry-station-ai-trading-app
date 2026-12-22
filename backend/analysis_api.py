@@ -374,7 +374,7 @@ def analysis_result(api_key: str = Query(...), id: str = Query(..., description=
 # markets and pairs the account does not offer are skipped before anything runs. Start, then
 # poll: it is two dozen analyses.
 TOP_GROUPS = ("majors", "minors")
-TOP_MAX = 10
+TOP_MAX = 20
 TOP_THREADS = 8             # as many at once as the chat runs Hexapus's tool calls
 TOP_READ_CHARS = 2500       # of each analysis, its end: the setup, the levels and the confidence
 
@@ -512,7 +512,7 @@ def _top_pass(uid, row, todo, style, n, model, job):
 @alias.get("/analysis/top/start")
 def analysis_top_start(
     api_key: str = Query(...),
-    count: int = Query(5, description="How many picks to return, 1 to 10"),
+    count: int = Query(5, description="How many picks to return, 1 to 20"),
     groups: str = Query("majors,minors", description="majors, minors or both, comma separated"),
     style: str = Query("day trader", description="Who the trade is for: scalper, day trader, swing trader"),
     analysis_agent_id: str = Query(None, description="An agent of yours; default your Full Market Analysis"),

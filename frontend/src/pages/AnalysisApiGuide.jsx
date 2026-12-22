@@ -173,7 +173,7 @@ export default function AnalysisApiGuide() {
       title: 'Top picks: start a pass over the majors and minors',
       desc: 'Runs the full analysis on every open major and minor pair the way Hexapus does, reads them all together and keeps the best few that have a trade. Returns a top_id at once; collect the picks from /api/analysis/top/result. Each pair is metered like one /api/analysis run.',
       params: [
-        { name: 'count', example: '5', level: O, desc: 'How many picks, 1 to 10. Default 5.' },
+        { name: 'count', example: '5', level: O, desc: 'How many picks, 1 to 20. Default 5.' },
         { name: 'groups', example: 'majors,minors', level: O, desc: 'majors, minors or both. Default both (28 pairs).' },
         { name: 'style', example: 'day trader', level: O, desc: 'Who the trades are for: scalper, day trader or swing trader.' },
         { name: 'analysis_agent_id', example: '', level: O, desc: 'An agent of yours. Default your Full Market Analysis, the one Hexapus uses.' },

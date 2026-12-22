@@ -2,6 +2,17 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.242",
+      "items": [
+        {
+          "title": "Up to 20 top picks",
+          "text": "Top picks in the Analysis API can now return up to 20 instruments in one pass, best first, so you have more to choose from.",
+          "link": "/analysis-api-guide"
+        }
+      ],
+      "date": "2026-12-22T08:32:24Z"
+    },
+    {
       "version": "1.4.241",
       "items": [
         {
