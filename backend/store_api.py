@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import store
-from admin_api import require_admin, audit
+from admin_api import require_admin, require_console, audit
 
 router = APIRouter(tags=["store"])
 
@@ -818,6 +818,57 @@ def purchase_exists(reference: str) -> bool:
     with db.connect() as conn:
         return bool(conn.execute("SELECT 1 FROM store_purchases WHERE reference = %s",
                                  (reference,)).fetchone())
+
+
+# ── every buyer's licence key (cloud owner only) ───────────────────────────────
+#
+# Support's first question is "what is my key?", and the only place it lived was
+# the receipt page and a cell at the end of a transaction row. This reads every
+# key with who holds it, what it unlocks and which payments bought it.
+#
+# Cloud only, by two locks: require_console 404s on a single-user box, and the
+# edition check refuses outright, because on Community everyone is the owner and
+# require_admin alone would let them through. Every view is written to the audit
+# log, since this is the one admin page that shows a credential in full.
+@router.get("/api/admin/licence-keys")
+def admin_licence_keys(user=Depends(require_console)):
+    import edition
+    if edition.is_community():
+        raise HTTPException(404, "Not available on this installation.")
+    _purchases_table()
+    _store._ensure_table()
+    import db
+    with db.connect() as conn:
+        rows = conn.execute("""
+            SELECT l.key, l.email, l.modules, l.note, l.instance_id, l.expires_at, l.revoked_at,
+                   l.created_at, l.bound_at,
+                   (SELECT trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, ''))
+                      FROM users u WHERE lower(u.email) = lower(l.email) LIMIT 1) AS name,
+                   coalesce((SELECT json_agg(json_build_object(
+                                 'reference', p.reference, 'product', p.product, 'amount_zar', p.amount_zar,
+                                 'mode', p.mode, 'status', p.status, 'paid_at', p.paid_at)
+                               ORDER BY p.created_at)
+                               FROM store_purchases p WHERE p.licence_key = l.key), '[]'::json) AS purchases
+              FROM store_licences l
+             ORDER BY l.created_at DESC""").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["status"] = ("revoked" if d["revoked_at"] else
+                       "expired" if d["expires_at"] and d["expires_at"] < _dt_now() else "active")
+        out.append(d)
+    audit(user["email"], "licence.view_keys", "licence", None, {"count": len(out)})
+    return {"licences": out,
+            "totals": {"count": len(out),
+                       "active": sum(1 for d in out if d["status"] == "active"),
+                       "expired": sum(1 for d in out if d["status"] == "expired"),
+                       "revoked": sum(1 for d in out if d["status"] == "revoked"),
+                       "bought": sum(1 for d in out if d["purchases"])}}
+
+
+def _dt_now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
 
 
 # ── every payment, in one place (owner only) ───────────────────────────────────

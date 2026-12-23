@@ -651,6 +651,7 @@ export const adminSuspend = (id, suspended) =>
 export const adminAudit = () => req('/admin/audit')
 export const adminTransactions = (kind = '') =>
   req(`/admin/transactions${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`)
+export const adminLicenceKeys = () => req('/admin/licence-keys')
 // admin settings (everything the owner manages)
 export const adminSettings = () => req('/admin/settings')
 export const adminSetAIKey = (provider, key) =>

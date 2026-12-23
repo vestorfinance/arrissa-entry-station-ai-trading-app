@@ -155,6 +155,7 @@ const AdminSettings = lazy(() => import('./pages/admin/AdminSettings.jsx'))
 const AdminAudit = lazy(() => import('./pages/admin/AdminAudit.jsx'))
 const AdminInstances = lazy(() => import('./pages/admin/AdminInstances.jsx'))
 const AdminTransactions = lazy(() => import('./pages/admin/AdminTransactions.jsx'))
+const AdminLicences = lazy(() => import('./pages/admin/AdminLicences.jsx'))
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 
 // Once somebody is signed in, the pages they move between are fetched in the
@@ -399,6 +400,7 @@ export default function App() {
       <Route path="/admin/users" element={<ProtectedRoute><ConsoleOnly><AdminUsers /></ConsoleOnly></ProtectedRoute>} />
       <Route path="/admin/settings" element={<ProtectedRoute><ConsoleOnly><AdminSettings /></ConsoleOnly></ProtectedRoute>} />
       <Route path="/admin/transactions" element={<ProtectedRoute><ConsoleOnly><AdminTransactions /></ConsoleOnly></ProtectedRoute>} />
+      <Route path="/admin/licences" element={<ProtectedRoute><ConsoleOnly><CloudOnly community="/settings"><AdminLicences /></CloudOnly></ConsoleOnly></ProtectedRoute>} />
       <Route path="/admin/audit" element={<ProtectedRoute><ConsoleOnly><AdminAudit /></ConsoleOnly></ProtectedRoute>} />
       <Route path="/admin/instances" element={<ProtectedRoute><ConsoleOnly><AdminInstances /></ConsoleOnly></ProtectedRoute>} />
       {/* Dev tool: renders the app inside a phone-sized frame on any screen.
