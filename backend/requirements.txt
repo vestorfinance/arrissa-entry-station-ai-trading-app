@@ -1,6 +1,5 @@
 # EntryStation backend — Python dependencies (pinned to the working local versions).
 # Install into a venv:  pip install -r backend/requirements.txt
-# Then once:            python -m playwright install --with-deps chromium
 
 fastapi==0.136.3
 uvicorn[standard]==0.48.0
@@ -42,9 +41,6 @@ websockets==16.1.1; python_version < "3.11"
 # the Pango system library (Debian/Ubuntu: libpango-1.0-0 libpangoft2-1.0-0).
 weasyprint==70.0
 pypdfium2==5.15.0
-# Must match ARG PW_VERSION in the Dockerfile — the base image ships the
-# browser builds for exactly this version. The build asserts it.
-playwright==1.60.0
 
 # The IANA timezone database, as a package.
 #
