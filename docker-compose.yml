@@ -2,15 +2,12 @@
 #
 #   cp .env.docker.example .env && docker compose up -d
 #
-# The volumes are the part worth reading. Three things are written at runtime and
-# every one of them is expensive to lose:
+# The volumes are the part worth reading. Two things are written at runtime and
+# both are expensive to lose:
 #
-#   modules       what you have installed, including anything paid. Without this
+#   data          what you have installed, including anything paid. Without this
 #                 a `docker compose pull` removes them and the paid ones have to
 #                 be fetched again against a licence that counts rebinds.
-#   edge-profile  the warm browser profile. It is what gets the Exness login
-#                 through reCAPTCHA from a datacenter IP; cold, it is the one
-#                 thing most likely to start failing.
 #   pgdata        the database.
 
 services:
@@ -31,14 +28,6 @@ services:
 
   app:
     build: .
-    # Microsoft publishes Edge for amd64 only, so a server that trades Exness
-    # wants amd64: the warm profile is an Edge profile and running native on
-    # arm64 would quietly demote it to a cold Chromium one.
-    #
-    # On an Apple Silicon machine that means emulation, which is slow. Set
-    # DOCKER_PLATFORM=linux/arm64 in .env to run native instead — right for
-    # local work, wrong for the box that actually logs in.
-    platform: ${DOCKER_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -47,20 +36,13 @@ services:
       DATABASE_URL: postgresql://entrystation:${DB_PASSWORD}@db:5432/entrystation
       FERNET_KEY: ${FERNET_KEY:?set FERNET_KEY in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      # A residential proxy, if the datacenter IP ever starts being scored down.
-      EXNESS_PROXY: ${EXNESS_PROXY:-}
     volumes:
-      # ONE volume at /data holding all three. Mounting modules, the profile and
-      # the session cache separately meant nesting mounts inside a mount, which
-      # Docker allows and nobody can reason about later.
+      # The modules you install, kept across rebuilds.
       - data:/data
       # The built frontend, handed to Caddy. It lives in the app image, and Caddy
       # is a different container with a different filesystem, so it is copied out
       # on start rather than being invisible.
       - web:/web
-    # 1GB of shared memory. Chromium's default 64MB in a container is what makes
-    # a browser crash halfway through a login for no visible reason.
-    shm_size: 1gb
 
   caddy:
     image: caddy:2-alpine
