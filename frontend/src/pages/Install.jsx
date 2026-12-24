@@ -339,6 +339,20 @@ const TROUBLE = [
        + 'key rather than ours, so nothing that thinks will work until one is there.',
   },
   {
+    q: 'Install an older version',
+    a: 'Every release is kept under its version number, so you can install the app exactly as it '
+       + 'was on an earlier day. Use this clone in place of the one in Get the code, then carry on '
+       + 'with the steps as written. 1.4.121 is the version of 3 December 2026; every version is '
+       + 'listed under Tags on the GitHub page.',
+    code: `git clone --branch v1.4.121 ${REPO} ${DIR}\ncd ${DIR}`,
+    after2: 'Fresh installs only. Do not move an installation that already runs back to an older '
+          + 'version: newer versions added to the database, and an older one pointed at it may not '
+          + 'start. Install the older version into a new folder, or on another machine.',
+    after: 'On Windows, add the same --branch v1.4.121 to the git clone line in Get the code. The '
+         + 'app will still tell you when a newer version is out; it stays on the version you chose '
+         + 'until you run the update command, which moves it to the newest.',
+  },
+  {
     q: 'Remove it completely, and everything it holds',
     danger: true,
     a: 'This deletes the database, every account and setting, the modules you installed including '
@@ -726,7 +740,9 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
 
   const steps = where === 'windows' ? WINDOWS : where === 'macos' ? MACOS : VPS
   const after = steps.length
-  const update = 'git pull\ndocker compose up -d --build'
+  // checkout main first: an install of an older version sits on a tag, where a bare
+  // `git pull` refuses ("not currently on a branch"). On main it does nothing.
+  const update = 'git checkout -q main\ngit pull\ndocker compose up -d --build'
   const updateCode = where === 'windows'
     ? { ps: `${WIN_CD.ps}\n${update}`, cmd: `${WIN_CD.cmd}\n${update}` }
     : `cd ~/entrystation\n${update}`

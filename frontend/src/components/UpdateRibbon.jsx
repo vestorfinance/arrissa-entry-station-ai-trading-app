@@ -25,7 +25,9 @@ import * as api from '../services/api.js'
 
 const DISMISSED = 'entrystation:update-dismissed'
 // The one copy of the core update command (the ribbon and Settings both show it).
-export const UPDATE_CMD = 'cd ~/entrystation && git pull && docker compose up -d --build'
+// `git checkout -q main` first: an install of an older version sits on a tag (v1.4.121 and
+// so on), where a bare `git pull` refuses. On main it does nothing.
+export const UPDATE_CMD = 'cd ~/entrystation && git checkout -q main && git pull && docker compose up -d --build'
 // Settings' Check for updates button hands its answer over with this event, so
 // the ribbon appears at once, even for a version that was dismissed before:
 // asking on purpose is the opposite of dismissing.

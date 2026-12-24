@@ -67,6 +67,19 @@ You will need PostgreSQL, a `FERNET_KEY` and a `JWT_SECRET`, and `ENTRYSTATION_E
 The schema creates itself on first boot. The first account created is the owner, and registration
 closes permanently once it exists.
 
+### Install an older version
+
+Every release is tagged with its version, so you can install the app as it was on an earlier day.
+Clone the tag instead of the default branch; 1.4.121 is the version of 3 December 2026, and every
+version is listed under [Tags](https://github.com/vestorfinance/arrissa-entry-station-ai-trading-app/tags).
+
+```bash
+git clone --branch v1.4.121 https://github.com/vestorfinance/arrissa-entry-station-ai-trading-app.git /opt/entrystation
+```
+
+Fresh installs only: do not point an older version at a database a newer one has used. To move up
+to the newest later: `git checkout main && git pull`, then rebuild.
+
 ## Stack
 
 FastAPI · PostgreSQL · React · Vite · Caddy · Playwright
