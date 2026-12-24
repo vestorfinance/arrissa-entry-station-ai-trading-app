@@ -58,14 +58,6 @@ if [ -d /app/frontend/dist ] && [ -d /web ]; then
     echo "[entrypoint] frontend published to the web volume"
 fi
 
-# A display for the headed browser. Headless scores worst against reCAPTCHA, so
-# the browser is headed and this is what it is headed ON. Started here rather
-# than as a second container because it is only ever used by this process.
-if [ ! -e /tmp/.X11-unix/X99 ]; then
-    Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
-    echo "[entrypoint] Xvfb started on :99"
-fi
-
 # Wait for Postgres. Modules run their own schema.sql at import time, so a
 # backend that starts first does not retry — it fails and takes the module with
 # it. Cheaper to wait than to explain that.
