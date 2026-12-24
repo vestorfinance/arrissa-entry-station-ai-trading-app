@@ -2,6 +2,22 @@
   "_how": "What's new: the notes shown once after an update, newest first. Only what the user gains: a new capability, or something that now works better for them. Never payments, licences, billing, keys, security or internal fixes (tests/test_whats_new.py refuses those words). The release being prepared is version \"next\"; scripts/stamp.py names and dates it when it is published. Per item, optional: link (a page in the app), modules (shown only when every one is installed), edition (cloud or community).",
   "releases": [
     {
+      "version": "1.4.246",
+      "items": [
+        {
+          "title": "A much smaller Docker install",
+          "text": "The Docker image no longer carries a web browser it did not use. It is about a sixth of the size it was, builds faster, and runs natively on Apple Silicon Macs.",
+          "edition": "community"
+        },
+        {
+          "title": "Modules you buy reach a home computer",
+          "text": "An installation on your own computer, at localhost, now collects the modules you buy for it by itself, the same as one on a server.",
+          "edition": "community"
+        }
+      ],
+      "date": "2026-12-24T07:39:28Z"
+    },
+    {
       "version": "1.4.244",
       "items": [
         {

@@ -248,7 +248,10 @@ def claim(instance: str) -> dict:
         r.raise_for_status()
         started = r.json() or {}
         _challenge.update(value=started.get("challenge") or "", at=time.time())
-        if not _challenge["value"]:
+        # A claim by instance id has NO challenge: the id itself is the proof, so the
+        # store sends an empty one on purpose. Treating that as a failure meant no
+        # localhost install could ever collect what it had bought.
+        if not _challenge["value"] and not started.get("by_id"):
             return {"applied": False, "reason": "The store issued no challenge."}
 
         # The store now fetches /api/modules/instance-check on this box. That is a

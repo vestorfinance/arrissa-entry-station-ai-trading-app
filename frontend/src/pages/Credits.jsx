@@ -42,7 +42,6 @@ const OPEN_SOURCE = [
       ['PyCryptodome and cryptography', 'Encryption and signatures', 'BSD and Apache 2.0', 'https://cryptography.io'],
       ['bcrypt and PyJWT', 'Passwords and sign-in', 'Apache 2.0 and MIT', 'https://github.com/pyca/bcrypt'],
       ['WeasyPrint and pypdfium2', 'Turning visuals into images', 'BSD 3-Clause and Apache 2.0', 'https://weasyprint.org'],
-      ['Playwright', 'Browser sign-in where a broker needs one', 'Apache 2.0', 'https://playwright.dev'],
       ['OpenAI and Anthropic Python libraries', 'Connecting the AI providers you choose', 'Apache 2.0 and MIT', 'https://github.com/openai/openai-python'],
       ['email-validator, python-multipart, certifi, tzdata', 'The small things that matter', 'Unlicense, Apache 2.0, MPL 2.0', 'https://pypi.org'],
     ],
@@ -55,8 +54,7 @@ const OPEN_SOURCE = [
       ['PostgreSQL', 'Where everything is kept', 'PostgreSQL License', 'https://www.postgresql.org'],
       ['Caddy', 'HTTPS for self-hosted installs', 'Apache 2.0', 'https://caddyserver.com'],
       ['Node.js', 'Building the interface', 'MIT', 'https://nodejs.org'],
-      ['Chromium', 'The browser Playwright drives', 'BSD 3-Clause', 'https://www.chromium.org'],
-      ['Ubuntu', 'The system inside the Docker image', 'Free software', 'https://ubuntu.com'],
+      ['Debian', 'The system inside the Docker image', 'Free software', 'https://www.debian.org'],
     ],
   },
 ]

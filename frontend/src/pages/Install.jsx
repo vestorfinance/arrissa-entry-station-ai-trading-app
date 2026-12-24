@@ -243,12 +243,10 @@ cat >> .env <<EOF
 DOMAIN=:80
 HTTP_PORT=127.0.0.1:8477
 HTTPS_PORT=127.0.0.1:8443
-DOCKER_PLATFORM=linux/arm64
 FERNET_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
 JWT_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
 DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
 EOF`,
-    note: 'The DOCKER_PLATFORM line is for Apple Silicon. On an Intel Mac, delete it.',
     warn: 'Back up .env. Losing FERNET_KEY makes every stored broker session and API key '
         + 'permanently unreadable. There is no recovery, by design.',
   },
@@ -310,12 +308,6 @@ const TROUBLE = [
     a: 'Cloudflare SSL/TLS is set to Flexible. Flexible tells Cloudflare to talk to your server '
        + 'over plain http while the app is redirecting everything to https, so the two send each '
        + 'other in circles. Set it to Full.',
-  },
-  {
-    q: 'Connecting a broker says the browser executable is missing',
-    a: 'The image and the Playwright package have drifted apart. Rebuild with '
-       + '`docker compose build --no-cache app`. The build asserts those two versions match and '
-       + 'fails loudly when they do not, so this cannot ship silently.',
   },
   {
     q: 'A module I bought has not appeared',
@@ -648,7 +640,6 @@ cat >> .env <<EOF
 DOMAIN=:80
 HTTP_PORT=127.0.0.1:8477
 HTTPS_PORT=127.0.0.1:8443
-DOCKER_PLATFORM=
 FERNET_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
 JWT_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
 DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
@@ -656,9 +647,7 @@ EOF
 
 cat .env`,
       note: '8477 rather than 3000 or 8080 on purpose: those are the first ports anything else on '
-          + 'the box will already have taken. Leave DOCKER_PLATFORM empty on a server, it '
-          + 'defaults to amd64, which is what Microsoft publishes Edge for, and Edge is what the '
-          + 'broker login uses.',
+          + 'the box will already have taken.',
       warn: 'Copy .env somewhere off the server. Losing FERNET_KEY makes every stored broker '
           + 'session and API key permanently unreadable.',
     },

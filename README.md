@@ -86,7 +86,7 @@ to the newest later: `git checkout main && git pull`, then rebuild.
 
 ## Stack
 
-FastAPI · PostgreSQL · React · Vite · Caddy · Playwright
+FastAPI · PostgreSQL · React · Vite · Caddy · WeasyPrint
 
 ## Licence
 
