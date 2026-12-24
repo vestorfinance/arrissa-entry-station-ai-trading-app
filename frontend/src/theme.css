@@ -6179,6 +6179,7 @@ a.dv-card-title:hover { text-decoration: underline; }
 .ins-body--solo { grid-template-columns: 1fr; }
 .ins-body--solo .legal-main { max-width: 820px; margin: 0 auto; }
 .ins-main { min-width: 0; }      /* or a long command stretches the whole grid */
+.ins-step p > a { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
 
 /* contents */
 .ins-toc { position: sticky; top: 92px; align-self: start; display: flex; flex-direction: column; gap: 2px; }

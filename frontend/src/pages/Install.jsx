@@ -339,20 +339,6 @@ const TROUBLE = [
        + 'key rather than ours, so nothing that thinks will work until one is there.',
   },
   {
-    q: 'Install an older version',
-    a: 'Every release is kept under its version number, so you can install the app exactly as it '
-       + 'was on an earlier day. Use this clone in place of the one in Get the code, then carry on '
-       + 'with the steps as written. 1.4.121 is the version of 3 December 2026; every version is '
-       + 'listed under Tags on the GitHub page.',
-    code: `git clone --branch v1.4.121 ${REPO} ${DIR}\ncd ${DIR}`,
-    after2: 'Fresh installs only. Do not move an installation that already runs back to an older '
-          + 'version: newer versions added to the database, and an older one pointed at it may not '
-          + 'start. Install the older version into a new folder, or on another machine.',
-    after: 'On Windows, add the same --branch v1.4.121 to the git clone line in Get the code. The '
-         + 'app will still tell you when a newer version is out; it stays on the version you chose '
-         + 'until you run the update command, which moves it to the newest.',
-  },
-  {
     q: 'Remove it completely, and everything it holds',
     danger: true,
     a: 'This deletes the database, every account and setting, the modules you installed including '
@@ -746,6 +732,11 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
   const updateCode = where === 'windows'
     ? { ps: `${WIN_CD.ps}\n${update}`, cmd: `${WIN_CD.cmd}\n${update}` }
     : `cd ~/entrystation\n${update}`
+  const older = `--branch v1.4.121 ${REPO}`
+  const olderCode = where === 'windows'
+    ? { ps: `git clone ${older} ${PS_DIR}\ncd ${PS_DIR}`,
+        cmd: `cd /d "%USERPROFILE%"\ngit clone ${older} entrystation\ncd entrystation` }
+    : `git clone ${older} ${DIR}\ncd ${DIR}`
 
   return (
     <ShellCtx.Provider value={[shell, setShell]}>
@@ -815,7 +806,8 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
           <a href="#first"><b>{after + 1}</b>First run</a>
           <a href="#modules"><b>{after + 2}</b>Modules</a>
           <a href="#update"><b>{after + 3}</b>Updating</a>
-          <a href="#trouble"><b>{after + 4}</b>When it goes wrong</a>
+          <a href="#older"><b>{after + 4}</b>Older versions</a>
+          <a href="#trouble"><b>{after + 5}</b>When it goes wrong</a>
         </aside>
 
         <main className="ins-main">
@@ -931,8 +923,45 @@ curl -s -o /dev/null -w "site %{http_code}\n" https://${D}`,
             </p>
           </section>
 
+          <section className="ins-step" id="older">
+            <h2><span className="ins-n">{after + 4}</span>Install an older version</h2>
+            <p>
+              Every release is kept under its version number, so you can install the app exactly
+              as it was on an earlier day. In the Get the code step, use this clone instead of the
+              one shown there, then carry on with the other steps as written. Change v1.4.121 to
+              the version you want: 1.4.121 is the version of 3 December 2026, and every version
+              is listed under Tags on
+              the <a href={REPO.replace(/\.git$/, '') + '/tags'} target="_blank" rel="noreferrer">GitHub
+              page</a>.
+            </p>
+            <Code>{olderCode}</Code>
+            <p className="ins-warn">
+              <AlertTriangle size={15} />
+              <span>
+                An older version can have bugs. It is the app as it was then, with every problem
+                that was found and fixed after that day still in it, and it gets no fixes of its
+                own. Some things may also no longer work with today&rsquo;s services, such as the
+                Module Store or a broker that has changed since. If something goes wrong, the
+                answer is usually to update to the newest version.
+              </span>
+            </p>
+            <p className="ins-warn">
+              <AlertTriangle size={15} />
+              <span>
+                Fresh installs only. Do not move an installation that already runs back to an
+                older version: newer versions added to the database, and an older one pointed at
+                it may not start. Install the older version into a new folder, or on another
+                machine.
+              </span>
+            </p>
+            <p className="ins-note">
+              The app still tells you when a newer version is out. It stays on the version you
+              chose until you run the update command above, which moves it to the newest.
+            </p>
+          </section>
+
           <section className="ins-step" id="trouble">
-            <h2><span className="ins-n">{after + 4}</span>When it goes wrong</h2>
+            <h2><span className="ins-n">{after + 5}</span>When it goes wrong</h2>
             <p>Every one of these is something that actually happened, and what it turned out to be.</p>
             <div className="ins-faq">
               {TROUBLE.map((t) => (

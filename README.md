@@ -77,6 +77,10 @@ version is listed under [Tags](https://github.com/vestorfinance/arrissa-entry-st
 git clone --branch v1.4.121 https://github.com/vestorfinance/arrissa-entry-station-ai-trading-app.git /opt/entrystation
 ```
 
+**An older version can have bugs.** It is the app as it was then, with every problem fixed since
+still in it, and it gets no fixes of its own. Some parts, such as the Module Store or a broker that
+has changed since, may no longer work. If something goes wrong, update to the newest version.
+
 Fresh installs only: do not point an older version at a database a newer one has used. To move up
 to the newest later: `git checkout main && git pull`, then rebuild.
 
